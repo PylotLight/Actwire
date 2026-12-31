@@ -8,6 +8,7 @@
 #import <string.h>
 #import <mach/mach_time.h>
 #import <time.h>
+#import <math.h>
 
 extern uint64_t blood_ui_post_event(uint64_t host, uint64_t kind, uint64_t mods, int64_t a, int64_t b);
 enum { MENU_EVENT = 1002, MENU_TOGGLE = 1, MENU_ACCESS = 2, MENU_QUIT = 3, MENU_CONFIRM = 4, MENU_CANCEL = 5, MENU_TEST = 6 };
@@ -139,6 +140,9 @@ uint32_t actwire_mac_ax_request(void) {
 @property(nonatomic,strong) id element;
 @property(nonatomic,strong) NSString *label;
 @property(nonatomic,strong) NSString *role;
+@property(nonatomic,assign) CGRect bounds;
+@property(nonatomic,assign) BOOL webContent;
+@property(nonatomic,assign) BOOL browserChrome;
 @end
 @implementation ActwireCandidate
 @end
@@ -149,8 +153,27 @@ static NSArray<ActwireCandidate *> *fresh;
 static ActwireCandidate *proposed;
 static CFAbsoluteTime expires;
 static CFAbsoluteTime deadline;
-static const NSUInteger maxNodes = 400;
-static const NSUInteger maxDepth = 40;
+static const NSUInteger maxDepth = 64;
+static NSUInteger nodeBudget = 400;
+static BOOL hintMode = NO, protectedObservation = NO, chromeOnly = NO, visibleSubset = NO;
+static NSRunningApplication *hintApp;
+static id hintWindow;
+static NSArray<ActwireCandidate *> *hinted;
+static NSMutableArray<NSPanel *> *hintPanels;
+static CFAbsoluteTime hintExpiry, nextHintCheck;
+static bool same_process(NSRunningApplication *a, NSRunningApplication *b) {
+    return a && b && !a.terminated && !b.terminated &&
+        a.processIdentifier == b.processIdentifier &&
+        [a.bundleIdentifier isEqualToString:b.bundleIdentifier] &&
+        a.launchDate && b.launchDate && [a.launchDate isEqual:b.launchDate];
+}
+static bool browser_app(NSRunningApplication *a) {
+    NSString *b=a.bundleIdentifier.lowercaseString;
+    for (NSString *part in @[@"safari",@"chrome",@"chromium",@"firefox",@"brave",@"opera",@"vivaldi",@"browser",@"surffish",@"microsoft.edgemac",@"thebrowsercompany"]) {
+        if ([b containsString:part]) return true;
+    }
+    return false;
+}
 static const NSUInteger maxCandidates = 192;
 static const NSUInteger maxBytes = 65536;
 
@@ -191,14 +214,13 @@ static bool protected_app(NSRunningApplication *a) {
     }
     // Third-party credential managers are also outside this first proof.
     for (NSString *part in @[@"1password", @"bitwarden", @"lastpass", @"keepass", @"dashlane", @"authenticator", @"password", @"keychain", @"securityagent"]) if ([b containsString:part]) return true;
-    for (NSString *part in @[@"safari", @"chrome", @"chromium", @"firefox", @"brave", @"opera", @"vivaldi", @"browser", @"surffish", @"microsoft.edgemac", @"thebrowsercompany", @"safari", @"mail", @"message", @"signal", @"telegram", @"whatsapp", @"discord", @"slack", @"teams", @"zoom", @"bank", @"finance", @"wallet", @"payment", @"paypal", @"shop", @"amazon", @"commerce", @"terminal", @"iterm", @"dropfish", @"kitty", @"alacritty", @"wezterm"]) if ([b containsString:part]) return true;
+    // Browsers are now supported through visible semantic AX controls.
+    // Continue excluding credential, commerce, messaging and terminal apps.
+    for (NSString *part in @[@"mail", @"message", @"signal", @"telegram", @"whatsapp", @"discord", @"slack", @"teams", @"zoom", @"bank", @"finance", @"wallet", @"payment", @"paypal", @"shop", @"amazon", @"commerce", @"terminal", @"iterm", @"dropfish", @"kitty", @"alacritty", @"wezterm"]) if ([b containsString:part]) return true;
     return false;
 }
 static bool same_app(NSRunningApplication *now) {
-    return !protected_app(now) && armedApp && !armedApp.terminated &&
-        now.processIdentifier == armedApp.processIdentifier &&
-        [now.bundleIdentifier isEqualToString:armedApp.bundleIdentifier] &&
-        now.launchDate && armedApp.launchDate && [now.launchDate isEqual:armedApp.launchDate];
+    return !protected_app(now) && same_process(now,armedApp);
 }
 static bool sensitive_text(NSString *s) {
     NSString *text = s.lowercaseString;
@@ -213,7 +235,7 @@ static bool blocked_node(AXUIElementRef e, NSString *role, NSString *subrole) {
     return [role isEqualToString:@"AXTextField"] && ([subrole.lowercaseString containsString:@"secure"] || [subrole.lowercaseString containsString:@"password"]);
 }
 static BOOL role_ok(NSString *r) {
-    return [@[@"AXButton", @"AXCheckBox", @"AXRadioButton", @"AXLink", @"AXTab", @"AXMenuButton", @"AXPopUpButton"] containsObject:r ?: @""];
+    return [@[@"AXButton", @"AXCheckBox", @"AXRadioButton", @"AXLink", @"AXTab", @"AXMenuButton", @"AXPopUpButton", @"AXDisclosureTriangle"] containsObject:r ?: @""];
 }
 static BOOL pressable(AXUIElementRef e) {
     CFArrayRef actions = NULL;
@@ -289,41 +311,64 @@ static BOOL eligible(AXUIElementRef e, NSString *role, CGRect clip) {
     return role_ok(role) && true_attr(e,kAXEnabledAttribute) && !true_attr(e,CFSTR("AXHidden")) &&
         frame(e,&r) && CGRectContainsRect(clip,r) && on_screen(r) && pressable(e);
 }
-static BOOL walk(id node, CGRect clip, NSUInteger depth, CFMutableSetRef seen, NSMutableArray<ActwireCandidate *> *items) {
-    if (!ax_element(node) || depth >= maxDepth || CFSetGetCount(seen) >= maxNodes || CFAbsoluteTimeGetCurrent() >= deadline) return NO;
+static BOOL walk(id node, CGRect clip, NSUInteger depth, CFMutableSetRef seen, NSMutableArray<ActwireCandidate *> *items, BOOL inWeb, BOOL inToolbar) {
+    if (!ax_element(node) || depth >= maxDepth || CFSetGetCount(seen) >= nodeBudget || CFAbsoluteTimeGetCurrent() >= deadline) return NO;
     if (CFSetContainsValue(seen,(__bridge CFTypeRef)node)) return YES;
     CFSetAddValue(seen,(__bridge CFTypeRef)node);
     AXUIElementRef e = element(node);
     NSString *role = string_attr(e,kAXRoleAttribute);
     if (!role.length) return NO;
     NSString *subrole = string_attr(e,kAXSubroleAttribute);
-    if (blocked_node(e,role,subrole)) return NO;
+    if (blocked_node(e,role,subrole)) { protectedObservation=YES; return NO; }
+    inWeb=inWeb || [role isEqualToString:@"AXWebArea"] || [role isEqualToString:@"AXDocument"];
+    inToolbar=inToolbar || [role isEqualToString:@"AXToolbar"];
+    if (chromeOnly && inWeb) return YES; // intentionally scoped to native toolbar
     if ([armedApp.bundleIdentifier isEqualToString:@"io.github.pylotlight.actwire.commandtest"] &&
         [role isEqualToString:@"AXStaticText"] &&
         [string_attr(e,kAXIdentifierAttribute) isEqualToString:@"ActwireReceipt"]) fixtureReceipt = node;
     if (true_attr(e,CFSTR("AXHidden"))) return YES;
     id enabled = attr(e,kAXEnabledAttribute,NULL);
     if ([enabled isKindOfClass:NSNumber.class] && ![enabled boolValue]) return YES;
-    if ([role isEqualToString:@"AXScrollArea"]) {
-        CGRect r; if (!frame(e,&r)) return NO;
-        clip = CGRectIntersection(clip,r);
-        if (CGRectIsNull(clip) || CGRectIsEmpty(clip)) return YES;
+    if ([role isEqualToString:@"AXScrollArea"] || [role isEqualToString:@"AXWebArea"]) {
+        CGRect r;
+        if (frame(e,&r)) {
+            clip = CGRectIntersection(clip,r);
+            if (CGRectIsNull(clip) || CGRectIsEmpty(clip)) return YES;
+        } else if ([role isEqualToString:@"AXScrollArea"]) return NO;
     }
-    if (eligible(e,role,clip)) {
+    if ((!chromeOnly || (inToolbar && !inWeb)) && eligible(e,role,clip)) {
         NSString *label = control_label(e);
         if (label.length && !sensitive_text(label)) {
             if ([label lengthOfBytesUsingEncoding:NSUTF8StringEncoding] > 256 || items.count >= maxCandidates) return NO;
-            ActwireCandidate *c = [ActwireCandidate new]; c.element = node; c.label = label; c.role = role; [items addObject:c];
+            CGRect bounds; if (!frame(e,&bounds)) return NO;
+            ActwireCandidate *c = [ActwireCandidate new]; c.element = node; c.label = label; c.role = role; c.bounds=bounds; c.webContent=inWeb; c.browserChrome=inToolbar && !inWeb;
+            [items addObject:c];
         }
     }
+    // A numbered observation can skip decorative text leaves to spend its
+    // bounded IPC budget on controls. Exact-label observation remains complete.
+    if (hintMode && [role isEqualToString:@"AXStaticText"]) { visibleSubset=YES; return YES; }
     AXError err = kAXErrorSuccess;
-    id children = attr(e,kAXChildrenAttribute,&err);
+    id children = nil;
+    if (hintMode && ([role isEqualToString:@"AXScrollArea"] || [role isEqualToString:@"AXWebArea"])) {
+        id visible=attr(e,CFSTR("AXVisibleChildren"),NULL);
+        if ([visible isKindOfClass:NSArray.class] && [visible count]>0) { children=visible; visibleSubset=YES; }
+    }
+    if (!children) children = attr(e,kAXChildrenAttribute,&err);
     if (err != kAXErrorSuccess && err != kAXErrorNoValue && err != kAXErrorAttributeUnsupported) return NO;
     if (children && ![children isKindOfClass:NSArray.class]) return NO;
-    // Reject rather than silently use a prefix: unseen labels may be duplicates.
-    if ([children count] > maxNodes) return NO;
-    for (id child in children) if (!walk(child,clip,depth+1,seen,items)) return NO;
-    return CFAbsoluteTimeGetCurrent() < deadline;
+    // Exact label matching needs a complete tree. Number hints explicitly
+    // identify an individual visible element and may use a bounded prefix.
+    if ([children count] > nodeBudget && !hintMode) return NO;
+    BOOL complete=YES;
+    for (id child in children) {
+        if (!walk(child,clip,depth+1,seen,items,inWeb,inToolbar)) {
+            complete=NO;
+            if (!hintMode || protectedObservation || CFSetGetCount(seen)>=nodeBudget ||
+                items.count>=maxCandidates || CFAbsoluteTimeGetCurrent()>=deadline) return NO;
+        }
+    }
+    return complete && CFAbsoluteTimeGetCurrent() < deadline;
 }
 static uint32_t write_text(NSString *s, uint8_t *out, size_t cap) {
     NSData *d = [s dataUsingEncoding:NSUTF8StringEncoding];
@@ -341,42 +386,255 @@ void actwire_mac_ax_arm(void) {
         if (!protected_app(a)) armedApp = a;
     }
 }
+// Current standard focused window and safe focused element; no editable values.
+static id current_window(NSRunningApplication *app) {
+    if (!app || !AXIsProcessTrusted()) return nil;
+    AXUIElementRef ax=AXUIElementCreateApplication(app.processIdentifier);
+    if (!ax) return nil;
+    (void)AXUIElementSetMessagingTimeout(ax,0.08f);
+    id window=attr(ax,kAXFocusedWindowAttribute,NULL);
+    id focused=attr(ax,kAXFocusedUIElementAttribute,NULL);
+    CFRelease(ax);
+    if (!ax_element(window)) return nil;
+    AXUIElementRef w=element(window);
+    NSString *sub=string_attr(w,kAXSubroleAttribute);
+    if (![sub isEqualToString:@"AXStandardWindow"] || blocked_node(w,@"AXWindow",sub) ||
+        true_attr(w,kAXMinimizedAttribute) || sensitive_text(string_attr(w,kAXTitleAttribute) ?: @"")) return nil;
+    // Reject focused sheets, secure fields and modal descendants even when
+    // the rest of a large browser tree cannot be enumerated.
+    id node=focused;
+    CFAbsoluteTime focusedDeadline=CFAbsoluteTimeGetCurrent()+0.45;
+    for (NSUInteger depth=0;ax_element(node) && depth<maxDepth;depth++) {
+        if (CFAbsoluteTimeGetCurrent()>=focusedDeadline) return nil;
+        if (same(node,window)) break;
+        AXUIElementRef e=element(node);
+        NSString *role=string_attr(e,kAXRoleAttribute);
+        if (!role.length || blocked_node(e,role,string_attr(e,kAXSubroleAttribute))) return nil;
+        if ([role isEqualToString:@"AXApplication"]) break;
+        id parent=attr(e,kAXParentAttribute,NULL);
+        if (!ax_element(parent) || same(parent,node)) break;
+        node=parent;
+    }
+    return window;
+}
+
+static uint32_t observe(BOOL forHints, BOOL onlyChrome) {
+    fresh=nil; fixtureReceipt=nil; protectedObservation=NO; hintMode=forHints; chromeOnly=onlyChrome; visibleSubset=NO;
+    if (!AXIsProcessTrusted()) return 2;
+    NSRunningApplication *now=NSWorkspace.sharedWorkspace.frontmostApplication;
+    if (!same_app(now)) return 3;
+    id window=current_window(now);
+    if (!window || (armedWindow && !same(armedWindow,window))) return 4;
+    CGRect clip;
+    if (!frame(element(window),&clip)) return 4;
+    nodeBudget=browser_app(now)?1100:400;
+    deadline=CFAbsoluteTimeGetCurrent()+(browser_app(now)?2.8:1.8);
+    NSMutableArray *items=[NSMutableArray array];
+    CFMutableSetRef seen=CFSetCreateMutable(kCFAllocatorDefault,0,&kCFTypeSetCallBacks);
+    if (!seen) return 5;
+    BOOL complete=walk(window,clip,0,seen,items,NO,NO);
+    CFRelease(seen);
+    if (protectedObservation || !same_app(NSWorkspace.sharedWorkspace.frontmostApplication)) return 5;
+    if (!complete && (!forHints || !items.count)) return 5;
+    armedWindow=window; fresh=[items copy];
+    return complete && !visibleSubset?1:6;
+}
+
 // 1 complete snapshot; 2 no permission; 3 foreground changed or prohibited;
-// 4 no suitable window; 5 incomplete/unsafe/too-large tree.
+// 4 no suitable window; 5 incomplete/unsafe/too-large tree. Partial observations
+// are never passed to the label matcher.
 uint32_t actwire_mac_ax_snapshot(uint8_t *out, size_t cap, uint32_t *length) {
     @autoreleasepool {
-        *length = 0; fresh = nil; fixtureReceipt = nil;
-        if (!AXIsProcessTrusted()) return 2;
-        NSRunningApplication *now = NSWorkspace.sharedWorkspace.frontmostApplication;
-        if (!same_app(now)) return 3;
-        AXUIElementRef system = AXUIElementCreateSystemWide();
-        if (system) { (void)AXUIElementSetMessagingTimeout(system,0.08f); CFRelease(system); }
-        AXUIElementRef app = AXUIElementCreateApplication(now.processIdentifier);
-        if (!app) return 4;
-        (void)AXUIElementSetMessagingTimeout(app,0.08f);
-        deadline = CFAbsoluteTimeGetCurrent()+1.8;
-        id window = attr(app,kAXFocusedWindowAttribute,NULL);
-        CFRelease(app);
-        if (!ax_element(window)) return 4;
-        if (armedWindow && !same(armedWindow,window)) return 3;
-        AXUIElementRef w = element(window);
-        NSString *sub = string_attr(w,kAXSubroleAttribute);
-        NSString *title = string_attr(w,kAXTitleAttribute);
-        CGRect clip;
-        if (![sub isEqualToString:@"AXStandardWindow"] || blocked_node(w,@"AXWindow",sub) ||
-            true_attr(w,kAXMinimizedAttribute) || sensitive_text(title ?: @"") || !frame(w,&clip)) return 4;
-        NSMutableArray *items = [NSMutableArray array];
-        CFMutableSetRef seen = CFSetCreateMutable(kCFAllocatorDefault,0,&kCFTypeSetCallBacks);
-        if (!seen) return 5;
-        BOOL complete = walk(window,clip,0,seen,items);
-        CFRelease(seen);
-        if (!complete || !same_app(NSWorkspace.sharedWorkspace.frontmostApplication)) return 5;
-        NSMutableString *rows = [NSMutableString string];
-        for (NSUInteger i=0;i<items.count;i++) [rows appendFormat:@"%lu\t%@\n",(unsigned long)(i+1),((ActwireCandidate *)items[i]).label];
-        NSUInteger size = [rows lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
-        if (size > cap || size > maxBytes) return 5;
-        *length = write_text(rows,out,cap);
-        armedWindow = window; fresh = [items copy];
+        *length=0;
+        uint32_t status=observe(NO,NO);
+        if (status!=1) { fresh=nil; return status; }
+        NSMutableString *rows=[NSMutableString string];
+        for (NSUInteger i=0;i<fresh.count;i++) [rows appendFormat:@"%lu\t%@\n",(unsigned long)(i+1),fresh[i].label];
+        NSUInteger size=[rows lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
+        if (size>cap || size>maxBytes) { fresh=nil; return 5; }
+        *length=write_text(rows,out,cap);
+        return 1;
+    }
+}
+
+uint32_t actwire_mac_ax_browser(void) {
+    return browser_app(armedApp) && same_app(NSWorkspace.sharedWorkspace.frontmostApplication) ? 1 : 0;
+}
+
+// Native toolbar only: typed navigation intent selects exactly one supported
+// visible semantic button. No webpage, address-bar editing or keyboard fallback.
+// Returns snapshot status, 7 no match, 8 ambiguous.
+uint32_t actwire_mac_ax_browser_nav(uint32_t direction, uint32_t *candidate) {
+    @autoreleasepool {
+        *candidate=0;
+        if (!actwire_mac_ax_browser()) return 3;
+        NSArray<NSString *> *aliases=nil;
+        switch (direction) {
+            case 1: aliases=@[@"back",@"go back"]; break;
+            case 2: aliases=@[@"forward",@"go forward"]; break;
+            case 3: aliases=@[@"new tab",@"open a new tab"]; break;
+            default: return 7;
+        }
+        uint32_t status=observe(NO,YES);
+        if (status!=1) return status;
+        uint32_t found=0;
+        for (NSUInteger i=0;i<fresh.count;i++) {
+            ActwireCandidate *c=fresh[i];
+            if (c.browserChrome && !c.webContent && [c.role isEqualToString:@"AXButton"] && [aliases containsObject:c.label.lowercaseString]) {
+                if (found) { fresh=nil; return 8; }
+                found=(uint32_t)i+1;
+            }
+        }
+        if (!found) { fresh=nil; return 7; }
+        *candidate=found; return 1;
+    }
+}
+
+void actwire_mac_ax_hint_hide(void) {
+    for (NSPanel *p in hintPanels) [p orderOut:nil];
+    hintPanels=nil; hinted=nil; hintApp=nil; hintWindow=nil; hintExpiry=0; nextHintCheck=0;
+}
+
+static NSPanel *hint_panel(NSRect r, NSUInteger number) {
+    NSPanel *p=[[NSPanel alloc] initWithContentRect:r
+        styleMask:NSWindowStyleMaskBorderless|NSWindowStyleMaskNonactivatingPanel
+        backing:NSBackingStoreBuffered defer:NO];
+    p.opaque=NO; p.backgroundColor=[NSColor colorWithSRGBRed:0.11 green:0.12 blue:0.17 alpha:0.98];
+    p.hasShadow=YES; p.ignoresMouseEvents=YES; p.hidesOnDeactivate=NO;
+    p.level=NSStatusWindowLevel;
+    p.collectionBehavior=NSWindowCollectionBehaviorCanJoinAllSpaces|NSWindowCollectionBehaviorFullScreenAuxiliary|NSWindowCollectionBehaviorIgnoresCycle;
+    NSTextField *label=[NSTextField labelWithString:[NSString stringWithFormat:@"%lu",(unsigned long)number]];
+    label.frame=NSMakeRect(0,2,r.size.width,r.size.height-4);
+    label.alignment=NSTextAlignmentCenter;
+    label.font=[NSFont monospacedDigitSystemFontOfSize:13 weight:NSFontWeightBold];
+    label.textColor=[NSColor colorWithSRGBRed:0.43 green:0.95 blue:0.77 alpha:1];
+    [p.contentView addSubview:label];
+    [p orderFrontRegardless];
+    return p;
+}
+
+// Build visible number hints from the bounded accessibility observation.
+// Status 1 success (complete), 6 success (bounded subset), other status as snapshot.
+uint32_t actwire_mac_ax_hint_show(uint32_t reuse, uint32_t *count) {
+    @autoreleasepool {
+        *count=0; actwire_mac_ax_hint_hide();
+        // Reuse an immediately preceding complete exact-label snapshot when
+        // a label was missing/ambiguous; selecting a hint still revalidates it.
+        uint32_t status=(reuse && fresh.count && armedWindow && same_app(NSWorkspace.sharedWorkspace.frontmostApplication))?1:observe(YES,NO);
+        if (status!=1 && status!=6) return status;
+        NSScreen *primary=NSScreen.screens.firstObject;
+        if (!primary) return 4;
+        NSArray *sorted=[fresh sortedArrayUsingComparator:^NSComparisonResult(id left,id right) {
+            ActwireCandidate *a=left,*b=right;
+            CGFloat ay=CGRectGetMinY(a.bounds), by=CGRectGetMinY(b.bounds);
+            if (ay<by) return NSOrderedAscending; if (ay>by) return NSOrderedDescending;
+            CGFloat ax=CGRectGetMinX(a.bounds), bx=CGRectGetMinX(b.bounds);
+            if (ax<bx) return NSOrderedAscending; if (ax>bx) return NSOrderedDescending;
+            return NSOrderedSame;
+        }];
+        NSMutableArray *selected=[NSMutableArray array];
+        NSMutableArray *positions=[NSMutableArray array];
+        hintPanels=[NSMutableArray array];
+        for (ActwireCandidate *c in sorted) {
+            if (selected.count>=30) { status=6; break; }
+            CGRect r=c.bounds;
+            // At the upper-left of the target, inset inside the visible bounds.
+            CGRect badge=CGRectMake(CGRectGetMinX(r),CGRectGetMinY(r),28,24);
+            if (!on_screen(badge)) continue;
+            BOOL overlap=NO;
+            for (NSValue *v in positions) if (CGRectIntersectsRect(NSRectToCGRect(v.rectValue),badge)) { overlap=YES; break; }
+            if (overlap) { status=6; continue; }
+            NSRect native=NSMakeRect(badge.origin.x,NSMaxY(primary.frame)-CGRectGetMaxY(badge),28,24);
+            [selected addObject:c];
+            [positions addObject:[NSValue valueWithRect:NSRectFromCGRect(badge)]];
+            [hintPanels addObject:hint_panel(native,selected.count)];
+        }
+        if (!selected.count) { actwire_mac_ax_hint_hide(); return 7; }
+        hinted=[selected copy]; hintApp=armedApp; hintWindow=armedWindow;
+        hintExpiry=CFAbsoluteTimeGetCurrent()+30; nextHintCheck=CFAbsoluteTimeGetCurrent()+0.6;
+        *count=(uint32_t)hinted.count;
+        fresh=nil; return status;
+    }
+}
+
+static BOOL close_rect(CGRect a,CGRect b) {
+    return fabs(a.origin.x-b.origin.x)<=4 && fabs(a.origin.y-b.origin.y)<=4 &&
+           fabs(a.size.width-b.size.width)<=4 && fabs(a.size.height-b.size.height)<=4;
+}
+
+// Explicit number selection refers to the original AX element and position,
+// not a later row/index or a fuzzy name. Revalidate its full ancestor path,
+// clipping, role, label, window, current process and geometry.
+static BOOL current_hint(ActwireCandidate *c,id window) {
+    if (!c || !window || !ax_element(c.element)) return NO;
+    CGRect clip,actual;
+    if (!frame(element(window),&clip) || !frame(element(c.element),&actual) ||
+        !close_rect(c.bounds,actual)) return NO;
+    AXUIElementRef e=element(c.element);
+    NSString *role=string_attr(e,kAXRoleAttribute);
+    if (![role isEqualToString:c.role] || ![control_label(e) isEqualToString:c.label] || sensitive_text(c.label)) return NO;
+    BOOL reached=NO,inWeb=NO,inToolbar=NO;
+    CFAbsoluteTime revalidateDeadline=CFAbsoluteTimeGetCurrent()+0.9;
+    id node=c.element;
+    for (NSUInteger depth=0;ax_element(node) && depth<maxDepth;depth++) {
+        if (CFAbsoluteTimeGetCurrent()>=revalidateDeadline) return NO;
+        if (same(node,window)) { reached=YES; break; }
+        AXUIElementRef x=element(node);
+        NSString *r=string_attr(x,kAXRoleAttribute);
+        if (!r.length || blocked_node(x,r,string_attr(x,kAXSubroleAttribute)) || true_attr(x,CFSTR("AXHidden"))) return NO;
+        inWeb=inWeb || [r isEqualToString:@"AXWebArea"] || [r isEqualToString:@"AXDocument"];
+        inToolbar=inToolbar || [r isEqualToString:@"AXToolbar"];
+        if ([r isEqualToString:@"AXScrollArea"] || [r isEqualToString:@"AXWebArea"]) {
+            CGRect rect;
+            if (frame(x,&rect)) clip=CGRectIntersection(clip,rect);
+            else if ([r isEqualToString:@"AXScrollArea"]) return NO;
+        }
+        id parent=attr(x,kAXParentAttribute,NULL);
+        if (!ax_element(parent) || same(node,parent)) return NO;
+        node=parent;
+    }
+    return reached && inWeb==c.webContent && (inToolbar && !inWeb)==c.browserChrome && !CGRectIsNull(clip) && eligible(e,role,clip);
+}
+
+uint32_t actwire_mac_ax_hint_tick(void) {
+    if (!hinted.count) return 0;
+    NSRunningApplication *now=NSWorkspace.sharedWorkspace.frontmostApplication;
+    if (CFAbsoluteTimeGetCurrent()>=hintExpiry || !same_process(now,hintApp) || !AXIsProcessTrusted()) {
+        actwire_mac_ax_hint_hide(); return 0;
+    }
+    if (CFAbsoluteTimeGetCurrent()>=nextHintCheck) {
+        nextHintCheck=CFAbsoluteTimeGetCurrent()+0.6;
+        id current=current_window(now);
+        CGRect r;
+        ActwireCandidate *first=hinted.firstObject;
+        if (!same(current,hintWindow) || !frame(element(first.element),&r) || !close_rect(r,first.bounds)) {
+            actwire_mac_ax_hint_hide(); return 0;
+        }
+    }
+    return (uint32_t)hinted.count;
+}
+
+uint64_t actwire_mac_ax_hint_target(uint32_t number) {
+    @autoreleasepool {
+        fresh=nil;
+        if (!number || number>hinted.count || !actwire_mac_ax_hint_tick()) return 0;
+        NSRunningApplication *now=NSWorkspace.sharedWorkspace.frontmostApplication;
+        if (!same_app(now) || !same_process(now,hintApp)) return 0;
+        id window=current_window(now);
+        if (!same(window,hintWindow) || (armedWindow && !same(window,armedWindow))) return 0;
+        ActwireCandidate *c=hinted[number-1];
+        if (!current_hint(c,window)) return 0;
+        armedWindow=window; fresh=@[c];
+        // For fixture postconditions, only a fresh complete fixture observation
+        // can locate the receipt; preserve it when pinning this numbered target.
+        if ([armedApp.bundleIdentifier isEqualToString:@"io.github.pylotlight.actwire.commandtest"]) {
+            id retained=c.element;
+            if (observe(NO,NO)!=1) return 0;
+            BOOL found=NO;
+            for (ActwireCandidate *item in fresh) if (same(item.element,retained) && [item.label isEqualToString:c.label]) { found=YES; break; }
+            if (!found) { fresh=nil; return 0; }
+            fresh=@[c];
+        }
         return 1;
     }
 }
@@ -387,7 +645,7 @@ uint32_t actwire_mac_ax_propose(uint64_t candidateID, uint8_t *out, size_t cap) 
         ActwireCandidate *c = fresh[(NSUInteger)candidateID-1];
         fresh = nil;
         NSString *app = label_text(armedApp.localizedName ?: armedApp.bundleIdentifier);
-        if ([c.label lengthOfBytesUsingEncoding:NSUTF8StringEncoding] + [app lengthOfBytesUsingEncoding:NSUTF8StringEncoding] > 64) return 0;
+        if ([c.label lengthOfBytesUsingEncoding:NSUTF8StringEncoding] + [app lengthOfBytesUsingEncoding:NSUTF8StringEncoding] > 100) return 0;
         NSString *text = [NSString stringWithFormat:@"Press “%@” in %@?",c.label,app];
         uint32_t n = write_text(text,out,cap);
         if (!n) return 0;
@@ -415,6 +673,12 @@ uint32_t actwire_mac_ax_fixture(void) {
 }
 uint32_t actwire_mac_ax_auto_eligible(void) {
     if (!proposed || ![proposed.role isEqualToString:@"AXButton"] || !same_app(NSWorkspace.sharedWorkspace.frontmostApplication)) return 0;
+    if (browser_app(armedApp)) {
+        // Only the browser's native toolbar navigation can act directly.
+        // Web page controls (including ARIA toolbars) always require a proposal.
+        if (!proposed.browserChrome || proposed.webContent) return 0;
+        return [@[@"back",@"go back",@"forward",@"go forward",@"new tab",@"open a new tab"] containsObject:proposed.label.lowercaseString] ? 1 : 0;
+    }
     if (fixture_app()) return [@[@"Next",@"Previous",@"Show status"] containsObject:proposed.label] ? 1 : 0;
     if ([armedApp.bundleIdentifier isEqualToString:@"com.apple.calculator"] &&
         [armedApp.bundleURL.URLByResolvingSymlinksInPath.path isEqualToString:@"/System/Applications/Calculator.app"])
@@ -431,7 +695,7 @@ uint32_t actwire_mac_ax_press(uint64_t candidateID) {
         bool valid = AXIsProcessTrusted() && original && c && CFAbsoluteTimeGetCurrent() < expires &&
             same_app(NSWorkspace.sharedWorkspace.frontmostApplication) &&
             same(original.element,c.element) && [original.label isEqualToString:c.label] &&
-            [original.role isEqualToString:c.role];
+            [original.role isEqualToString:c.role] && original.webContent==c.webContent && original.browserChrome==c.browserChrome;
         if (valid) {
             AXUIElementRef app = AXUIElementCreateApplication(armedApp.processIdentifier);
             id win = app ? attr(app,kAXFocusedWindowAttribute,NULL) : nil; if (app) CFRelease(app);
@@ -445,6 +709,7 @@ uint32_t actwire_mac_ax_press(uint64_t candidateID) {
                 BOOL hasFrame=frame(e,&targetFrame) && on_screen(targetFrame);
                 NSString *before = fixture_app() ? fixture_value() : nil;
                 AXError error = AXUIElementPerformAction(e,kAXPressAction);
+                actwire_mac_ax_hint_hide();
                 NSString *after = nil;
                 if (before.length) {
                     // Bounded receipt check only, never reissue AXPress. A target

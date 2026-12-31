@@ -71,7 +71,7 @@ The build fetches and verifies the ~30 MB English TinyASR model once. Recognitio
 | --- | --- | --- |
 | Invoke Actwire with the global shortcut or floating control. The animated drop and waveform indicate actual microphone capture. | On Mac, neural voice activity detection ends a phrase when you pause. Android still uses stop-to-finalize. | Mac opens known local apps and handles verified safe controls directly; other eligible controls ask once per action. The target flashes on screen. |
 
-**Try a first command on Mac:** start once, say `Open Calculator`, pause. No Accessibility permission or confirmation is needed for that typed launch. Then open **Command Test** from the droplet menu, start once and say `Click Next`, pause, then `Click Previous`. Or say `Click Next then click Next then click Previous` in one phrase. The safe fixture queue advances only after observing each receipt. A click-through outline marks the target. Say `Stop listening` or use the shortcut/HUD to stop. See [live voice control](docs/LIVE_VOICE.md).
+**Try a first command on Mac:** start once, say `Open Calculator`, pause. Open **Command Test** from the droplet menu and say `Click Next, click Next, click Next, click Next` or `Click Next four times`. The safe fixture queue advances only after observing each receipt. In an ordinary app or browser, say **Show controls** to display numbered targets; say **Click number one** (or any shown number). This avoids guessing accessibility labels and disambiguates duplicate names. Supported browser-native toolbar navigation (Back, Forward, New Tab) can run directly; webpage actions show the target and require confirmation. Say `Stop listening` or use the shortcut/HUD to stop. See [live voice control](docs/LIVE_VOICE.md) and [control discovery](docs/CONTROL_HINTS.md).
 
 Android still uses the M2 exact-label proposal and manual finalization path. For Android Auto, see the [research and optional development probes](docs/ANDROID_AUTO_RESEARCH.md); they are not required to install the APK.
 
@@ -136,7 +136,8 @@ Today the app uses an exact single-label matcher rather than a learned action mo
 | Native accessibility | Mac AXPress observed by the author in the fixture; Android ACTION_CLICK implemented; new live/queue/outline device checks pending |
 | Direct app opening | Mac: known local apps via public NSWorkspace API, no per-action confirmation |
 | Live neural voice endpoints | Native Linux VAD + ASR test passed; Mac live host implemented; Android port pending |
-| Ordered safe commands and target outline | Mac fixture queue with receipt gate, click-through AX-based highlight; device check pending |
+| Ordered safe commands and target outline | Mac fixture queue with natural spoken separators and receipt gate; Mac device check pending |
+| Browser and numbered controls | Visible native/website AX controls, number hints, scoped toolbar navigation; Mac device checks pending |
 | Learned decision model | Hematite training experiment only; production ranker not integrated |
 | Multilingual ASR, TTS, skills, Android Auto and local LLMs | Planned |
 
@@ -163,7 +164,7 @@ No. The current ASR and command selection are local, small and deterministic. La
 </details>
 <details><summary><b>Can it click anything on screen?</b></summary>
 
-No. Actwire matches exact eligible semantic controls and revalidates the target. The live Mac build directly runs known local launches and a small safe action set; other eligible controls still require confirmation. Protected apps/screens, sensitive actions and arbitrary multi-step tasks are excluded.
+No. Actwire matches exact eligible semantic controls and revalidates the target. The live Mac build directly runs known local launches and a small safe action set; other eligible controls still require confirmation. Protected apps/screens, sensitive actions and arbitrary multi-step tasks are excluded. Supported browsers can expose their visible semantic controls; website actions keep confirmation.
 
 </details>
 <details><summary><b>Why Blood instead of Electron or a web UI?</b></summary>

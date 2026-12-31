@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Actwire Browser Control Test</title>
+<style>
+:root{color-scheme:dark light;font:16px system-ui}body{max-width:40rem;margin:4rem auto;padding:0 1.5rem}
+h1{font-size:1.55rem}p{line-height:1.6}button{font:inherit;padding:.75rem 1rem;margin:.25rem;border:1px solid #8a929c;border-radius:.5rem;cursor:pointer}
+#receipt{font-size:1.25rem;border:1px solid #808080;border-radius:.5rem;padding:1rem;margin:1.5rem 0}
+</style>
+<h1>Actwire browser control test</h1>
+<p>Start Actwire with this ordinary local page in the foreground. Say “Show controls”. Select the number over a button with “Click number one”, or say “Click Next”. Confirm the webpage action in Actwire. No network calls are made.</p>
+<p role="status" id="receipt">Step 0 · no action received</p>
+<button id="prev">Previous</button>
+<button id="next">Next</button>
+<button id="summary" aria-label="Toggle summary" aria-expanded="false">☰</button>
+<p id="summary-text" hidden>A visible summary appearing or disappearing is an actual browser UI state change.</p>
+<h2>Duplicate label test</h2>
+<button id="left">Details</button>
+<button id="right">Details</button>
+<script>
+let step=0, seq=0;
+const receipt=document.querySelector('#receipt');
+function record(action){receipt.textContent='Step '+step+' · '+action+' received (#'+(++seq)+')';}
+document.querySelector('#next').addEventListener('click',()=>{step++;record('Next');});
+document.querySelector('#prev').addEventListener('click',()=>{step=Math.max(0,step-1);record('Previous');});
+document.querySelector('#summary').addEventListener('click',e=>{const show=e.target.getAttribute('aria-expanded')==='false';e.target.setAttribute('aria-expanded',String(show));document.querySelector('#summary-text').hidden=!show;record('Toggle summary');});
+document.querySelector('#left').addEventListener('click',()=>record('Left Details'));
+document.querySelector('#right').addEventListener('click',()=>record('Right Details'));
+</script>
+</html>

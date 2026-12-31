@@ -1,6 +1,6 @@
 # M2 baseline: local command decisions and accessibility
 
-**Current Mac flow supersedes the manual-stop/confirm baseline below.** See [live voice control](LIVE_VOICE.md) for v0.5.0 neural endpoints, direct safe dispatch, and fixture queues. Android remains on this M2 baseline.
+**Current Mac flow supersedes the manual-stop/confirm baseline below.** See [live voice control](LIVE_VOICE.md) for v0.5.0 neural endpoints, direct safe dispatch, and fixture queues. Android remains on this M2 baseline. Mac v0.5.1 also adds [numbered control discovery and scoped browser navigation](CONTROL_HINTS.md).
 
 Actwire's first end-to-end accessibility action is **Click / Tap / Press [visible control label]**. macOS also has a separate bounded `open <known app>` launch path that does not need Accessibility. These are aliases for one typed semantic activation, not coordinate taps or an LLM response. Recognition stays in the shared pure-Blood TinyASR engine, and decision-making in `pkg/core/decision.blood`. Native adapters use public operating-system accessibility APIs. The app is still a limited personal POC, not an autonomous computer-use assistant.
 

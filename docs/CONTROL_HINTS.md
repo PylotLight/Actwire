@@ -1,0 +1,31 @@
+# Voice control discovery · v0.5.1
+
+Exact names are often not obvious: an icon might be called “Toggle summary,” a browser link can be labelled by its accessible text, and two controls may both be called “Details.” Actwire should not make the user guess.
+
+## Use it
+
+- **Show controls**, **Show numbers**, **Show buttons** or **What can I click?**: overlay up to 30 teal numerical badges at currently visible, enabled and named semantic controls in the focused window.
+- **Click number one**, **Press number seven**, **Tap number twenty-one**, **Number 3**: select a particular observed control. Digits and English numbers 1–30 are supported. The explicit “number” prefix distinguishes hint 7 from the Calculator button called “7.”
+- **Hide controls** or **Hide numbers**: remove the temporary overlay.
+- A missing/ambiguous exact label automatically offers number hints if a valid observation exists. If a large tree is incomplete, say “Show controls” to use the bounded visible observation rather than treating a partial traversal as an exact-label search.
+- No coordinates are used for input. The number is attached to the actual AX element; the next request must revalidate the same foreground process, window, element, role, label, geometry, parent chain, clipping, and eligibility. If the number disappears, moves or expires, show controls again. Badges do not receive focus or intercept clicks, expire after 30 seconds, clear on stop/app switch and are discarded after dispatch. Duplicate and overlapping targets may be omitted from a bounded view; scroll or change the view, then show controls again.
+
+## Browser behavior
+
+Safari, Chromium-based browsers, Firefox and Surffish can now participate in the same public macOS Accessibility path, provided the browser actually exposes its controls. No extension, private API, WebDriver, JS injection, screen capture or keyboard fallback. Browser-native **Go back**, **Go forward**, **Open a new tab** resolve only named native toolbar buttons (not similarly labelled page elements), using a separately scoped observation that does not traverse webpage content. The selected native control is re-observed and compared before dispatch. This may fail if a custom browser does not expose a native AXToolbar or the control label differs; number hints remain a fallback.
+
+Eligible page buttons/links/checkboxes and other named semantic controls are available for exact-label requests or explicit number selection. Website controls keep confirmation: generic labels are not a guarantee that a click is harmless. Existing protected-app, modal/secure field, sensitive label, focused window, stale-target and permission checks are retained. No reading editable/credential values or typed form submission, messaging, payment or permission-management intents; recognized sensitive action labels are blocked. Generic webpage labels can have unknown effects, so user confirmation is still required. Bounded number hints can expose a subset of visible controls on a complex page, but partial observations never auto-resolve an exact label. Numbered selections are explicit identity-based targets and must pass fresh native revalidation. Ordinary native browser navigation requires no confirmation when the exact known toolbar button qualifies; other browser actions use the existing proposal.
+
+## Test
+
+1. Quit previous Actwire, update main and rebuild with the same local signing identity; confirm menu version 0.5.1.
+2. Open Command Test, start once and say the reported phrase: “Click next, click next, click next, click next.” The native fixture should advance four times, provided all four receipts are observed. Also try “Click next four times” and “Click next click next.” Never queue unknown or arbitrary app actions.
+3. Say “Show controls” in Command Test; note which number is over Next and say “Click number [that number].” Confirm the counter and the outline.
+4. From the repository root, run `open docs/fixtures/browser-controls.html` to open a small local website (no remote calls). Focus the browser, say “Show controls.” Click Next by label or use its displayed number, confirm the page action in the HUD, and check the page counter. Say “Click Details” to trigger the duplicate-label number discovery; choose the intended Details button by its number. “Toggle summary” proves access to icon-only ARIA names on browsers exposing those semantics. Switch tab or scroll after displaying hints; stale selections must reject. Try the browser's Back/Forward/New Tab when its native toolbar exposes a qualifying label.
+5. Test a large real page, multiple displays, window changes and permissions. Note if the browser offers only chrome or no AXWebArea; do not claim browser-wide coverage from a single fixture. Check that the overlay does not activate Actwire, swallow input, or move the focus; also try denied AX permission and a protected dialog.
+
+## Next: intent rather than exact names
+
+Keep the fast deterministic route for typed known intents and literal matches. For phrases such as “the gear icon,” build a small candidate ranker over **only** current visible candidates: normalized label tokens, semantic aliases (settings/preferences, tab/close, expand/collapse), role and bounded visual position. Train/evaluate with labelled real fixture pairs and explicit “none” examples. If the highest-scoring proposal is uncertain or there are duplicates, show the corresponding numbers/outline. Do not guess a coordinate or execute a fuzzy match automatically. A future higher-confidence typed safe action may run without a prompt only when its platform adapter verifies the specific semantics. Maintain receipt-gated queue ordering; arbitrary webpage or multi-app sequences are a later step, not inferred from navigation labels.
+
+Portable testing: 25 Blood VM tests pass, including the exact four-command screenshot phrase, comma/semicolon/period/then, count repetitions, missing punctuation, rejected unsupported/overlong sequences, number parsing and browser navigation intent. Blood Mac ARM64 target check and LLVM IR generation pass; no actual Apple SDK or native browser/overlay runtime in the Linux test environment. The browser fixture is ready for on-device testing, not evidence that every website or browser works.

@@ -158,14 +158,77 @@ pub fn launch_id(app: LaunchApp) -> u32 {
 pub fn parse_fixture_sequence(transcript: str) -> Option<Vec<str>> {
     if transcript.len() == 0 || transcript.len() > MAX_COMMAND_BYTES { return .None }
     let text = normalize_label(transcript)
-    let parts = text.split(" then ")
-    if parts.len() < 2 || parts.len() > 4 { return .None }
+    // ASR often supplies commas for spoken pauses instead of the word then.
+    // Normalize separators but never split an arbitrary app label: every
+    // resulting step must be in the fixture-only grammar.
+    let separated = text.replace(", then ", " then ").replace("; then ", " then ").replace(" and then ", " then ").replace(" and click ", " then click ").replace(" and press ", " then press ").replace(" and tap ", " then tap ").replace(",", " then ").replace(";", " then ").replace(".", " then ")
+    let normalized = normalize_label(separated)
+    let parts = normalized.split(" then ")
     let steps: Vec<str> = []
+    if parts.len() == 1 {
+        // Short repetition syntax, still a fully validated bounded batch.
+        for count in [" two times", " three times", " four times", " twice", " 2 times", " 3 times", " 4 times"] {
+            if normalized.ends_with(count) {
+                let .Some(cmd) = parse_command(normalized[0..normalized.len()-count.len()].clone()) else { return .None }
+                if !fixture_target(cmd.target) { return .None }
+                let n = if count == " twice" || count == " two times" || count == " 2 times" { 2u64 } else if count == " three times" || count == " 3 times" { 3u64 } else { 4u64 }
+                for _ in 0..n { steps.push("click ${cmd.target}") }
+                return .Some(steps)
+            }
+        }
+        // Some recognizers omit punctuation and conjunctions entirely.
+        // Reparse only if an explicit repeated action verb supplied a boundary.
+        let repeated = normalized.replace(" click ", " then click ").replace(" press ", " then press ").replace(" tap ", " then tap ")
+        if repeated != normalized { return parse_fixture_sequence(repeated) }
+        return .None
+    }
+    if parts.len() > 4 { return .None }
     for part in parts {
-        let clean = if part.ends_with(",") { part[0..part.len()-1].clone() } else { part.clone() }
-        let .Some(cmd) = parse_command(clean) else { return .None }
-        if cmd.target != "next" && cmd.target != "previous" && cmd.target != "show status" { return .None }
+        let .Some(cmd) = parse_command(part.clone()) else { return .None }
+        if !fixture_target(cmd.target) { return .None }
         steps.push("click ${cmd.target}")
     }
     .Some(steps)
+}
+
+fn fixture_target(target: str) -> bool {
+    target == "next" || target == "previous" || target == "show status"
+}
+
+/// Number hints are a separate intent, never an implicit numeric calculator key.
+/// Accept spoken one through thirty, or decimal digits, after "number".
+pub fn parse_hint_number(transcript: str) -> Option<u32> {
+    let text = normalize_label(transcript)
+    let target = if text.starts_with("click number ") { text[13..text.len()].clone() }
+        else if text.starts_with("press number ") { text[13..text.len()].clone() }
+        else if text.starts_with("tap number ") { text[11..text.len()].clone() }
+        else if text.starts_with("number ") { text[7..text.len()].clone() }
+        else { return .None }
+    let words = ["one","two","three","four","five","six","seven","eight","nine","ten","eleven","twelve","thirteen","fourteen","fifteen","sixteen","seventeen","eighteen","nineteen","twenty","twenty one","twenty two","twenty three","twenty four","twenty five","twenty six","twenty seven","twenty eight","twenty nine","thirty"]
+    let cleaned = target.replace("-", " ")
+    for i in 0..words.len() { if cleaned == words[i] { return .Some((i + 1).to_u32()) } }
+    if digit_id(target) is .Some(n) && n <= 30 { return .Some(n.to_u32()) }
+    .None
+}
+
+pub fn shows_hints(transcript: str) -> bool {
+    let text = normalize_label(transcript)
+    text == "show controls" || text == "show numbers" || text == "show buttons" || text == "what can i click"
+}
+
+pub fn hides_hints(transcript: str) -> bool {
+    let text = normalize_label(transcript)
+    text == "hide controls" || text == "hide numbers" || text == "hide buttons"
+}
+
+
+/// Narrow browser-native navigation aliases; platform must resolve only
+/// actual native toolbar controls, never website buttons with these names.
+pub fn browser_navigation(transcript: str) -> u32 {
+    match normalize_label(transcript) {
+        "back" => 1u32, "go back" => 1u32, "click back" => 1u32, "press back" => 1u32,
+        "forward" => 2u32, "go forward" => 2u32, "click forward" => 2u32, "press forward" => 2u32,
+        "new tab" => 3u32, "open new tab" => 3u32, "open a new tab" => 3u32, "click new tab" => 3u32,
+        _ => 0u32
+    }
 }

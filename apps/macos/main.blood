@@ -38,6 +38,12 @@ extern service Control {
     fn ax_snapshot(mut out: [u8], mut length: u32) -> u32 = "actwire_mac_ax_snapshot"
     fn ax_propose(id: u64, mut out: [u8]) -> u32 = "actwire_mac_ax_propose"
     fn ax_fixture() -> u32 = "actwire_mac_ax_fixture"
+    fn ax_browser() -> u32 = "actwire_mac_ax_browser"
+    fn ax_browser_nav(direction: u32, mut candidate: u32) -> u32 = "actwire_mac_ax_browser_nav"
+    fn ax_hint_show(reuse: u32, mut count: u32) -> u32 = "actwire_mac_ax_hint_show"
+    fn ax_hint_tick() -> u32 = "actwire_mac_ax_hint_tick"
+    fn ax_hint_target(number: u32) -> u64 = "actwire_mac_ax_hint_target"
+    fn ax_hint_hide() = "actwire_mac_ax_hint_hide"
     fn ax_auto_eligible() -> u32 = "actwire_mac_ax_auto_eligible"
     fn ax_press(id: u64) -> u32 = "actwire_mac_ax_press"
     fn app_available(id: u32) -> u32 = "actwire_mac_app_available"
@@ -234,6 +240,38 @@ fn resolve(transcript: [u8]) -> Choice needs { Control } {
     choose(transcript, rows.view_of()[0..n.to_u64()])
 }
 
+fn resolve_spoken(transcript: [u8]) -> Choice needs { Control } {
+    let words = (try std.text.from_utf8_slice(transcript)).ok() ?? ""
+    if actwire.core.parse_hint_number(words) is .Some(number) {
+        if Control.ax_trusted() != 1u32 { return Choice { id: 0, status: "permission" } }
+        let id = Control.ax_hint_target(number)
+        return Choice { id, status: if id != 0u64 { "ready" } else { "hint_stale" } }
+    }
+    let nav = actwire.core.browser_navigation(words)
+    if nav != 0u32 && Control.ax_browser() == 1u32 {
+        let id: u32 = 0
+        let status = Control.ax_browser_nav(nav, mut id)
+        return Choice { id: id.to_u64(), status: match status {
+            1u32 => "ready", 2u32 => "permission", 3u32 => "foreground",
+            4u32 => "window", 7u32 => "no_match", 8u32 => "ambiguous", _ => "incomplete"
+        } }
+    }
+    resolve(transcript)
+}
+
+fn hint_result(status: u32, count: u32) -> str {
+    if status == 1u32 || status == 6u32 {
+        if count > 0u32 { return "${count} visible controls · say ‘click number one’" }
+    }
+    match status {
+        2u32 => "Enable Accessibility first, then say ‘show controls’.",
+        3u32 => "Foreground app changed or is protected.",
+        4u32 => "No eligible focused window.",
+        7u32 => "No visible named controls found.",
+        _ => "Controls unavailable or protected. Nothing pressed."
+    }
+}
+
 fn press_result(outcome: u32) -> str {
     match outcome {
         4u32 => "Action verified · test counter updated"
@@ -245,11 +283,12 @@ fn press_result(outcome: u32) -> str {
 fn decision_error(status: str) -> str {
     match status {
         "permission" => "Enable Accessibility from Actwire’s menu bar item, then try again."
-        "foreground" => "App changed or is excluded. Try Open Command Test from Actwire’s menu."
-        "window" => "No eligible standard foreground window. Nothing pressed."
-        "incomplete" => "Accessibility tree incomplete, too large or protected. Nothing pressed."
-        "no_match" => "No exact visible control matched. Try “click Next” in Command Test."
-        "ambiguous" => "More than one exact control matched. Nothing pressed."
+        "foreground" => "App changed or is protected. Repeat in the intended foreground app."
+        "window" => "No eligible focused window. Nothing pressed."
+        "incomplete" => "Tree incomplete or protected. Say ‘show controls’ for visible number hints."
+        "no_match" => "No exact visible match. Say ‘show controls’ to discover targets."
+        "ambiguous" => "Multiple matches. Say ‘show controls’, then ‘click number …’."
+        "hint_stale" => "Number expired or target moved. Say ‘show controls’ again."
         _ => "No valid command proposal. Nothing pressed."
     }
 }
@@ -289,6 +328,7 @@ fn run() -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Env, std.sys.Stdio,
 
     defer Capture.shutdown()
     defer Control.ax_clear()
+    defer Control.ax_hint_hide()
     let scene = ui.Scene.open<u8>(32u64, W, H)
     defer scene.close()
     scene.prefer(.Instant)
@@ -328,6 +368,7 @@ fn run() -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Env, std.sys.Stdio,
     let setup_render_mode: u32 = 0
     let setup_shown_at: u64 = 0
     let command_result = ""
+    let hint_count: u32 = 0
     let down_action: u32 = 0
     let down_mode: u32 = 0
     position(mut sh)
@@ -344,6 +385,8 @@ fn run() -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Env, std.sys.Stdio,
             description = next
             dirty = true
         }
+        let current_hints = Control.ax_hint_tick()
+        if hint_count != current_hints { hint_count = current_hints; dirty = true }
         let speech = Capture.speech_id()
         if speech != last_speech {
             last_speech = speech
@@ -366,25 +409,44 @@ fn run() -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Env, std.sys.Stdio,
                     let command = utterance.view_of()[0..utterance_n.to_u64()]
                     let final_words = (try std.text.from_utf8_slice(command)).ok() ?? ""
                     if actwire.core.normalize_label(final_words) == "stop listening" {
+                        Control.ax_hint_hide()
                         Capture.stop()
                         command_result = ""
                         result_until = 0u64
+                    } else if actwire.core.hides_hints(final_words) {
+                        Control.ax_hint_hide()
+                        command_result = "Control numbers hidden."
+                    } else if actwire.core.shows_hints(final_words) {
+                        let count: u32 = 0
+                        let status = if speech_armed { Control.ax_hint_show(0u32, mut count) } else { 3u32 }
+                        hint_count = count
+                        command_result = hint_result(status,count)
+                        if status == 2u32 {
+                            Capture.stop()
+                            setup = SETUP_OFFER
+                            setup_until = std.sys.Clock.now() + SETUP_HINT_NS
+                            setup_check_at = std.sys.Clock.now()
+                            setup_route = 0u32
+                            result_until = 0u64
+                        }
                     } else if actwire.core.parse_fixture_sequence(final_words) is .Some(steps) {
+                        Control.ax_hint_hide()
                         if speech_armed && Control.ax_fixture() == 1u32 && Control.ax_trusted() == 1u32 {
                             queue = steps
                             queue_index = 0u64
                             queue_due = now + 100000000u64
                             command_result = "Queued ${queue.len()} steps · Stop to cancel"
                             result_until = 0u64
-                        } else { command_result = "Multi-step commands currently require Command Test." }
+                        } else { command_result = "Queue recognized: foreground Command Test to run it." }
                     } else if actwire.core.parse_launch(final_words) is .Some(app) {
+                        Control.ax_hint_hide()
                         let id = actwire.core.launch_id(app)
                         command_result = if Control.app_available(id) == 1u32 && Control.app_launch(id) == 1u32 {
                             "Opening ${actwire.core.launch_title(app)}"
                         } else { "${actwire.core.launch_title(app)} could not be opened." }
                         Control.ax_clear()
-                    } else if choose(command, []).status == "no_match" {
-                        let choice = if speech_armed { resolve(command) } else { Choice { id: 0, status: "foreground" } }
+                    } else if actwire.core.parse_hint_number(final_words) is .Some(_) || actwire.core.browser_navigation(final_words) != 0u32 || choose(command, []).status == "no_match" {
+                        let choice = if speech_armed { resolve_spoken(command) } else { Choice { id: 0, status: "foreground" } }
                         if choice.status == "ready" && choice.id != 0u64 {
                             let label = Vec.filled(512, 0u8)
                             let n = Control.ax_propose(choice.id, mut label)
@@ -393,7 +455,7 @@ fn run() -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Env, std.sys.Stdio,
                                 proposal = command_result.len() > 0
                                 proposal_until = std.sys.Clock.now() + PROPOSAL_NS
                                 if proposal && Control.ax_auto_eligible() == 1u32 {
-                                    let refreshed = resolve(command)
+                                    let refreshed = resolve_spoken(command)
                                     let outcome = if refreshed.status == "ready" && refreshed.id != 0u64 && Control.ax_auto_eligible() == 1u32 { Control.ax_press(refreshed.id) } else { 2u32 }
                                     command_result = "${final_words} · ${press_result(outcome)}"
                                     proposal = false
@@ -411,6 +473,11 @@ fn run() -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Env, std.sys.Stdio,
                             result_until = 0u64
                             utterance_n = 0u32
                             command_result = ""
+                        } else if speech_armed && (choice.status == "no_match" || choice.status == "ambiguous") {
+                            let count: u32 = 0
+                            let hint_status = Control.ax_hint_show(1u32, mut count)
+                            hint_count = count
+                            command_result = if (hint_status == 1u32 || hint_status == 6u32) && count > 0u32 { "No unique match · ${count} numbered targets. Say ‘click number …’." } else { decision_error(choice.status) }
                         } else { command_result = decision_error(choice.status) }
                     } else { command_result = if final_words.len() > 0 { "Heard: ${final_words} · no command" } else { "" } }
                 }
@@ -420,10 +487,11 @@ fn run() -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Env, std.sys.Stdio,
                 }
             }
             if state == FAILED && !dismiss_final {
+                Control.ax_hint_hide()
                 let _ = listener.fail(epoch)
                 result_until = now + RESULT_NS
             }
-            if state == 0u32 { listener.cancel(); dismiss_final = false; if !proposal { Control.ax_clear() } }
+            if state == 0u32 { listener.cancel(); dismiss_final = false; Control.ax_hint_hide(); if !proposal { Control.ax_clear() } }
         }
         if queue.len() > 0 && (state != FINAL || !speech_armed) {
             queue = []
@@ -466,6 +534,7 @@ fn run() -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Env, std.sys.Stdio,
             proposal = false
             command_result = "Proposal expired. No action taken."
             Control.ax_clear()
+            Control.ax_hint_hide()
             result_until = now + LIVE_RESULT_NS
             Capture.resume(0u32)
             dirty = true
@@ -513,7 +582,7 @@ fn run() -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Env, std.sys.Stdio,
             dirty = true
         }
         let shown_state = if queue.len() > 0 { QUEUED } else if proposal { PROPOSAL } else if setup != 0u32 { setup } else if command_result.len() > 0 && !busy(state) { ACTION } else { state }
-        let shown_text = if setup == SETUP_OFFER && state == FINAL { "Command not run. Enable Accessibility, then repeat your command." } else if setup != 0u32 { setup_text(setup, setup_route) } else if command_result.len() > 0 { command_result.clone() } else { description.clone() }
+        let shown_text = if setup == SETUP_OFFER && state == FINAL { "Command not run. Enable Accessibility, then repeat your command." } else if setup != 0u32 { setup_text(setup, setup_route) } else if command_result.len() > 0 { command_result.clone() } else if hint_count > 0u32 && (description == "Say a command" || description == "Speak now") { "${hint_count} visible targets · click number …" } else { description.clone() }
         let should_show = busy(state) || (!dismiss_final && (state == FINAL || state == FAILED)) || ready_until != 0u64 || proposal || setup != 0u32 || command_result.len() > 0
         if should_show != visible {
             if should_show { position(mut sh) }
@@ -573,7 +642,7 @@ fn run() -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Env, std.sys.Stdio,
                 let current = std.sys.Clock.now()
                 if confirm && fresh_confirm_event(e.t_ns, proposal_shown_at) && current < proposal_until && utterance_n > 0u32 {
                         // Re-read the complete live window tree and rerun exact matching.
-                        let choice = resolve(utterance.view_of()[0..utterance_n.to_u64()])
+                        let choice = resolve_spoken(utterance.view_of()[0..utterance_n.to_u64()])
                         if choice.status == "ready" && choice.id != 0u64 && std.sys.Clock.now() < proposal_until {
                             let outcome = Control.ax_press(choice.id)
                             command_result = press_result(outcome)
@@ -581,6 +650,7 @@ fn run() -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Env, std.sys.Stdio,
 
                 } else { command_result = "Proposal cancelled or expired. No action taken." }
                 Control.ax_clear()
+                Control.ax_hint_hide()
                 proposal = false
                 utterance_n = 0u32
                 result_until = std.sys.Clock.now() + LIVE_RESULT_NS
@@ -626,6 +696,7 @@ fn run() -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Env, std.sys.Stdio,
                 setup = 0u32
                 setup_until = 0u64
                 if busy(state) {
+                    Control.ax_hint_hide()
                     Capture.stop()
                 } else {
                     Control.ax_arm()

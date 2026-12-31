@@ -78,9 +78,9 @@ See [live voice control](../../docs/LIVE_VOICE.md) for the current behavior and 
 
 1. **No Accessibility permission needed:** say `Open Calculator` and pause. The typed launch uses a finite list of known local app bundles. Other examples: `Open Text Edit`, `Open Finder`, `Open Notes`, `Open Preview`, `Open Command Test`.
 2. **Accessibility test:** choose **Open Command Test** in the droplet menu, start listening, say `Click Next`, pause. The actual counter should increment independently of AX's return status. Repeat `Click Previous` without stopping.
-3. **Queue test:** say `Click Next then click Next then click Previous` with the fixture foreground. At most four fixture steps are accepted; each fresh target is outlined and its receipt checked before continuing.
+3. **Queue test:** say `Click Next, click Next, click Next, click Next` (or `Click Next four times`) with the fixture foreground. At most four fixture steps are accepted; each fresh target is outlined and its receipt checked before continuing.
 
-If the menu version/source commit is stale, quit the previous agent, pull main and rebuild. Voice that is not a recognized command is transcribed normally; it cannot act. Browser, credential and recognized protected apps remain excluded for AX clicks in this early version. Test the command fixture first rather than a browser.
+If the menu version/source commit is stale, quit the previous agent, pull main and rebuild. Voice that is not a recognized command is transcribed normally; it cannot act. Browser AX support now exposes eligible native and webpage controls. Credential and recognized protected apps remain excluded. Start with Command Test, then use the [local browser test page](../../docs/fixtures/browser-controls.html) and [control hints](../../docs/CONTROL_HINTS.md).
 
 ## Menu bar and Accessibility setup (M2)
 
@@ -102,4 +102,4 @@ To test other eligible controls, speak their exact label. The HUD shows a propos
 
 **Device qualification:** verify start/stop, permission setup without replay, missing/duplicate labels, disabled/offscreen controls, foreground/window change, secure dialogs, queue cancellation, target outline and actual fixture receipts. No coordinate actions, protected apps, arbitrary commands or sensitive interactions. Apple SDK linking and all new native Mac behavior are on-device test gates.
 
-See [live voice control](../../docs/LIVE_VOICE.md).
+See [live voice control](../../docs/LIVE_VOICE.md) and [control hints](../../docs/CONTROL_HINTS.md).

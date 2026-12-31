@@ -1,4 +1,6 @@
-# Actwire Live · v0.5.0 Mac POC
+# Actwire Live · Mac POC
+
+**v0.5.1:** natural command separators, numbered control discovery and browser support. See [control hints](CONTROL_HINTS.md).
 
 The goal is one explicit microphone session, short spoken commands and responsive feedback, rather than start → speak → stop → confirm every time. This is the first real live slice, not unrestricted computer use.
 
@@ -16,7 +18,7 @@ Leave the variable unset for ad-hoc signing. If a signing identity or certificat
 
 1. Menu → Open Command Test. Start once (Ctrl+Option+Space).
 2. Say **Click Next**, pause briefly; say **Click Previous**, pause. No confirmation/stop between these three safe fixture controls.
-3. Say **Click Next then click Next then click Previous** in a single phrase. Each step must receive its own fresh verified receipt.
+3. Say **Click Next, click Next, click Next, click Next** or **Click Next four times** in a single phrase. Each step must receive its own fresh verified receipt.
 4. Say **Open Calculator**. The typed launch requests the actual known system app; no AX needed. Known supported calculator button labels can also be spoken, e.g. **Click 7**.
 5. Say **Stop listening**, use the shortcut, or use Stop in the HUD. Stop cancels pending audio; it never finalizes an unfinished phrase into an action.
 
@@ -43,9 +45,9 @@ flowchart LR
 ```
 
 - Same verified local TinyASR model, including the upstream Silero neural network; no extra weights, cloud service, or speech framework. New Blood exports hold a streaming Silero LSTM cell, prior 512 samples, and 32ms probability outputs. The decoder/model stays open across separate utterances. A 256ms pre-roll protects the onset; two high-confidence voiced frames arm a phrase; hysteresis uses 0.60 start/0.35 continuation and 12 quiet frames (384ms) to finalize. These are initial engineering thresholds, not a calibrated real-world latency promise. No action from a partial, no prefix truncation for >12s speech. Silence does not continuously invoke the ASR encoder. Up to one second of audio arriving during a quick direct action can seed the next phrase. Longer waits and pending-confirmation/queue audio are discarded, never replayed. The microphone remains visibly active until the session is stopped; bounded PCM in RAM only.
-- Capture owns one dedicated thread and thread-pinned handles. Endpoint waits for exactly one decision/resume acknowledgment, not an additional per-action microphone start. A manually stopped or failed session invalidates the queued final. Unrecognized phrases produce feedback only. Known app launches are finite explicit local bundle IDs. Other automatic UI activation is limited to the bundled fixture and a small system Calculator button allowlist. All other eligible AX controls retain a proposal. Protected apps, credentials/sensitive labels, modal dialogs, duplicate or incomplete trees, and changed foreground identity stay excluded. Do not generalize action risk from just a generic button label.
+- Capture owns one dedicated thread and thread-pinned handles. Endpoint waits for exactly one decision/resume acknowledgment, not an additional per-action microphone start. A manually stopped or failed session invalidates the queued final. Unrecognized phrases produce feedback only. Known app launches are finite explicit local bundle IDs. Other automatic UI activation is limited to the bundled fixture, a small system Calculator button allowlist and identified native browser navigation toolbar buttons. All other eligible AX controls retain a proposal. Protected apps, credentials/sensitive labels, modal dialogs, duplicate or incomplete trees, and changed foreground identity stay excluded. Do not generalize action risk from just a generic button label.
 - AX uses the current process/window and exact label, re-observes and compares actual element identity before action. The target flash is a transient click-through NSPanel from AX geometry, not screenshot analysis or coordinate injection. Amber indicates proposed/uncertain, teal dispatched; only an observed fixture receipt is described as verified. No focus changes or input stolen. Unknown OS result is never retried automatically. The fixture's own receipt value is the only new AX value read; no editable or private app content.
-- Queue v0: 2–4 explicit `click/tap/press Next/Previous/Show status` steps split on “then” (optional comma), only in the packaged fixture. Validate the entire phrase first. One dispatch at a time; retain the same app/window anchor, resnapshot the actual element each step; require changed receipt naming the step before advancing. Stop/quit, missing target, stale focus, ambiguous match, failed receipt or unsupported step stops the queue, without replay. Space between verified steps lets the user see the outline. No arbitrary multi-app queue yet.
+- Queue v0: 2–4 explicit `click/tap/press Next/Previous/Show status` steps split on “then” (optional comma), only in the packaged fixture. Accept comma/semicolon/then, repeated verbs and two-to-four repetition counts. Validate the entire phrase first. One dispatch at a time; retain the same app/window anchor, resnapshot the actual element each step; require changed receipt naming the step before advancing. Stop/quit, missing target, stale focus, ambiguous match, failed receipt or unsupported step stops the queue, without replay. Space between verified steps lets the user see the outline. No arbitrary multi-app queue yet.
 
 ## Extend the queue without creating a brittle macro engine
 
