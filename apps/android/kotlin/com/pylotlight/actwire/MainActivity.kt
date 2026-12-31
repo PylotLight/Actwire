@@ -1,13 +1,8 @@
 package com.pylotlight.actwire
 
-import android.Manifest
 import android.app.Activity
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.net.Uri
-import android.os.Build
 import android.os.Bundle
-import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
@@ -15,6 +10,9 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import android.widget.Switch
+import android.widget.SeekBar
+import android.content.res.ColorStateList
 
 /** Minimal permission shell. Indicator rendering is Blood-native. */
 class MainActivity : Activity() {
@@ -24,16 +22,7 @@ class MainActivity : Activity() {
     private lateinit var start: Button
     private lateinit var disable: Button
     private lateinit var heroTitle: TextView
-    private lateinit var permissionStatus: TextView
-    private lateinit var overlayStatus: TextView
     private lateinit var previewButton: Button
-    private lateinit var permission: Button
-    private lateinit var overlay: Button
-    private lateinit var voiceSetup: Button
-    private lateinit var voiceStatus: TextView
-    private lateinit var restrictedHint: TextView
-    private lateinit var appInfo: Button
-    private var setupObserver: AccessibilitySetup.Observer? = null
     private val listenerObserver: () -> Unit = { refresh() }
 
     override fun onCreate(state: Bundle?) {
@@ -71,8 +60,8 @@ class MainActivity : Activity() {
                 return@setOnClickListener
             }
             if (!ready()) {
-                Diagnostics.record(this, "Enable blocked • mic=${audioGranted()} notifications=${notificationGranted()} overlay=${Settings.canDrawOverlays(this)}")
-                Toast.makeText(this, "Grant microphone, notification and floating-control permissions first", Toast.LENGTH_SHORT).show()
+                Diagnostics.record(this, "Enable blocked • mic=${RequiredPermissions.audio(this)} notifications=${RequiredPermissions.notification(this)} overlay=${RequiredPermissions.overlay(this)}")
+                openPermissions()
                 return@setOnClickListener
             }
             if (!ListenerStartup.begin()) return@setOnClickListener
@@ -100,85 +89,27 @@ class MainActivity : Activity() {
         }
         RubyUi.add(hero, RubyUi.text(this, "Preview never records. Tap the floating ruby to listen or stop. Hold it to open settings.", 12, RubyUi.muted), 8)
         RubyUi.add(body, hero, 24)
-        val test = RubyUi.button(this, "Open command test page")
-        RubyUi.add(body, test, 8)
-        test.setOnClickListener { startActivity(Intent(this, CommandTestActivity::class.java)) }
-
-        RubyUi.section(body, "Permissions")
-        val permissions = RubyUi.card(this)
-        RubyUi.add(permissions, RubyUi.text(this, "Microphone & notifications", 16, RubyUi.ink, true))
-        permissionStatus = RubyUi.text(this, "", 13, RubyUi.secondary)
-        RubyUi.add(permissions, permissionStatus, 4)
-        permission = RubyUi.button(this, "Grant microphone / notifications")
-        RubyUi.add(permissions, permission, 8)
-        permission.setOnClickListener { requestNeededPermissions() }
-        RubyUi.add(permissions, RubyUi.text(this, "Floating control", 16, RubyUi.ink, true), 16)
-        overlayStatus = RubyUi.text(this, "", 13, RubyUi.secondary)
-        RubyUi.add(permissions, overlayStatus, 4)
-        overlay = RubyUi.button(this, "Grant floating-control permission")
-        RubyUi.add(permissions, overlay, 8)
-        overlay.setOnClickListener {
-            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + packageName)))
-        }
-        RubyUi.add(permissions, RubyUi.text(this, "Voice actions (optional)", 16, RubyUi.ink, true), 16)
-        voiceStatus = RubyUi.text(this, "", 13, RubyUi.secondary)
-        RubyUi.add(permissions, voiceStatus, 4)
-        voiceSetup = RubyUi.button(this, "Set up voice clicks")
-        RubyUi.add(permissions, voiceSetup, 8)
-        voiceSetup.setOnClickListener { AccessibilitySetup.openSettings(this) }
-        RubyUi.add(permissions, RubyUi.text(this, "Enable “${AccessibilitySetup.SERVICE_NAME}” in Android Accessibility. Exact ordinary clicks are direct; consequential actions still require confirmation.", 12, RubyUi.muted), 8)
-        restrictedHint = RubyUi.text(this, "If Android shows a restricted-settings notice, review Actwire’s App info. Only if Android offers it and you choose to allow it, return to Accessibility and enable the service manually.", 12, RubyUi.muted)
-        RubyUi.add(permissions, restrictedHint, 8)
-        appInfo = RubyUi.button(this, "App info (if Android blocks setup)")
-        RubyUi.add(permissions, appInfo, 8)
-        appInfo.setOnClickListener { AccessibilitySetup.openAppInfo(this) }
-        RubyUi.add(body, permissions, 8)
+        val settings = RubyUi.button(this, "Settings ›")
+        RubyUi.add(body, settings, 12)
+        settings.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
 
         RubyUi.section(body, "Try it")
         val practice = RubyUi.card(this)
         RubyUi.add(practice, RubyUi.text(this, "“Open Telegram”   ·   “Go home”\n“Show controls”   ·   “Type hello”   ·   “Undo”", 14, RubyUi.secondary))
+        val test = RubyUi.button(this, "Open command test page")
+        RubyUi.add(practice, test, 12)
+        test.setOnClickListener { startActivity(Intent(this, CommandTestActivity::class.java)) }
         RubyUi.add(body, practice, 8)
-        val diagnostic = RubyUi.button(this, "View diagnostic log")
-        RubyUi.add(body, diagnostic, 12)
-        diagnostic.setOnClickListener { showDiagnostics() }
         RubyUi.add(body, RubyUi.text(this, "Offline English recognition · 10-minute listening limit. No audio or transcript is saved or sent off-device. Notification Stop and screen lock stop capture. No automatic start on boot.", 12, RubyUi.muted), 16)
         setContentView(scroll)
-    }
-    private fun showDiagnostics() {
-        val entries = TextView(this).apply {
-            setPadding(dp(16), dp(12), dp(16), dp(12))
-            textSize = 13f
-            setTextIsSelectable(true)
-        }
-        val scroll = ScrollView(this).apply { addView(entries) }
-        fun reload() {
-            entries.text = "Last 150 events on this device, newest first. No audio or spoken text.\n\n" +
-                Diagnostics.read(this)
-            scroll.scrollTo(0, 0)
-        }
-        reload()
-        val dialog = android.app.AlertDialog.Builder(this)
-            .setTitle("Diagnostic log")
-            .setView(scroll)
-            .setPositiveButton("Done", null)
-            .setNeutralButton("Refresh", null)
-            .setNegativeButton("Clear", null)
-            .show()
-        dialog.getButton(android.content.DialogInterface.BUTTON_NEUTRAL).setOnClickListener { reload() }
-        dialog.getButton(android.content.DialogInterface.BUTTON_NEGATIVE).setOnClickListener {
-            Diagnostics.clear(this)
-            reload()
-        }
+        WalkthroughPreferences.maybeOpen(this, state != null)
     }
     override fun onStart() {
         super.onStart()
-        setupObserver = AccessibilitySetup.Observer(this, ::refresh).also { it.start() }
         ListenerStartup.observe(listenerObserver)
     }
     override fun onResume() { super.onResume(); refresh() }
     override fun onStop() {
-        setupObserver?.stop()
-        setupObserver = null
         ListenerStartup.forget(listenerObserver)
         super.onStop()
     }
@@ -191,48 +122,16 @@ class MainActivity : Activity() {
         if (::previewButton.isInitialized) previewButton.text = "Preview ruby animation"
         super.onPause()
     }
-    private fun requestNeededPermissions() {
-        val need = mutableListOf<String>()
-        if (!audioGranted()) need.add(Manifest.permission.RECORD_AUDIO)
-        if (!notificationGranted()) need.add(Manifest.permission.POST_NOTIFICATIONS)
-        if (need.isNotEmpty()) requestPermissions(need.toTypedArray(), 24) else refresh()
-    }
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grants: IntArray) {
-        super.onRequestPermissionsResult(requestCode, permissions, grants)
-        refresh()
-    }
-    private fun audioGranted() = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-    private fun notificationGranted() = Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-    private fun ready() = audioGranted() && notificationGranted() && Settings.canDrawOverlays(this)
+    private fun openPermissions() { startActivity(Intent(this, PermissionsActivity::class.java)) }
+    private fun ready() = RequiredPermissions.ready(this)
     private fun refresh() {
         if (!::status.isInitialized) return
-        fun word(granted: Boolean) = if (granted) "On" else "Needed"
-        permissionStatus.text = "Microphone · ${word(audioGranted())}     Notifications · ${word(notificationGranted())}"
-        permissionStatus.setTextColor(if (audioGranted() && notificationGranted()) RubyUi.positive else RubyUi.warning)
-        overlayStatus.text = if (Settings.canDrawOverlays(this)) "On · ruby can appear over apps" else "Needed · allow display over apps"
-        overlayStatus.setTextColor(if (Settings.canDrawOverlays(this)) RubyUi.positive else RubyUi.warning)
         status.text = when (ListenerStartup.status.run) {
             ListenerRun.OFF -> "Microphone off. Enable the floating ruby."
             ListenerRun.STARTING -> ListenerStartup.status.line().removePrefix("Floating listener: ")
             ListenerRun.ENABLED -> "Tap the floating ruby to listen or stop. Hold it to open settings."
             ListenerRun.FAILED -> ListenerStartup.status.line().removePrefix("Floating listener: ")
         }
-        val setup = AccessibilitySetup.state(this)
-        voiceStatus.text = setup.title
-        voiceStatus.setTextColor(if (setup == AccessibilitySetup.State.CONNECTED) RubyUi.positive else RubyUi.warning)
-        voiceSetup.text = when (setup) {
-            AccessibilitySetup.State.OFF -> "Set up voice clicks"
-            AccessibilitySetup.State.PENDING -> "Review accessibility settings"
-            AccessibilitySetup.State.CONNECTED -> "Manage voice clicks"
-            AccessibilitySetup.State.UNKNOWN -> "Open accessibility settings"
-        }
-        val showRestricted = setup == AccessibilitySetup.State.OFF || setup == AccessibilitySetup.State.UNKNOWN
-        restrictedHint.visibility = if (showRestricted) android.view.View.VISIBLE else android.view.View.GONE
-        appInfo.visibility = restrictedHint.visibility
-        permission.isEnabled = !audioGranted() || !notificationGranted()
-        overlay.isEnabled = !Settings.canDrawOverlays(this)
-        permission.visibility = if (permission.isEnabled) View.VISIBLE else View.GONE
-        overlay.visibility = if (overlay.isEnabled) View.VISIBLE else View.GONE
         val listener = ListenerStartup.status.run
         heroTitle.text = when (listener) {
             ListenerRun.OFF -> "Listener off"
@@ -253,7 +152,7 @@ class MainActivity : Activity() {
             ListenerRun.FAILED -> "Retry floating control"
             ListenerRun.OFF -> if (ready()) "Enable floating control" else "Complete required permissions"
         }
-        start.isEnabled = ready() && listener != ListenerRun.STARTING && listener != ListenerRun.ENABLED
+        start.isEnabled = listener != ListenerRun.STARTING && listener != ListenerRun.ENABLED
     }
     private fun dp(value: Int) = RubyUi.dp(this, value)
 }

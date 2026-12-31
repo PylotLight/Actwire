@@ -80,8 +80,17 @@ internal class ProposalPanel(context: Context, confirm: () -> Unit, cancel: () -
     }
 
     fun proposal(p: ClickProposal) {
+        confirmButton.text = "Confirm click"
         val prefix = if (p.choice.isSuggestion) "Suggested (score ${p.choice.score}/100; not probability) " else ""
         message.text = "${prefix}Click “${p.control.label}” in ${p.snapshot.appLabel}\n${p.snapshot.packageName}\nReview the app and action; confirm within 15 seconds."
+        setupActions.visibility = View.GONE
+        actions.visibility = View.VISIBLE
+        visibility = View.VISIBLE
+        onPresentationChanged()
+    }
+    fun visualProposal(text: String) {
+        message.text = "Visual target · OCR\n“$text”\nReview the highlighted text. The active window and label will be checked again."
+        confirmButton.text = "Confirm visual tap"
         setupActions.visibility = View.GONE
         actions.visibility = View.VISIBLE
         visibility = View.VISIBLE

@@ -83,6 +83,12 @@ for notice in LICENSE NOTICE THIRD-PARTY; do
         if [[ -f "$source" ]]; then cp "$source" "$BUILD/apk/assets/actwire-asr/"; fi
     done
 done
+OCR_OUT="$BUILD/ocr"
+"$ROOT/tools/fetch-ocr.sh" "$OCR_OUT"
+mkdir -p "$BUILD/apk/assets/actwire-ocr/tessdata"
+cp "$OCR_OUT/eng.traineddata" "$BUILD/apk/assets/actwire-ocr/tessdata/"
+cp "$APP/ocr-notices/"*.txt "$BUILD/apk/assets/actwire-ocr/"
+cp "$OCR_OUT/jni/arm64-v8a/"*.so "$BUILD/apk/lib/arm64-v8a/"
 "$BLOOD" build actwire.android.main --release --emit cdylib --target android-arm64 -o "$BUILD/apk/lib/arm64-v8a/libactwire.so"
 # Generate R, compile upstream BloodView Java, then the Actwire Kotlin host.
 # D8 packages the Kotlin stdlib with the host; never load it dynamically.
@@ -95,10 +101,10 @@ javac -source 8 -target 8 -classpath "$JAR" -d "$BUILD/apk/classes" "${sources[@
 kotlin_sources=()
 while IFS= read -r -d '' source; do kotlin_sources+=("$source"); done < <(find "$APP/kotlin" -name '*.kt' -print0)
 "$KOTLINC" -no-jdk -no-stdlib -no-reflect -jvm-target 1.8 \
-    -classpath "$JAR:$KOTLIN_STDLIB:$BUILD/apk/classes" -d "$BUILD/apk/classes" "${kotlin_sources[@]}"
+    -classpath "$JAR:$KOTLIN_STDLIB:$BUILD/apk/classes:$OCR_OUT/classes.jar:$OCR_OUT/annotation.jar" -d "$BUILD/apk/classes" "${kotlin_sources[@]}"
 classes=()
 while IFS= read -r -d '' class; do classes+=("$class"); done < <(find "$BUILD/apk/classes" -name '*.class' -print0)
-"$TOOLS/d8" --release --min-api 28 --lib "$JAR" --output "$BUILD/apk/dex" "${classes[@]}" "$KOTLIN_STDLIB"
+"$TOOLS/d8" --release --min-api 28 --lib "$JAR" --output "$BUILD/apk/dex" "${classes[@]}" "$KOTLIN_STDLIB" "$OCR_OUT/classes.jar" "$OCR_OUT/annotation.jar"
 cp "$BUILD/apk/dex/"classes*.dex "$BUILD/apk/"
 (cd "$BUILD/apk" && zip -q unsigned.apk classes*.dex && zip -q -0 unsigned.apk lib/arm64-v8a/*.so)
 "$TOOLS/zipalign" -f -P 16 4 "$BUILD/apk/unsigned.apk" "$BUILD/apk/aligned.apk"

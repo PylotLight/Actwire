@@ -1,6 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.pylotlight.actwire">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="35" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
@@ -28,6 +29,9 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity android:name=".SettingsActivity" android:label="Actwire settings" android:exported="false" />
+        <activity android:name=".OnboardingActivity" android:label="Actwire setup" android:exported="false" />
+        <activity android:name=".PermissionsActivity" android:label="Actwire permissions" android:exported="false" />
         <activity android:name=".CommandTestActivity" android:label="Actwire command test" android:exported="false" />
         <service android:name=".ActwireAccessibilityService" android:label="Actwire voice clicks"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE" android:exported="true">

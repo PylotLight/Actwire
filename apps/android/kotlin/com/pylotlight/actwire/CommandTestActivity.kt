@@ -94,6 +94,7 @@ class CommandTestActivity : Activity() {
         fun target(label: String, idValue: Int): Button = button(label) {
             state = state.action(label)
             receipt.text = state.receipt()
+            updatePracticeResult()
         }.apply { id = idValue; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES }
         row.addView(target("Previous", R.id.command_test_previous), LinearLayout.LayoutParams(0, dp(48), 1f))
         row.addView(target("Next", R.id.command_test_next), LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(8) })
@@ -127,7 +128,21 @@ class CommandTestActivity : Activity() {
             { AccessibilitySetup.openSettings(this) })
         RubyUi.add(body, panel, 8)
         RubyUi.add(body, RubyUi.text(this, "Focus the dictation field and say “type hello world”. Local test buttons run directly; other app clicks require confirmation. Tap Stop or say “stop listening”.", 12, RubyUi.muted), 12)
+        if (intent.getBooleanExtra(PracticeReceipt.FROM_SETUP, false)) {
+            val back = RubyUi.button(this, "Return to setup")
+            RubyUi.add(body, back, 16)
+            back.setOnClickListener { updatePracticeResult(); finish() }
+            updatePracticeResult()
+        }
         setContentView(scroll)
+    }
+
+    private fun updatePracticeResult() {
+        if (!intent.getBooleanExtra(PracticeReceipt.FROM_SETUP, false)) return
+        // Both manual and spoken actions go through the real fixture handler;
+        // do not claim a receipt proves which input method was used.
+        setResult(RESULT_OK, Intent().putExtra(PracticeReceipt.COUNT, state.receipts)
+            .putExtra(PracticeReceipt.TEXT, state.receipt()))
     }
 
     override fun onStart() {

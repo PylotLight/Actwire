@@ -1,0 +1,162 @@
+package com.pylotlight.actwire
+
+import android.app.Activity
+import android.content.Intent
+import android.os.Bundle
+import android.view.Gravity
+import android.view.View
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import android.widget.Switch
+import android.widget.SeekBar
+import android.content.res.ColorStateList
+
+/** Dedicated settings, separate from the home listener and command examples. */
+class SettingsActivity : Activity() {
+    private lateinit var permissionsStatus: TextView
+    private lateinit var permissionsButton: Button
+    private lateinit var mediaSwitch: Switch
+    private lateinit var mediaLevel: SeekBar
+    private lateinit var mediaTarget: TextView
+    private lateinit var mediaStatus: TextView
+    private var setupObserver: AccessibilitySetup.Observer? = null
+    private val mediaObserver: () -> Unit = { if (::mediaStatus.isInitialized) mediaStatus.text = MediaAttenuationStatus.text }
+
+    override fun onCreate(state: Bundle?) {
+        super.onCreate(state)
+        val (scroll, body) = RubyUi.page(this)
+        val back = RubyUi.button(this, "‹ Home")
+        RubyUi.add(body, back)
+        back.setOnClickListener {
+            if (isTaskRoot) startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+            finish()
+        }
+        RubyUi.add(body, RubyUi.text(this, "Settings", 32, RubyUi.ink, true), 16)
+        RubyUi.section(body, "Listening settings", 24)
+        val sound = RubyUi.card(this)
+        val mediaHeader = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        mediaHeader.addView(RubyUi.text(this, "Lower media while listening", 16, RubyUi.ink, true),
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        mediaSwitch = Switch(this).apply {
+            contentDescription = "Lower media while listening"
+            thumbTintList = ColorStateList.valueOf(RubyUi.ruby)
+            minHeight = dp(48)
+        }
+        mediaHeader.addView(mediaSwitch)
+        RubyUi.add(sound, mediaHeader)
+        mediaTarget = RubyUi.text(this, "", 20, RubyUi.ruby, true)
+        RubyUi.add(sound, mediaTarget, 4)
+        mediaLevel = SeekBar(this).apply {
+            max = 100
+            keyProgressIncrement = 5
+            progressTintList = ColorStateList.valueOf(RubyUi.ruby)
+            thumbTintList = ColorStateList.valueOf(RubyUi.ruby)
+            contentDescription = "Target media volume while listening"
+            minimumHeight = dp(48)
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+        }
+        RubyUi.add(sound, mediaLevel, 4)
+        val ends = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        ends.addView(RubyUi.text(this, "0% · Mute", 12, RubyUi.muted), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        ends.addView(RubyUi.text(this, "100% · No reduction", 12, RubyUi.muted))
+        RubyUi.add(sound, ends)
+        RubyUi.add(sound, RubyUi.text(this, "Absolute media volume, rounded to Android's steps. Quieter media stays quiet. Changes apply next listening session.", 12, RubyUi.muted), 8)
+        mediaStatus = RubyUi.text(this, MediaAttenuationStatus.text, 13, RubyUi.secondary)
+        RubyUi.add(sound, mediaStatus, 8)
+        RubyUi.add(body, sound, 8)
+        val preference = MediaPreferences.get(this)
+        mediaSwitch.isChecked = preference.enabled
+        mediaLevel.progress = preference.safePercent
+        fun updateMedia() {
+            val enabled = mediaSwitch.isChecked
+            val level = mediaLevel.progress
+            mediaTarget.text = if (!enabled) "Off" else if (level == 0) "0% · Mute" else "$level% media target"
+            mediaLevel.isEnabled = enabled
+            mediaLevel.contentDescription = "Target media volume while listening, $level percent"
+        }
+        updateMedia()
+        mediaSwitch.setOnCheckedChangeListener { _, enabled ->
+            MediaPreferences.save(this, MediaPreference(enabled, mediaLevel.progress))
+            updateMedia()
+        }
+        mediaLevel.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
+                if (fromUser) MediaPreferences.save(this@SettingsActivity, MediaPreference(mediaSwitch.isChecked, progress))
+                updateMedia()
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar) = Unit
+        })
+
+        VisualOcrSettings.addTo(body)
+
+        RubyUi.section(body, "Setup", 24)
+        val setup = RubyUi.card(this)
+        permissionsStatus = RubyUi.text(this, "", 14, RubyUi.secondary)
+        RubyUi.add(setup, permissionsStatus)
+        permissionsButton = RubyUi.button(this, "Permissions ›")
+        RubyUi.add(setup, permissionsButton, 8)
+        permissionsButton.setOnClickListener { openPermissions() }
+        val walkthrough = RubyUi.button(this, "Setup walkthrough ›")
+        RubyUi.add(setup, walkthrough, 8)
+        walkthrough.setOnClickListener { startActivity(Intent(this, OnboardingActivity::class.java)) }
+        RubyUi.add(body, setup, 8)
+
+        val diagnostic = RubyUi.button(this, "View diagnostic log")
+        RubyUi.add(body, diagnostic, 16)
+        diagnostic.setOnClickListener { showDiagnostics() }
+        setContentView(scroll)
+    }
+    private fun showDiagnostics() {
+        val entries = TextView(this).apply {
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            textSize = 13f
+            setTextIsSelectable(true)
+        }
+        val scroll = ScrollView(this).apply { addView(entries) }
+        fun reload() {
+            entries.text = "Last 150 events on this device, newest first. No audio or spoken text.\n\n" +
+                Diagnostics.read(this)
+            scroll.scrollTo(0, 0)
+        }
+        reload()
+        val dialog = android.app.AlertDialog.Builder(this)
+            .setTitle("Diagnostic log")
+            .setView(scroll)
+            .setPositiveButton("Done", null)
+            .setNeutralButton("Refresh", null)
+            .setNegativeButton("Clear", null)
+            .show()
+        dialog.getButton(android.content.DialogInterface.BUTTON_NEUTRAL).setOnClickListener { reload() }
+        dialog.getButton(android.content.DialogInterface.BUTTON_NEGATIVE).setOnClickListener {
+            Diagnostics.clear(this)
+            reload()
+        }
+    }
+    override fun onStart() {
+        super.onStart()
+        setupObserver = AccessibilitySetup.Observer(this, ::refresh).also { it.start() }
+        MediaAttenuationStatus.observe(mediaObserver)
+    }
+    override fun onResume() { super.onResume(); refresh() }
+    override fun onStop() {
+        setupObserver?.stop()
+        setupObserver = null
+        MediaAttenuationStatus.forget(mediaObserver)
+        super.onStop()
+    }
+    private fun openPermissions() { startActivity(Intent(this, PermissionsActivity::class.java)) }
+    private fun refresh() {
+        if (!::permissionsStatus.isInitialized) return
+        val required = RequiredPermissions.count(this)
+        val voice = AccessibilitySetup.state(this)
+        permissionsStatus.text = "$required / 3 required permissions ready · Voice actions: ${voice.title}"
+        permissionsStatus.setTextColor(if (required == 3) RubyUi.positive else RubyUi.warning)
+        permissionsButton.text = if (required == 3) "Manage permissions ›" else "Complete permissions ›"
+        mediaStatus.text = MediaAttenuationStatus.text
+    }
+    private fun dp(value: Int) = RubyUi.dp(this, value)
+}

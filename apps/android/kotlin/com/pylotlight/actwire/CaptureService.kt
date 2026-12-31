@@ -47,12 +47,17 @@ class CaptureService : Service() {
         private const val MAX_CAPTURE_MS = 600_000L
     }
     private val main = Handler(Looper.getMainLooper())
+    private val media by lazy { MediaAttenuation(this, main) }
     private var handle = 0L
     private var windows: WindowManager? = null
     private var chip: StatusChip? = null
     private var overlayRoot: LinearLayout? = null
     private var proposalPanel: ProposalPanel? = null
     private var pending: ClickProposal? = null
+    private var pendingVisual: OcrSelection? = null
+    private var ocrRequest: OcrRequest? = null
+    private var visualMarker: View? = null
+    private var visualWatcher: Runnable? = null
     private data class Options(
         val title: String, val labels: List<String>, val current: () -> Boolean,
         val select: (Int, () -> Unit) -> Boolean
@@ -318,7 +323,7 @@ class CaptureService : Service() {
             it.requestStop(discardSpeech = true); sequenceCancel?.invoke(); return
         }
         // Tapping the listening chip while a proposal is pending never confirms it.
-        if (pending != null) { cancelProposal(); return }
+        if (pending != null || pendingVisual != null || ocrRequest != null) { cancelProposal(); return }
         clearProposal()
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             stopSelf()
@@ -328,7 +333,8 @@ class CaptureService : Service() {
     }
     private fun startCapture(deadline: Long, attempt: Int) {
         val epoch = Native.request(handle)
-        if (epoch == 0L) return
+        if (epoch == 0L) { media.end(); return }
+        if (attempt == 0) media.begin()
         val session = Capture(epoch, deadline, attempt)
         Diagnostics.record(this, "Capture $epoch • " + if (attempt == 0) "starting" else "retry $attempt of 2")
         transcript = if (attempt == 0) "" else "Restarting listener…"
@@ -341,6 +347,7 @@ class CaptureService : Service() {
                 checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED ||
                 getSystemService(android.os.PowerManager::class.java)?.isInteractive != true) {
                 Diagnostics.record(this, "Capture $epoch • retry cancelled")
+                media.end()
                 capture = null
                 transcript = ""
                 Native.cancel(handle)
@@ -354,6 +361,11 @@ class CaptureService : Service() {
         expiry = null
         hideResult = null
         pending = null
+        pendingVisual = null
+        ocrRequest?.cancel()
+        ocrRequest = null
+        visualWatcher?.let { main.removeCallbacks(it) }; visualWatcher=null
+        clearVisualMarker()
         options = null
         hintExpires = 0L
         hintPage = 0
@@ -561,6 +573,7 @@ class CaptureService : Service() {
     private fun dispatchFinal(finalText: String, sequenceDone: () -> Unit): Boolean {
         if (shuttingDown || handle == 0L) return false
         val command = VoiceCommand.parse(finalText)
+        val visualCommand = EverydayPolicy.normLabel(finalText).trimEnd('.', '!', '?') in setOf("scan screen", "scan this screen", "show visual controls")
         if (command == VoiceCommand.Stop) {
             reportProposal("Listening stopped.")
             return false
@@ -569,7 +582,7 @@ class CaptureService : Service() {
         val plan = if (command is VoiceCommand.Type) LocalPlan.None else ClickDecision.plan(finalText)
         if (plan != LocalPlan.Undo) clearUndo()
         Diagnostics.record(this, "Command • " + if (plan == LocalPlan.None) command.javaClass.simpleName else plan.javaClass.simpleName)
-        if (options == null && command == VoiceCommand.Unknown && plan == LocalPlan.None) {
+        if (!visualCommand && options == null && command == VoiceCommand.Unknown && plan == LocalPlan.None) {
             reportProposal("Try open <app>, show controls, type <words>, go home, scroll down, or stop listening.")
             return true
         }
@@ -580,6 +593,7 @@ class CaptureService : Service() {
             return false
         }
         return try {
+            if (visualCommand) return scanVisual(service, null, sequenceDone)
             val list = options
             val reply = EverydayPolicy.option(finalText)
             if (list != null && command !is VoiceCommand.Type &&
@@ -649,7 +663,7 @@ class CaptureService : Service() {
                 }
                 LocalPlan.Show -> {
                     val snapshot = service.discover()
-                    if (snapshot == null) reportProposal("No eligible visible controls. Try focusing the app or exact label.")
+                    if (snapshot == null) reportProposal("No eligible visible accessibility controls. Say scan screen for optional OCR.")
                     else showHintPage(controls(service, snapshot, snapshot.controls, explicitNavigation = true))
                     return true
                 }
@@ -679,7 +693,11 @@ class CaptureService : Service() {
                             if (hits.isNotEmpty()) { showHintPage(choices); return true }
                         }
                     }
-                    if (proposal == null) { reportProposal(result.message); true }
+                    if (proposal == null) {
+                        if (VisualOcrSettings.enabled(this) && ClickDecision.preflight(command.text) && !NavigationPolicy.consequential(reply))
+                            scanVisual(service, command.text, sequenceDone)
+                        else { reportProposal(result.message + if (!VisualOcrSettings.enabled(this)) "\nSay scan screen after enabling Screen OCR in settings." else ""); true }
+                    }
                     else if (proposal.choice.isSuggestion) {
                         // Clarify a fuzzy suggestion by name or number; don't
                         // treat a suggestion as an already selected target.
@@ -695,6 +713,119 @@ class CaptureService : Service() {
             false
         }
     }
+    /** One explicit OCR request at a time; same decision gate as route settling.
+     * Text stays in volatile choices, and no pixel-only action auto-dispatches. */
+    private fun scanVisual(service: ActwireAccessibilityService, command: String?, done: () -> Unit): Boolean {
+        if (!VisualOcrSettings.enabled(this)) { reportProposal("Screen OCR is off. Hold ruby to enable it in settings."); return true }
+        val session = capture ?: return false
+        if (android.os.Build.VERSION.SDK_INT < 34) { reportProposal("Screen OCR requires Android 14 or later."); return true }
+        reportProposal(if (command == null) "Scanning screen · OCR" else "No accessibility match · scanning screen with OCR", 8000L)
+        val request = OcrRequest()
+        ocrRequest = request
+        session.executingSequence = true
+        var finished = false
+        fun live() = !finished && ocrRequest === request && request.active() && capture === session && session.isRunning() && !shuttingDown
+        fun finish() {
+            if (finished) return
+            finished = true
+            request.cancel()
+            if (ocrRequest === request) ocrRequest = null
+            sequenceCancel = null
+            done()
+        }
+        sequenceCancel = { finish() }
+        main.postDelayed({
+            if (live()) { finish(); reportProposal("Screen OCR timed out. Nothing clicked.") }
+        }, 7000L)
+        VisualOcr.scan(service, request) { snapshot ->
+            if (!live()) { finish(); return@scan }
+            finish()
+            if (snapshot == null || snapshot.lines.isEmpty()) {
+                reportProposal("Screen OCR unavailable or no eligible text. Nothing clicked.")
+                return@scan
+            }
+            val lines = if (command == null) snapshot.lines else {
+                // Rank OCR candidates with Blood, but never construct a semantic
+                // action proposal or auto-click a returned pixel-only target.
+                val fake = Snapshot(0, snapshot.window.pkg, snapshot.window.id, "", snapshot.lines.mapIndexed { i, row ->
+                    Control(i+1, emptyList(), row.text, "", "OCR")
+                })
+                val ranked = ClickDecision.rank(command, fake)
+                val exact = snapshot.lines.filter { EverydayPolicy.normLabel(it.text) == EverydayPolicy.option(command) }
+                if (exact.isNotEmpty()) exact else if (ranked.valid && ranked.id in 1..snapshot.lines.size) listOf(snapshot.lines[ranked.id-1]) else emptyList()
+            }
+            if (lines.isEmpty()) { reportProposal("OCR found text but no matching target. Say scan screen."); return@scan }
+            val options = Options("Visual · OCR", lines.map { it.text }, { VisualOcr.window(service)==snapshot.window && SystemClock.elapsedRealtime()<snapshot.expires }) { index, _ ->
+                offerVisual(OcrSelection(snapshot, lines[index]))
+                false
+            }
+            showHintPage(options)
+            watchVisual(service, snapshot.window)
+        }
+        return true
+    }
+    private fun watchVisual(service: ActwireAccessibilityService, original: OcrWindow) {
+        visualWatcher?.let { main.removeCallbacks(it) }
+        val watch=object: Runnable {
+            override fun run() {
+                if (visualWatcher !== this) return
+                if (VisualOcr.window(service)!=original) reportProposal("Screen changed. Visual choices cleared.")
+                else main.postDelayed(this,350L)
+            }
+        }
+        visualWatcher=watch
+        main.postDelayed(watch,350L)
+    }
+    private fun clearVisualMarker() {
+        visualMarker?.let { v -> try { windows?.removeViewImmediate(v) } catch (_:RuntimeException) {} }
+        visualMarker = null
+    }
+    private fun offerVisual(selection: OcrSelection) {
+        clearProposal()
+        pendingVisual = selection
+        ActwireAccessibilityService.current?.let { watchVisual(it, selection.snapshot.window) }
+        proposalPanel?.visualProposal(selection.line.text)
+        // Selected OCR line is outlined without intercepting user touches.
+        val b=selection.line.box
+        val w=selection.snapshot.window.bounds
+        val marker=object: View(this) {
+            val paint=android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color=RubyUi.ruby; style=android.graphics.Paint.Style.STROKE; strokeWidth=4f
+            }
+            override fun onDraw(canvas: android.graphics.Canvas) {
+                val p=IntArray(2); getLocationOnScreen(p)
+                canvas.drawRoundRect((w.left+b.left-p[0]).toFloat(),(w.top+b.top-p[1]).toFloat(),
+                    (w.left+b.right-p[0]).toFloat(),(w.top+b.bottom-p[1]).toFloat(),8f,8f,paint)
+            }
+        }
+        try {
+            windows?.addView(marker, WindowManager.LayoutParams((b.width+16).coerceAtLeast(16), (b.height+16).coerceAtLeast(16),
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT).apply { gravity=Gravity.TOP or Gravity.START; x=w.left+b.left-8; y=w.top+b.top-8; alpha=0.7f })
+            visualMarker=marker
+        } catch (_: RuntimeException) { /* outline unavailable; never bypass visual review */ }
+        if (visualMarker == null) { reportProposal("Could not highlight visual target. Nothing clicked."); return }
+        val task=Runnable { if(pendingVisual===selection) reportProposal("Visual choice expired. Nothing clicked.") }
+        expiry=task
+        main.postDelayed(task,(selection.snapshot.expires-SystemClock.elapsedRealtime()).coerceAtLeast(0L))
+    }
+    private fun confirmVisual(selection: OcrSelection) {
+        if (capture != null || shuttingDown) { reportProposal("Wait until the microphone stops. Nothing clicked."); return }
+        val service=ActwireAccessibilityService.current ?: run { reportProposal("Accessibility unavailable. Nothing clicked."); return }
+        reportProposal("Scanning screen · OCR recheck", 8000L)
+        val request=OcrRequest()
+        ocrRequest=request
+        main.postDelayed({ if(ocrRequest===request) reportProposal("Visual recheck timed out. Nothing clicked.") },7000L)
+        VisualOcr.confirm(service,selection,request,{ x,y ->
+            val root=overlayRoot
+            if (root==null) false else {
+                val location=IntArray(2); root.getLocationOnScreen(location)
+                x !in location[0] until (location[0]+root.width) || y !in location[1] until (location[1]+root.height)
+            }
+        }) { answer -> if (ocrRequest===request && request.active()) reportProposal(answer) }
+    }
+
     private fun showVoiceSetup(state: AccessibilitySetup.State) {
         Diagnostics.record(this, "Accessibility unavailable • ${state.name}")
         clearProposal()
@@ -715,7 +846,7 @@ class CaptureService : Service() {
         transcript = ""
         update(0)
         try {
-            startActivity(Intent(this, MainActivity::class.java)
+            startActivity(Intent(this, SettingsActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
         } catch (_: RuntimeException) {
             reportProposal("Android couldn't open Actwire. Open the app manually.")
@@ -729,6 +860,8 @@ class CaptureService : Service() {
     }
     private fun cancelProposal() { reportProposal("Cancelled. Nothing clicked.") }
     private fun confirmProposal() {
+        val visual = pendingVisual
+        if (visual != null) { confirmVisual(visual); return }
         val proposal = pending ?: return
         // Consume the proposal before dispatch; the panel is still visible during re-resolution.
         pending = null
@@ -743,6 +876,7 @@ class CaptureService : Service() {
     override fun onDestroy() {
         Diagnostics.record(this, "Listener service stopped")
         shuttingDown = true
+        media.end()
         clearUndo()
         sequenceCancel?.invoke()
         clearProposal()
@@ -799,7 +933,12 @@ class CaptureService : Service() {
         private var record: AudioRecord? = null
 
         fun requestStop(discardSpeech: Boolean = true) {
-            main.post { if (capture === this) clearUndo() }
+            main.post {
+                if (capture === this) {
+                    media.end()
+                    clearUndo()
+                }
+            }
             stopRequested = true
             stopWorkers(discardSpeech)
         }
@@ -1025,7 +1164,12 @@ class CaptureService : Service() {
                     if (!success) {
                         success = true
                         event("Receiving audio")
-                        main.post { if (capture === this && handle != 0L && Native.started(handle, epoch)) updatePhase() }
+                        main.post {
+                            if (capture === this && handle != 0L && isRunning() && Native.started(handle, epoch)) {
+                                media.listening()
+                                updatePhase()
+                            }
+                        }
                     }
                     val now = SystemClock.elapsedRealtime()
                     if (now - last >= 80L) {
@@ -1088,7 +1232,14 @@ class CaptureService : Service() {
                 stopBuffer()
                 val hadCapture = success
                 if (hadCapture) main.post {
-                    if (capture === this && handle != 0L && Native.stopped(handle, epoch)) updatePhase()
+                    if (capture === this && handle != 0L) {
+                        // Normal completion releases immediately when PCM ends.
+                        // An actual failure may retry, so retain the lease until
+                        // the final outcome instead of bouncing media volume.
+                        if (stopRequested || SystemClock.elapsedRealtime() >= deadline || (!failure && !asrFailed))
+                            media.end()
+                        if (Native.stopped(handle, epoch)) updatePhase()
+                    }
                 }
                 captureDone = true
                 // Never wait for model inference on the UI thread. A disabled service drops results.
@@ -1101,11 +1252,12 @@ class CaptureService : Service() {
                     sequenceCancel?.invoke()
                     clearUndo()
                     capture = null
-                    if (failed && !stopRequested && pending == null && attempt < 2 &&
+                    if (failed && !stopRequested && pending == null && pendingVisual == null && attempt < 2 &&
                         SystemClock.elapsedRealtime() < deadline && !shuttingDown) {
                         startCapture(deadline, attempt + 1)
                         return@post
                     }
+                    media.end()
                     if (failed && !stopRequested) {
                         transcript = ""
                         reportProposal(if (asrFailed) "Speech recognition stopped. Tap to retry."
