@@ -99,9 +99,9 @@ fn busy(state: u32) -> bool { state == STARTING || state == LISTENING || state =
 fn state_title(state: u32) -> str {
     match state {
         STARTING => "Starting microphone"
-        LISTENING => "Listening · voice control"
+        LISTENING => "Listening · ready for command"
         FINISHING => "Finishing transcription"
-        FINAL => "Listening · processing command"
+        FINAL => "Processing command · pause briefly"
         FAILED => "Actwire needs attention"
         PROPOSAL => "Confirm action · nothing pressed yet"
         ACTION => "Actwire · command result"
@@ -178,7 +178,7 @@ fn draw(s: Indicator, mut v: ui.View<u8>) {
         } else if s.state == SETUP_READY {
             v.text_box("done", "Done", .Fixed(64.0), .Fixed(32.0), confirm_style)
         } else {
-            v.text("action", if s.state == LISTENING || s.state == QUEUED || s.state == FINAL { "Stop" } else if busy(s.state) { "Cancel" } else if s.state == FINAL || s.state == FAILED { "New" } else { "Start" }, stop)
+            v.text("action", if s.state == LISTENING || s.state == QUEUED || s.state == FINAL { "Stop" } else if busy(s.state) { "Cancel" } else if s.state == FAILED { "New" } else { "Start" }, stop)
         }
     }
 }
@@ -225,7 +225,7 @@ fn choose(transcript: [u8], candidates: [u8]) -> Choice {
     Choice { id, status: fields[0].clone() }
 }
 
-fn resolve(transcript: [u8]) -> Choice needs { Control } {
+fn resolve(transcript: [u8], semantic: bool) -> Choice needs { Control } {
     let rows = Vec.filled(65536, 0u8)
     let n: u32 = 0
     let status = Control.ax_snapshot(mut rows, mut n)
@@ -237,10 +237,10 @@ fn resolve(transcript: [u8]) -> Choice needs { Control } {
             _ => "incomplete"
         } }
     }
-    choose(transcript, rows.view_of()[0..n.to_u64()])
+    if semantic { suggest(transcript, rows.view_of()[0..n.to_u64()]) } else { choose(transcript, rows.view_of()[0..n.to_u64()]) }
 }
 
-fn resolve_spoken(transcript: [u8]) -> Choice needs { Control } {
+fn resolve_spoken(transcript: [u8], semantic: bool) -> Choice needs { Control } {
     let words = (try std.text.from_utf8_slice(transcript)).ok() ?? ""
     if actwire.core.parse_hint_number(words) is .Some(number) {
         if Control.ax_trusted() != 1u32 { return Choice { id: 0, status: "permission" } }
@@ -256,7 +256,7 @@ fn resolve_spoken(transcript: [u8]) -> Choice needs { Control } {
             4u32 => "window", 7u32 => "no_match", 8u32 => "ambiguous", _ => "incomplete"
         } }
     }
-    resolve(transcript)
+    resolve(transcript, semantic)
 }
 
 fn hint_result(status: u32, count: u32) -> str {
@@ -286,7 +286,7 @@ fn decision_error(status: str) -> str {
         "foreground" => "App changed or is protected. Repeat in the intended foreground app."
         "window" => "No eligible focused window. Nothing pressed."
         "incomplete" => "Tree incomplete or protected. Say ‘show controls’ for visible number hints."
-        "no_match" => "No exact visible match. Say ‘show controls’ to discover targets."
+        "no_match" => "No clear visible match. Say ‘show controls’ to discover targets."
         "ambiguous" => "Multiple matches. Say ‘show controls’, then ‘click number …’."
         "hint_stale" => "Number expired or target moved. Say ‘show controls’ again."
         _ => "No valid command proposal. Nothing pressed."
@@ -356,6 +356,7 @@ fn run() -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Env, std.sys.Stdio,
     let queue_due: u64 = 0
     let dismiss_final = false
     let proposal = false
+    let proposal_semantic = false
     let proposal_until: u64 = 0
     let proposal_shown_at: u64 = 0
     let menu_state: u32 = 99
@@ -402,6 +403,14 @@ fn run() -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Env, std.sys.Stdio,
             if state == FINISHING && listener.phase == .Listening { let _ = listener.capture_stopped(epoch) }
             if state == FINAL && !final_handled {
                 final_handled = true
+                // Capture is paused while the final phrase is resolved. Publish
+                // the busy HUD before the bounded, synchronous AX observation,
+                // so the user knows when to wait for the listening state again.
+                if visible && !proposal {
+                    scene.invalidate()
+                    let working = scene.step_host_with(Indicator { state: FINAL, text: "Checking the final phrase…", pulse: 0.0, peak: 0.0, alt }, mut sh, draw)
+                    if !(working is ui.engine.FrameKind.Idle) || sh.has_pending_submit() { let _ = sh.present(mut scene, working, false) }
+                }
                 result_until = now + LIVE_RESULT_NS
                 // Only the complete final transcript is parsed. Never use the HUD suffix.
                 utterance_n = Capture.final_text(mut utterance)
@@ -446,17 +455,19 @@ fn run() -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Env, std.sys.Stdio,
                         } else { "${actwire.core.launch_title(app)} could not be opened." }
                         Control.ax_clear()
                     } else if actwire.core.parse_hint_number(final_words) is .Some(_) || actwire.core.browser_navigation(final_words) != 0u32 || choose(command, []).status == "no_match" {
-                        let choice = if speech_armed { resolve_spoken(command) } else { Choice { id: 0, status: "foreground" } }
-                        if choice.status == "ready" && choice.id != 0u64 {
+                        let choice = if speech_armed { resolve_spoken(command, true) } else { Choice { id: 0, status: "foreground" } }
+                        if proposed_choice(choice) {
                             let label = Vec.filled(512, 0u8)
                             let n = Control.ax_propose(choice.id, mut label)
                             if n > 0u32 && n.to_u64() <= label.len() {
                                 command_result = (try std.text.from_utf8_slice(label.view_of()[0..n.to_u64()])).ok() ?? ""
                                 proposal = command_result.len() > 0
+                                proposal_semantic = choice.status == "suggestion"
+                                if proposal && proposal_semantic { command_result = "Suggested: ${command_result}" }
                                 proposal_until = std.sys.Clock.now() + PROPOSAL_NS
-                                if proposal && Control.ax_auto_eligible() == 1u32 {
-                                    let refreshed = resolve_spoken(command)
-                                    let outcome = if refreshed.status == "ready" && refreshed.id != 0u64 && Control.ax_auto_eligible() == 1u32 { Control.ax_press(refreshed.id) } else { 2u32 }
+                                if proposal && direct_choice(choice) && Control.ax_auto_eligible() == 1u32 {
+                                    let refreshed = resolve_spoken(command, false)
+                                    let outcome = if direct_choice(refreshed) && Control.ax_auto_eligible() == 1u32 { Control.ax_press(refreshed.id) } else { 2u32 }
                                     command_result = "${final_words} · ${press_result(outcome)}"
                                     proposal = false
                                     result_until = std.sys.Clock.now() + LIVE_RESULT_NS
@@ -500,12 +511,12 @@ fn run() -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Env, std.sys.Stdio,
         if queue.len() > 0 && now >= queue_due {
             let step = queue[queue_index].clone()
             let command = [step.byte(i) for i in 0..step.len()]
-            let target = resolve(command.view_of())
+            let target = resolve(command.view_of(), false)
             let outcome = 2u32
             if target.status == "ready" && Control.ax_fixture() == 1u32 {
                 let label = Vec.filled(512, 0u8)
                 if Control.ax_propose(target.id, mut label) > 0u32 && Control.ax_auto_eligible() == 1u32 {
-                    let current = resolve(command.view_of())
+                    let current = resolve(command.view_of(), false)
                     if current.status == "ready" && Control.ax_auto_eligible() == 1u32 {
                         outcome = Control.ax_press(current.id)
                     }
@@ -641,9 +652,10 @@ fn run() -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Env, std.sys.Stdio,
             } else if proposal && (confirm || cancel) {
                 let current = std.sys.Clock.now()
                 if confirm && fresh_confirm_event(e.t_ns, proposal_shown_at) && current < proposal_until && utterance_n > 0u32 {
-                        // Re-read the complete live window tree and rerun exact matching.
-                        let choice = resolve_spoken(utterance.view_of()[0..utterance_n.to_u64()])
-                        if choice.status == "ready" && choice.id != 0u64 && std.sys.Clock.now() < proposal_until {
+                        // Re-read the complete live window tree and rerun the same resolver.
+                        // The native press gate also compares the original AX element and label.
+                        let choice = resolve_spoken(utterance.view_of()[0..utterance_n.to_u64()], proposal_semantic)
+                        if proposed_choice(choice) && (choice.status == "suggestion") == proposal_semantic && std.sys.Clock.now() < proposal_until {
                             let outcome = Control.ax_press(choice.id)
                             command_result = press_result(outcome)
                         } else { command_result = "Control changed, became ambiguous, or expired. Nothing pressed." }

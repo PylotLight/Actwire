@@ -16,7 +16,7 @@ The first build fetches the pinned BloodASR source and approximately 29 MiB Engl
 A brief “Actwire ready” indicator appears at the top of the pointer’s display, and a droplet appears in the menu bar. The menu displays the app version and source commit, so you can tell whether the currently running agent is the one you just rebuilt. Quit the previous agent before running the updated bundle.
 
 - **Control+Option+Space** starts a session; allow macOS microphone access on first use. The first session prepares the local model before opening the mic.
-- Once capture starts, the HUD says **Listening · voice control**. Its waveform reacts to actual input peak and the latest recognised speech appears beneath. Interim wording can change as the recognizer revises hypotheses.
+- Once capture starts, the HUD says **Listening · ready for command**. Its waveform reacts to actual input peak and the latest recognised speech appears beneath. Interim wording can change as the recognizer revises hypotheses.
 - Pause naturally after a short command; the Silero neural VAD detects the endpoint and finalizes automatically. The decoder stays loaded. Press the same shortcut, use **Stop**, or say `Stop listening` to end the session. A manual Stop cancels, rather than executing an incomplete phrase. A roughly ten-minute capture limit bounds a live session.
 - While preparing the model or finishing a take, the shortcut/HUD cancels. **Control+Option+Shift+Space** quits, stopping capture and releasing the decoder session.
 - If permission is denied, enable Actwire under System Settings → Privacy & Security → Microphone, then retry.
@@ -103,3 +103,9 @@ To test other eligible controls, speak their exact label. The HUD shows a propos
 **Device qualification:** verify start/stop, permission setup without replay, missing/duplicate labels, disabled/offscreen controls, foreground/window change, secure dialogs, queue cancellation, target outline and actual fixture receipts. No coordinate actions, protected apps, arbitrary commands or sensitive interactions. Apple SDK linking and all new native Mac behavior are on-device test gates.
 
 See [live voice control](../../docs/LIVE_VOICE.md) and [control hints](../../docs/CONTROL_HINTS.md).
+
+### Semantic suggestions
+
+When a final `click`, `tap`, or `press` request has no literal match in a complete, eligible control snapshot, Actwire can suggest a unique match from a small local token/alias ranker. For example, `Click the gear icon` can propose a control labelled **Settings** or **Preferences**, and `Click summary` can propose **Toggle summary**. It displays the actual label and app name and outlines the target. This is a deterministic first stage, not a trained model, and does not infer unlabelled visual icons. Ambiguous suggestions fall back to numbered controls.
+
+Suggestions always require explicit confirmation, even if the chosen button would otherwise qualify for direct dispatch. Confirmation repeats the same ranker against a fresh complete tree and compares the original element, role, label and focused window before issuing AXPress. Exact labels, typed browser navigation, explicit numbers and receipt-gated fixture queues retain their prior behavior. While processing the final phrase, the HUD displays a wait state; speak again when the listening state returns. No streaming partial acts.

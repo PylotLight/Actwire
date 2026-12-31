@@ -54,3 +54,39 @@ test "only explicit first setup actions can prompt; pending reopens Settings" {
     assert !setup_prompt_needed(SETUP_READY)
     assert !setup_prompt_needed(SETUP_NOT_ENABLED)
 }
+
+fn rank_test(transcript: str, rows: str) -> Choice {
+    let t = [transcript.byte(i) for i in 0..transcript.len()]
+    let r = [rows.byte(i) for i in 0..rows.len()]
+    suggest(t.view_of(), r.view_of())
+}
+
+test "semantic labels suggest a specific visible control but never direct dispatch" {
+    let gear = rank_test("Click the gear icon.", "1\tNext\n2\tPreferences\n3\tPrevious")
+    assert gear.status == "suggestion" && gear.id == 2u64
+    assert proposed_choice(gear) && !direct_choice(gear)
+    let longer = rank_test("Click summary", "7\tToggle summary\n2\tRefresh")
+    assert longer.status == "suggestion" && longer.id == 7u64
+    let next = rank_test("Click the next button", "1\tNext")
+    assert proposed_choice(next) && !direct_choice(next)
+}
+
+test "exact names remain first and duplicate literals or aliases abstain" {
+    let exact = rank_test("Click Settings", "1\tSettings\n2\tPreferences")
+    assert direct_choice(exact) && exact.id == 1u64
+    assert rank_test("Click Settings", "1\tSettings\n2\tSettings").status == "ambiguous"
+    assert rank_test("Click the gear icon", "1\tSettings\n2\tPreferences").status == "ambiguous"
+    assert rank_test("Click summary", "1\tShow summary\n2\tHide summary").status == "ambiguous"
+    assert rank_test("Click Back", "1\tBackground").id == 0u64
+}
+
+test "semantic ranker rejects malformed and unsupported requests" {
+    assert rank_test("Click gear", "1\tSettings\n1\tOther").status == "invalid"
+    assert rank_test("Click gear", "0\tSettings").status == "invalid"
+    assert rank_test("Please click gear", "1\tSettings").status == "unknown"
+    assert rank_test("Click the button", "1\tSettings").id == 0u64
+    assert rank_test("Click it", "1\tSettings").id == 0u64
+    assert rank_test("Click not gear", "1\tNot Settings").id == 0u64
+    assert rank_test("Click gear then click next", "1\tSettings then click next button").id == 0u64
+    assert rank_test("Click gear", "").id == 0u64
+}
