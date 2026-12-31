@@ -115,3 +115,38 @@ pub fn decide_packet(transcript: [u8], candidates: [u8], mut out: [u8]) -> u32 {
     for i in 0..text.len() { out[i] = text.byte(i) }
     text.len().to_u32()
 }
+
+/// A bounded launch intent separate from accessibility clicks. These IDs are not
+/// filesystem paths, shell commands, or arbitrary package identifiers.
+@derive(Copy, Eq, Show)
+pub enum LaunchApp { Calculator, TextEdit, Finder, Notes, Preview, CommandTest }
+
+pub fn parse_launch(transcript: str) -> Option<LaunchApp> {
+    if transcript.len() == 0 || transcript.len() > MAX_COMMAND_BYTES { return .None }
+    let text = normalize_label(transcript)
+    match text {
+        "open calculator" => .Some(.Calculator),
+        "open textedit" => .Some(.TextEdit),
+        "open text edit" => .Some(.TextEdit),
+        "open finder" => .Some(.Finder),
+        "open notes" => .Some(.Notes),
+        "open preview" => .Some(.Preview),
+        "open command test" => .Some(.CommandTest),
+        _ => .None
+    }
+}
+
+pub fn launch_title(app: LaunchApp) -> str {
+    match app {
+        .Calculator => "Calculator", .TextEdit => "TextEdit", .Finder => "Finder",
+        .Notes => "Notes", .Preview => "Preview", .CommandTest => "Actwire Command Test"
+    }
+}
+
+/// Small numeric ID used by the native app adapter. No arbitrary executable can be named.
+pub fn launch_id(app: LaunchApp) -> u32 {
+    match app {
+        .Calculator => 1u32, .TextEdit => 2u32, .Finder => 3u32,
+        .Notes => 4u32, .Preview => 5u32, .CommandTest => 6u32
+    }
+}

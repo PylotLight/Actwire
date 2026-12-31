@@ -69,7 +69,7 @@ The build fetches and verifies the ~30 MB English TinyASR model once. Recognitio
 | --- | --- | --- |
 | Invoke Actwire with the global shortcut or floating control. The animated drop and waveform indicate actual microphone capture. | Words appear while you speak. Stop to finalize; the recognized words remain visible. | A matching visible control becomes a proposal. Review the target and app, then confirm or cancel. |
 
-**Try a first command:** open a harmless local app with an eligible control called **Next**, say `Click next`, stop listening and review the proposal. The current M2 grammar also accepts `Tap next` and `Press next`. With no exact match or more than one match, Actwire abstains. Confirmation rechecks the foreground target and sends one semantic OS action, not a coordinate click. Actual app outcome is not yet automatically verified.
+**Try a first command on Mac:** say `Open Calculator`, stop and confirm (no Accessibility needed). For a real accessibility test, choose **Open Command Test** from the Actwire menu, say `Click Next`, stop and confirm. A separate local fixture shows whether the button actually activated. Android can use a harmless local app with an eligible control called **Next**. The current M2 grammar also accepts `Tap next` and `Press next`. With no exact match or more than one match, Actwire abstains. Confirmation rechecks the foreground target and sends one semantic OS action, not a coordinate click. Actual app outcome is not yet automatically verified.
 
 ## Why Actwire
 
@@ -127,7 +127,8 @@ Today the app uses an exact single-label matcher rather than a learned action mo
 | Android floating listener | Implemented; APK/device verification pending |
 | Local English streaming ASR | Native Linux speech tests passed; Mac/Android mic tests pending |
 | Exact command proposals and explicit confirmation | Native Blood speech-to-decision test passed; OS dispatch verification pending |
-| Native accessibility | Mac AXPress / Android ACTION_CLICK implemented, tightly scoped; device tests pending |
+| Native accessibility | Mac AXPress / Android ACTION_CLICK implemented, tightly scoped; local Mac test fixture included; device tests pending |
+| Direct app opening | Mac: known local apps via public NSWorkspace API; confirmation required; device tests pending |
 | Learned decision model | Hematite training experiment only; production ranker not integrated |
 | Multilingual ASR, TTS, skills, Android Auto and local LLMs | Planned |
 

@@ -27,7 +27,17 @@ mkdir -p "$APP/Contents/Resources/BloodASR"
 cp "$ASR/LICENSE" "$ASR/NOTICE" "$ASR/THIRD-PARTY.md" "$APP/Contents/Resources/BloodASR/"
 "$BLOOD" build actwire.macos.main --release -o "$APP/Contents/MacOS/Actwire"
 cp "$HERE/Info.plist" "$APP/Contents/Info.plist"
+# Show the exact source revision in the native menu for local rebuild diagnostics.
+REV=$(git -C "$ROOT" rev-parse --short=8 HEAD 2>/dev/null || printf source)
+/usr/libexec/PlistBuddy -c "Add :ActwireBuildCommit string $REV" "$APP/Contents/Info.plist"
 plutil -lint "$APP/Contents/Info.plist"
+# Independent real native accessibility test target; never opens a network or microphone.
+FIXTURE="$APP/Contents/Helpers/Actwire Command Test.app"
+mkdir -p "$FIXTURE/Contents/MacOS"
+xcrun clang -fobjc-arc -framework AppKit "$HERE/fixture/main.m" -o "$FIXTURE/Contents/MacOS/ActwireCommandTest"
+cp "$HERE/fixture/Info.plist" "$FIXTURE/Contents/Info.plist"
+plutil -lint "$FIXTURE/Contents/Info.plist"
+codesign --force --sign "$SIGN_IDENTITY" "$FIXTURE"
 codesign --force --sign "$SIGN_IDENTITY" "$APP/Contents/Frameworks/libactwire_asr.dylib"
 codesign --force --sign "$SIGN_IDENTITY" "$APP"
 codesign --verify --deep --strict "$APP"

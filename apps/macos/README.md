@@ -13,7 +13,7 @@ open dist/macos/Actwire.app
 
 The first build fetches the pinned BloodASR source and approximately 29 MiB English model. The script compiles and packages the BloodASR dylib/model and ad-hoc signs the local agent app. No paid Apple Developer membership is required. **Launch the packaged .app** rather than running an unbundled `blood run`: the bundle supplies the microphone consent description and model assets.
 
-A brief “Actwire ready” indicator appears at the top of the pointer’s display, and a droplet appears in the menu bar.
+A brief “Actwire ready” indicator appears at the top of the pointer’s display, and a droplet appears in the menu bar. The menu displays the app version and source commit, so you can tell whether the currently running agent is the one you just rebuilt. Quit the previous agent before running the updated bundle.
 
 - **Control+Option+Space** starts a session; allow macOS microphone access on first use. The first session prepares the local model before opening the mic.
 - Once capture starts, the HUD says **Listening · BloodASR**. Its waveform reacts to actual input peak and the latest recognised speech appears beneath. Interim wording can change as the recognizer revises hypotheses.
@@ -71,6 +71,15 @@ Actual Apple SDK linking, consent flow, microphone capture and live inference in
 3. Stop a second take immediately; test silence, permission denial, microphone removal and cancellation during initial model setup.
 4. Repeat after rebuilding and on another monitor/Space. Confirm macOS's microphone indicator extinguishes after stopping or quitting.
 5. Disable networking and start another take: recognition should still work. Check idle CPU/GPU after hiding.
+
+## Test that voice actually performs an action
+
+There are two small, real action paths now:
+
+1. **No Accessibility permission needed:** say `Open Calculator`, stop the take, then confirm the proposal. The Mac launches Calculator via the public workspace API. Also supported: `Open Text Edit`, `Open Finder`, `Open Notes`, `Open Preview`, and `Open Command Test`. These are a finite list of typed local launch intents, not shell commands. No arbitrary executable, path or URL is accepted.
+2. **Accessibility test:** choose **Open Command Test** in the Actwire droplet menu. The packaged fixture is a separate native AppKit application, with real buttons `Next`, `Previous`, and `Show status`. It starts at Step 0. With the fixture foreground, say `Click Next`, stop, view the proposal and confirm. The counter should change to Step 1 and show `Next received`; repeat or say `Press Previous`. This is an observable app-side postcondition for the test, not merely an AX return code. The fixture has no external effects or special permissions.
+
+If the menu version/source commit is stale, quit the previous agent, pull main and rebuild. Voice that is not a recognized command is transcribed normally; it cannot act. Browser, credential and recognized protected apps remain excluded for AX clicks in this early version. Test the command fixture first rather than a browser.
 
 ## Menu bar and Accessibility setup (M2)
 

@@ -51,3 +51,14 @@ test "bounded output refuses instead of truncating a proposal" {
     assert decide_packet(input.view_of(), rows.view_of(), mut small) == 0u32
     assert small[0] == 0u8
 }
+
+test "direct app launch grammar resolves only explicit known local apps" {
+    assert parse_launch("Open Calculator.") == .Some(.Calculator)
+    assert parse_launch("Open Text Edit!") == .Some(.TextEdit)
+    assert parse_launch("open command test") == .Some(.CommandTest)
+    assert parse_launch("open /bin/sh") == .None
+    assert parse_launch("open calculator and click next") == .None
+    assert parse_launch("please open notes") == .None
+    assert launch_id(.Calculator) == 1u32
+    assert launch_id(.CommandTest) == 6u32
+}

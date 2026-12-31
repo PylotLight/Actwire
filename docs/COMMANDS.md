@@ -1,6 +1,6 @@
 # M2: local command decisions and accessibility
 
-Actwire's first end-to-end voice action is **Click / Tap / Press [visible control label]**. These are aliases for one typed semantic activation, not coordinate taps or an LLM response. Recognition stays in the shared pure-Blood TinyASR engine, and decision-making in `pkg/core/decision.blood`. Native adapters use public operating-system accessibility APIs. The app is still a limited personal POC, not an autonomous computer-use assistant.
+Actwire's first end-to-end accessibility action is **Click / Tap / Press [visible control label]**. macOS also has a separate bounded `open <known app>` launch path that does not need Accessibility. These are aliases for one typed semantic activation, not coordinate taps or an LLM response. Recognition stays in the shared pure-Blood TinyASR engine, and decision-making in `pkg/core/decision.blood`. Native adapters use public operating-system accessibility APIs. The app is still a limited personal POC, not an autonomous computer-use assistant.
 
 ```mermaid
 sequenceDiagram
@@ -69,6 +69,12 @@ tools/test-command-pipeline.sh build/asr
 ```
 
 The harness uses FFmpeg's `flite` filter to synthesize "Click next." locally (no captured private audio), runs real native BloodASR in one shared library, then calls the Blood matcher through the flattened C ABI in a second shared library. On 31 December 2026, it produced seven nonempty interim updates, the final transcript `Click next.`, `ready` for a unique Next control, `ambiguous` for duplicate labels, and `no_match` for missing labels. It deliberately does not call an OS accessibility API. A separate synthetic "Click refresh" was misrecognized by the small ASR as "Click rethrash"; the exact matcher abstained, illustrating why transcripts and proposals must stay visible. Eleven core tests passed in both VM and native engines (five listener tests, six decision tests). Native macOS/Android permission and dispatch still require real-device tests.
+
+## Direct app launch and test fixture (Mac)
+
+`actwire.core.parse_launch` recognises a finite separate intent: `open calculator`, `open text edit`, `open finder`, `open notes`, `open preview`, and `open command test`. It refuses paths, shell commands, arbitrary app names and multi-command utterances. The native Mac adapter checks the whitelisted bundle identifier at proposal and confirmation time, then asks [NSWorkspace](https://developer.apple.com/documentation/appkit/nsworkspace) to open the installed system app or the packaged test fixture. It reports launch request acceptance, not an independently observed app-side effect. No Accessibility permission is necessary for app launches. Android continues to support only the exact-label accessibility grammar.
+
+The menu's **Open Command Test** opens the bundled independent native AppKit fixture with real AX buttons. Say `Click Next`, stop and confirm. The fixture counter changes from Step 0 to Step 1 and displays `Next received` only if the button actually activates. `Previous` and `Show status` are additional harmless targets. This gives a concrete device-level end-to-end and postcondition check without involving sensitive apps. Start here before attempting real app controls.
 
 ## Device test
 

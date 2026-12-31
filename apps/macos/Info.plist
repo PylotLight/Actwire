@@ -9,8 +9,8 @@
     <key>CFBundleName</key><string>Actwire</string>
     <key>CFBundleDisplayName</key><string>Actwire</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>0.3.0</string>
-    <key>CFBundleVersion</key><string>3</string>
+    <key>CFBundleShortVersionString</key><string>0.4.0</string>
+    <key>CFBundleVersion</key><string>4</string>
     <key>NSMicrophoneUsageDescription</key><string>Actwire listens only when you start a session and transcribes speech locally on this Mac.</string>
     <key>LSMinimumSystemVersion</key><string>15.0</string>
     <key>LSUIElement</key><true/>

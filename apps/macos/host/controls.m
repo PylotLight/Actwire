@@ -9,7 +9,7 @@
 #import <mach/mach_time.h>
 
 extern uint64_t blood_ui_post_event(uint64_t host, uint64_t kind, uint64_t mods, int64_t a, int64_t b);
-enum { MENU_EVENT = 1002, MENU_TOGGLE = 1, MENU_ACCESS = 2, MENU_QUIT = 3, MENU_CONFIRM = 4, MENU_CANCEL = 5 };
+enum { MENU_EVENT = 1002, MENU_TOGGLE = 1, MENU_ACCESS = 2, MENU_QUIT = 3, MENU_CONFIRM = 4, MENU_CANCEL = 5, MENU_TEST = 6 };
 
 @interface ActwireMenu : NSObject <NSMenuDelegate>
 @property(nonatomic,assign) uint64_t host;
@@ -18,6 +18,7 @@ enum { MENU_EVENT = 1002, MENU_TOGGLE = 1, MENU_ACCESS = 2, MENU_QUIT = 3, MENU_
 @property(nonatomic,strong) NSMenuItem *confirm;
 @property(nonatomic,strong) NSMenuItem *cancel;
 @property(nonatomic,strong) NSMenuItem *access;
+@property(nonatomic,strong) NSMenuItem *test;
 @property(nonatomic,assign) BOOL setupPending;
 @end
 @implementation ActwireMenu
@@ -49,12 +50,17 @@ uint32_t actwire_mac_menu_open(uint64_t host) {
         menu.item.button.toolTip = @"Actwire — local voice commands";
         NSMenu *m = [[NSMenu alloc] initWithTitle:@"Actwire"];
         m.autoenablesItems = NO; m.delegate = menu;
+        NSString *version = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"development";
+        NSString *revision = [NSBundle.mainBundle objectForInfoDictionaryKey:@"ActwireBuildCommit"] ?: @"source";
+        NSMenuItem *build = [[NSMenuItem alloc] initWithTitle:[NSString stringWithFormat:@"Actwire %@ · %@",version,revision] action:NULL keyEquivalent:@""];
+        build.enabled = NO; [m addItem:build]; [m addItem:NSMenuItem.separatorItem];
         menu.toggle = menu_entry(m, @"Start Listening", MENU_TOGGLE, menu);
         menu.confirm = menu_entry(m, @"Confirm Proposal", MENU_CONFIRM, menu);
         menu.cancel = menu_entry(m, @"Cancel Proposal", MENU_CANCEL, menu);
         menu.confirm.hidden = YES; menu.cancel.hidden = YES;
         [m addItem:NSMenuItem.separatorItem];
         menu.access = menu_entry(m, @"Set Up Voice Control…", MENU_ACCESS, menu);
+        menu.test = menu_entry(m, @"Open Command Test", MENU_TEST, menu);
         [m addItem:NSMenuItem.separatorItem];
         menu_entry(m, @"Quit Actwire", MENU_QUIT, menu);
         menu.item.menu = m;
@@ -74,6 +80,7 @@ void actwire_mac_menu_update(uint32_t state, uint32_t proposal, uint32_t setup, 
         }
         menu.setupPending = setup == 9 || setup == 11;
         menu.access.hidden = proposal != 0 || state == 1 || state == 2 || state == 3;
+        menu.test.enabled = !menu.access.hidden;
         [menu menuNeedsUpdate:menu.item.menu];
     }
 }
@@ -375,4 +382,35 @@ uint64_t actwire_mac_event_time(void) {
     mach_timebase_info_data_t tb = {0,0};
     if (mach_timebase_info(&tb) != KERN_SUCCESS || tb.denom == 0) return 0;
     return (uint64_t)(((__uint128_t)mach_absolute_time() * tb.numer) / tb.denom);
+}
+
+// Typed, finite app launch adapter. No shell, arbitrary paths, or automation
+// privileges. Both proposal and confirmation resolve the installed bundle again.
+static NSURL *launch_url(uint32_t id) {
+    NSString *bundle = nil;
+    switch (id) {
+        case 1: bundle = @"com.apple.calculator"; break;
+        case 2: bundle = @"com.apple.TextEdit"; break;
+        case 3: bundle = @"com.apple.finder"; break;
+        case 4: bundle = @"com.apple.Notes"; break;
+        case 5: bundle = @"com.apple.Preview"; break;
+        case 6: {
+            NSURL *url = [[NSBundle.mainBundle.bundleURL URLByAppendingPathComponent:@"Contents/Helpers" isDirectory:YES] URLByAppendingPathComponent:@"Actwire Command Test.app" isDirectory:YES];
+            return [[[NSBundle bundleWithURL:url] bundleIdentifier] isEqualToString:@"io.github.pylotlight.actwire.commandtest"] && [NSFileManager.defaultManager fileExistsAtPath:url.path] ? url : nil;
+        }
+        default: return nil;
+    }
+    NSURL *url = [NSWorkspace.sharedWorkspace URLForApplicationWithBundleIdentifier:bundle];
+    NSString *path = url.URLByResolvingSymlinksInPath.path;
+    BOOL systemApp = [path hasPrefix:@"/System/Applications/"] || [path hasPrefix:@"/System/Library/CoreServices/"];
+    return url && systemApp && [[[NSBundle bundleWithURL:url] bundleIdentifier] isEqualToString:bundle] ? url : nil;
+}
+uint32_t actwire_mac_app_available(uint32_t id) {
+    @autoreleasepool { return launch_url(id) ? 1 : 0; }
+}
+uint32_t actwire_mac_app_launch(uint32_t id) {
+    @autoreleasepool {
+        NSURL *url = launch_url(id);
+        return url && [NSWorkspace.sharedWorkspace openURL:url] ? 1 : 0;
+    }
 }

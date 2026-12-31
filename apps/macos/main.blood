@@ -11,6 +11,7 @@ const MENU_ACCESS: i32 = 2
 const MENU_QUIT: i32 = 3
 const MENU_CONFIRM: i32 = 4
 const MENU_CANCEL: i32 = 5
+const MENU_TEST: i32 = 6
 const READY_NS: u64 = 1600000000
 
 extern service Capture {
@@ -35,6 +36,8 @@ extern service Control {
     fn ax_snapshot(mut out: [u8], mut length: u32) -> u32 = "actwire_mac_ax_snapshot"
     fn ax_propose(id: u64, mut out: [u8]) -> u32 = "actwire_mac_ax_propose"
     fn ax_press(id: u64) -> u32 = "actwire_mac_ax_press"
+    fn app_available(id: u32) -> u32 = "actwire_mac_app_available"
+    fn app_launch(id: u32) -> u32 = "actwire_mac_app_launch"
 }
 
 const STARTING: u32 = 1
@@ -227,10 +230,10 @@ fn resolve(transcript: [u8]) -> Choice needs { Control } {
 fn decision_error(status: str) -> str {
     match status {
         "permission" => "Enable Accessibility from Actwire’s menu bar item, then try again."
-        "foreground" => "Foreground app changed or is protected. Nothing pressed."
+        "foreground" => "App changed or is excluded. Try Open Command Test from Actwire’s menu."
         "window" => "No eligible standard foreground window. Nothing pressed."
         "incomplete" => "Accessibility tree incomplete, too large or protected. Nothing pressed."
-        "no_match" => "No exact enabled, visible control matched. Nothing pressed."
+        "no_match" => "No exact visible control matched. Try “click Next” in Command Test."
         "ambiguous" => "More than one exact control matched. Nothing pressed."
         _ => "No valid command proposal. Nothing pressed."
     }
@@ -293,6 +296,7 @@ fn run() -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Env, std.sys.Stdio,
     let final_handled = false
     let dismiss_final = false
     let proposal = false
+    let launch_proposal: u32 = 0
     let proposal_until: u64 = 0
     let proposal_shown_at: u64 = 0
     let menu_state: u32 = 99
@@ -333,8 +337,20 @@ fn run() -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Env, std.sys.Stdio,
                 utterance_n = Capture.final_text(mut utterance)
                 if utterance_n > 0u32 && utterance_n.to_u64() <= utterance.len() {
                     let command = utterance.view_of()[0..utterance_n.to_u64()]
-                    let tentative = choose(command, [])
-                    if tentative.status == "no_match" {
+                    let final_words = (try std.text.from_utf8_slice(command)).ok() ?? ""
+                    launch_proposal = 0u32
+                    if actwire.core.parse_launch(final_words) is .Some(app) {
+                        let id = actwire.core.launch_id(app)
+                        if Control.app_available(id) == 1u32 {
+                            launch_proposal = id
+                            command_result = "Open ‘${actwire.core.launch_title(app)}’?"
+                            proposal = true
+                            proposal_until = std.sys.Clock.now() + PROPOSAL_NS
+                            result_until = 0u64
+                            proposal_shown_at = 0u64
+                        } else { command_result = "${actwire.core.launch_title(app)} is not available on this Mac." }
+                        Control.ax_clear()
+                    } else if choose(command, []).status == "no_match" {
                         let choice = resolve(command)
                         if choice.status == "ready" && choice.id != 0u64 {
                             let label = Vec.filled(512, 0u8)
@@ -369,7 +385,8 @@ fn run() -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Env, std.sys.Stdio,
         if ready_until != 0u64 && now >= ready_until { ready_until = 0u64 }
         if proposal && now >= proposal_until {
             proposal = false
-            command_result = "Proposal expired. Nothing pressed."
+            launch_proposal = 0u32
+            command_result = "Proposal expired. No action taken."
             Control.ax_clear()
             result_until = now + RESULT_NS
             dirty = true
@@ -470,20 +487,42 @@ fn run() -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Env, std.sys.Stdio,
             if proposal && (confirm || cancel) {
                 let current = std.sys.Clock.now()
                 if confirm && fresh_confirm_event(e.t_ns, proposal_shown_at) && current < proposal_until && utterance_n > 0u32 {
-                    // Re-read the complete live window tree and rerun exact matching.
-                    let choice = resolve(utterance.view_of()[0..utterance_n.to_u64()])
-                    if choice.status == "ready" && choice.id != 0u64 && std.sys.Clock.now() < proposal_until {
-                        let outcome = Control.ax_press(choice.id)
-                        command_result = match outcome {
-                            1u32 => "AXPress delivered. The app’s resulting state is not verified."
-                            3u32 => "AXPress reported an error; app outcome unknown."
-                            _ => "Original control or foreground changed. Nothing pressed."
-                        }
-                    } else { command_result = "Control changed, became ambiguous, or expired. Nothing pressed." }
-                } else { command_result = "Proposal cancelled or expired. Nothing pressed." }
+                    if launch_proposal != 0u32 {
+                        // Native app opening is permission-independent; re-resolve at confirmation.
+                        let words = (try std.text.from_utf8_slice(utterance.view_of()[0..utterance_n.to_u64()])).ok() ?? ""
+                        if actwire.core.parse_launch(words) is .Some(app) {
+                            if actwire.core.launch_id(app) == launch_proposal && Control.app_available(launch_proposal) == 1u32 && std.sys.Clock.now() < proposal_until {
+                                command_result = if Control.app_launch(launch_proposal) == 1u32 { "macOS accepted the request to open ${actwire.core.launch_title(app)}." } else { "macOS rejected the open request; no launch confirmed." }
+                            } else { command_result = "App changed, unavailable or expired. Nothing opened." }
+                        } else { command_result = "Invalid launch proposal. Nothing opened." }
+                    } else {
+                        // Re-read the complete live window tree and rerun exact matching.
+                        let choice = resolve(utterance.view_of()[0..utterance_n.to_u64()])
+                        if choice.status == "ready" && choice.id != 0u64 && std.sys.Clock.now() < proposal_until {
+                            let outcome = Control.ax_press(choice.id)
+                            command_result = match outcome {
+                                1u32 => "AXPress delivered. Check the target app for its resulting state."
+                                3u32 => "AXPress reported an error; app outcome unknown."
+                                _ => "Original control or foreground changed. Nothing pressed."
+                            }
+                        } else { command_result = "Control changed, became ambiguous, or expired. Nothing pressed." }
+                    }
+                } else { command_result = "Proposal cancelled or expired. No action taken." }
                 Control.ax_clear()
                 proposal = false
+                launch_proposal = 0u32
                 utterance_n = 0u32
+                result_until = std.sys.Clock.now() + RESULT_NS
+                dirty = true
+            } else if !proposal && !busy(state) && menu && e.a == MENU_TEST {
+                // Clicking the explicit menu item launches a harmless local fixture.
+                setup = 0u32
+                setup_until = 0u64
+                ready_until = 0u64
+                utterance_n = 0u32
+                launch_proposal = 0u32
+                Control.ax_clear()
+                command_result = if Control.app_launch(6u32) == 1u32 { "Command Test opening. Say ‘Click Next’, stop, then confirm." } else { "Command Test unavailable. Rebuild the packaged app." }
                 result_until = std.sys.Clock.now() + RESULT_NS
                 dirty = true
             } else if !proposal && !busy(state) && ((menu && e.a == MENU_ACCESS) || (setup != 0u32 && setup != SETUP_READY && clicked_action == 1u32)) {
@@ -524,6 +563,7 @@ fn run() -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Env, std.sys.Stdio,
                         utterance_n = 0u32
                         final_handled = false
                         dismiss_final = false
+                        launch_proposal = 0u32
                         epoch = listener.request()
                         result_until = 0u64
                     }
