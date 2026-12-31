@@ -95,8 +95,24 @@ pub fn rank_packet(transcript: [u8], candidates: [u8], mut out: [u8]) -> u32 {
 pub fn plan_packet(transcript: [u8], mut out: [u8]) -> u32 {
     if transcript.len() > 1024 { return 0u32 }
     let text = (try std.text.from_utf8_slice(transcript)).ok() ?? ""
+    let normalized = normalize_label(text)
     let plan = if shows_hints(text) { "show" }
         else if hides_hints(text) { "hide" }
+        else if normalized == "next controls" || normalized == "next page" || normalized == "show more controls" { "page_next" }
+        else if normalized == "previous controls" || normalized == "previous page" { "page_previous" }
+        else if normalized == "home" || normalized == "go home" { "home" }
+        else if normalized == "back" || normalized == "go back" { "back" }
+        else if normalized == "scroll down" { "scroll_down" }
+        else if normalized == "scroll up" { "scroll_up" }
+        else if normalized == "send message" || normalized == "send it" { "send" }
+        else if normalized.starts_with("open ") && normalized.len() > 5 && normalized.len() <= 125 {
+            let name = normalized[5..normalized.len()].clone()
+            if safe_route_target(name) { "open\t${name}" } else { "" }
+        }
+        else if normalized.starts_with("search maps for ") && normalized.len() > 16 && normalized.len() <= 216 {
+            let place = normalized[16..normalized.len()].clone()
+            if safe_route_target(place) { "maps\t${place}" } else { "" }
+        }
         else if parse_hint_number(text) is .Some(number) { "number\t${number}" }
         else if parse_fixture_sequence(text) is .Some(steps) {
             let result = "sequence"
@@ -106,4 +122,16 @@ pub fn plan_packet(transcript: [u8], mut out: [u8]) -> u32 {
     if plan.len() == 0 || plan.len() > out.len() { return 0u32 }
     for i in 0..plan.len() { out[i] = plan.byte(i) }
     plan.len().to_u32()
+}
+
+fn safe_route_target(target: str) -> bool {
+    if target.len() == 0 || target.starts_with("http") || target.starts_with("intent") { return false }
+    for word in target.split(" ") {
+        if word == "then" || word == "click" || word == "press" || word == "tap" || word == "send" || word == "delete" { return false }
+    }
+    for i in 0..target.len() {
+        let b = target.byte(i)
+        if b < 32u8 || b == 127u8 || b == 58u8 || b == 47u8 || b == 59u8 || b == 92u8 { return false }
+    }
+    true
 }

@@ -55,6 +55,7 @@ class CaptureService : Service() {
     private var pending: ClickProposal? = null
     private var hintSnapshot: Snapshot? = null
     private var hintExpires = 0L
+    private var hintPage = 0
     private var sequenceCancel: (() -> Unit)? = null
     private var expiry: Runnable? = null
     private var hideResult: Runnable? = null
@@ -325,6 +326,7 @@ class CaptureService : Service() {
         pending = null
         hintSnapshot = null
         hintExpires = 0L
+        hintPage = 0
         proposalPanel?.clear()
         activeFixture?.clearProposal()
     }
@@ -418,6 +420,38 @@ class CaptureService : Service() {
         return true
     }
 
+    /** Explicit OS actions may change the window. Discard buffered speech
+     * during the short settle interval and then resume the existing listener.
+     * The Stop button still cancels; never replay a phrase on a new screen. */
+    private fun runRoute(done: () -> Unit, action: () -> String): Boolean {
+        val session = capture ?: return false
+        session.executingSequence = true
+        var finished = false
+        fun finish() {
+            if (finished) return
+            finished = true
+            sequenceCancel = null
+            done()
+        }
+        sequenceCancel = { finish() }
+        try { reportProposal(action()) }
+        catch (_: Exception) { reportProposal("Android action unavailable; outcome unverified.") }
+        main.postDelayed({ finish() }, 450L)
+        return true
+    }
+
+    private fun showHintPage(snapshot: Snapshot, page: Int) {
+        val range = EverydayPolicy.pageRange(snapshot.controls.size, page)
+        if (range == null) { reportProposal("No more controls. Say show controls again."); return }
+        val pages = EverydayPolicy.pageCount(snapshot.controls.size)
+        val lines = range.mapIndexed { index, offset -> "${index + 1}. ${snapshot.controls[offset].label}" }
+        reportProposal(lines.joinToString("\n", "Controls ${page + 1}/$pages · say click number…\n",
+            if (pages > 1) "\nSay next controls / previous controls" else ""), 15_000L)
+        hintSnapshot = snapshot
+        hintExpires = SystemClock.elapsedRealtime() + 15_000L
+        hintPage = page
+    }
+
     /** Called only for a complete neural VAD endpoint on the main thread.
      * Return true to keep listening; a pending confirmation stops capture first. */
     private fun dispatchFinal(finalText: String, sequenceDone: () -> Unit): Boolean {
@@ -430,7 +464,7 @@ class CaptureService : Service() {
         // A type/say payload remains literal; never parse it as a sequence or hint.
         val plan = if (command is VoiceCommand.Type) LocalPlan.None else ClickDecision.plan(finalText)
         if (command == VoiceCommand.Unknown && plan == LocalPlan.None) {
-            reportProposal("Try click <label>, show controls, type <words>, go back, or stop listening.")
+            reportProposal("Try open <app>, show controls, type <words>, go home, scroll down, or stop listening.")
             return true
         }
         val service = ActwireAccessibilityService.current
@@ -446,15 +480,28 @@ class CaptureService : Service() {
                         reportProposal("Multi-action sequences are limited to the local test page. Nothing clicked.")
                     return true
                 }
+                is LocalPlan.Open -> return runRoute(sequenceDone) { service.openApp(plan.app) }
+                is LocalPlan.Maps -> return runRoute(sequenceDone) { service.searchMaps(plan.place) }
+                LocalPlan.Home -> return runRoute(sequenceDone) { service.goHome() }
+                LocalPlan.Back -> return runRoute(sequenceDone) { service.goBack() }
+                LocalPlan.ScrollDown -> return runRoute(sequenceDone) { service.scroll(true) }
+                LocalPlan.ScrollUp -> return runRoute(sequenceDone) { service.scroll(false) }
+                LocalPlan.Send -> {
+                    val result = service.propose("click send", allowSuggestion = false)
+                    if (result.proposal == null) { reportProposal(result.message); return true }
+                    offer(result.proposal); return false
+                }
                 LocalPlan.Show -> {
                     val snapshot = service.discover()
-                    if (snapshot == null || snapshot.controls.size > 12)
-                        reportProposal("No eligible short list of controls. Try an exact visible label.")
-                    else {
-                        reportProposal(snapshot.controls.joinToString("\n", "Say click number… (15 seconds)\n") { "${it.id}. ${it.label}" }, 15_000L)
-                        hintSnapshot = snapshot
-                        hintExpires = SystemClock.elapsedRealtime() + 15_000L
-                    }
+                    if (snapshot == null) reportProposal("No eligible visible controls. Try focusing the app or exact label.")
+                    else showHintPage(snapshot, 0)
+                    return true
+                }
+                LocalPlan.PageNext, LocalPlan.PagePrevious -> {
+                    val snapshot = hintSnapshot
+                    if (snapshot == null || SystemClock.elapsedRealtime() >= hintExpires || !service.stillCurrent(snapshot)) {
+                        reportProposal("Screen changed or controls expired. Say show controls again.")
+                    } else showHintPage(snapshot, hintPage + if (plan == LocalPlan.PageNext) 1 else -1)
                     return true
                 }
                 LocalPlan.Hide -> { reportProposal("Control numbers hidden."); return true }
@@ -463,7 +510,10 @@ class CaptureService : Service() {
                     if (snapshot == null || SystemClock.elapsedRealtime() >= hintExpires) {
                         reportProposal("Say show controls first. Nothing clicked."); return true
                     }
-                    val result = service.numbered(snapshot, plan.number)
+                    val range = EverydayPolicy.pageRange(snapshot.controls.size, hintPage)
+                    val index = range?.elementAtOrNull(plan.number - 1)
+                    if (index == null) { reportProposal("No such control on this page."); return true }
+                    val result = service.numbered(snapshot, snapshot.controls[index].id)
                     if (result.proposal == null) { reportProposal(result.message); return true }
                     offer(result.proposal); return false
                 }
@@ -773,6 +823,7 @@ class CaptureService : Service() {
                 val failed = asrFailed || failure || (!success && !cancelled)
                 main.post {
                     if (capture !== this || handle == 0L) return@post
+                    sequenceCancel?.invoke()
                     capture = null
                     if (failed) {
                         transcript = ""

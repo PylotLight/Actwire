@@ -35,3 +35,20 @@ test "exact user screenshot sequence and bounded repeated or mixed plans" {
     assert plan_test("Click number three.") == "number\t3"
     assert plan_test("Hide numbers.") == "hide"
 }
+
+test "everyday route grammar is explicit, bounded and never a deeplink" {
+    assert plan_test("Open Telegram.") == "open\ttelegram"
+    assert plan_test("open Discord") == "open\tdiscord"
+    assert plan_test("Open Spotify!") == "open\tspotify"
+    assert plan_test("open https://example.com") == ""
+    assert plan_test("open telegram then click send") == ""
+    assert plan_test("type open Telegram") == ""
+    assert plan_test("go home") == "home"
+    assert plan_test("go back") == "back"
+    assert plan_test("Scroll down.") == "scroll_down"
+    assert plan_test("Scroll up.") == "scroll_up"
+    assert plan_test("Search maps for Sydney Airport.") == "maps\tsydney airport"
+    assert plan_test("Next controls.") == "page_next"
+    assert plan_test("previous controls") == "page_previous"
+    assert plan_test("Send it.") == "send"
+}

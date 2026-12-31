@@ -3,7 +3,9 @@ package com.pylotlight.actwire
 import android.accessibilityservice.AccessibilityService
 import android.app.KeyguardManager
 import android.content.Intent
-import android.content.pm.ApplicationInfo
+import android.content.ComponentName
+import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.SystemClock
 import android.os.Bundle
 import android.text.InputType
@@ -33,6 +35,15 @@ internal data class RankedChoice(val status: String, val id: Int, val score: Int
 internal sealed interface LocalPlan {
     data class Sequence(val steps: List<String>) : LocalPlan
     data class Number(val number: Int) : LocalPlan
+    data class Open(val app: String) : LocalPlan
+    data class Maps(val place: String) : LocalPlan
+    data object Home : LocalPlan
+    data object Back : LocalPlan
+    data object ScrollDown : LocalPlan
+    data object ScrollUp : LocalPlan
+    data object Send : LocalPlan
+    data object PageNext : LocalPlan
+    data object PagePrevious : LocalPlan
     data object Show : LocalPlan
     data object Hide : LocalPlan
     data object None : LocalPlan
@@ -41,6 +52,15 @@ internal sealed interface LocalPlan {
         fun fromPacket(packet: String): LocalPlan = when {
             packet == "show" -> Show
             packet == "hide" -> Hide
+            packet == "page_next" -> PageNext
+            packet == "page_previous" -> PagePrevious
+            packet == "home" -> Home
+            packet == "back" -> Back
+            packet == "scroll_down" -> ScrollDown
+            packet == "scroll_up" -> ScrollUp
+            packet == "send" -> Send
+            packet.startsWith("open\t") -> packet.substringAfter('\t').takeIf { it.length in 1..120 }?.let { Open(it) } ?: None
+            packet.startsWith("maps\t") -> packet.substringAfter('\t').takeIf { it.length in 1..200 }?.let { Maps(it) } ?: None
             packet.startsWith("number\t") -> packet.substringAfter('\t').toIntOrNull()
                 ?.takeIf { it in 1..30 }?.let { Number(it) } ?: None
             packet.startsWith("sequence\n") -> {
@@ -102,9 +122,9 @@ class ActwireAccessibilityService : AccessibilityService() {
         internal fun observeConnection(listener: () -> Unit) { connectionObservers.add(listener) }
         internal fun forgetConnection(listener: () -> Unit) { connectionObservers.remove(listener) }
         private fun notifyConnection() { connectionObservers.toList().forEach { it() } }
-        private const val MAX_NODES = 1024
-        private const val MAX_CONTROLS = 96
-        private const val MAX_DEPTH = 32
+        private const val MAX_NODES = 4096
+        private const val MAX_CONTROLS = 240
+        private const val MAX_DEPTH = 48
         private const val EXPIRE_MS = 15_000L
     }
     private var connection = 0L
@@ -126,38 +146,41 @@ class ActwireAccessibilityService : AccessibilityService() {
         super.onDestroy()
     }
 
-    private fun protectedPackage(pkg: String): Boolean {
-        if (pkg == packageName || pkg == "android") return true
-        val lower = pkg.lowercase(Locale.ROOT)
-        // Fail closed on OS, account, communication, commerce, financial, credential and permission apps.
-        if (listOf("systemui", "launcher", "settings", "permissioncontroller", "packageinstaller",
-            "account", "authenticator", "password", "keychain", "wallet", "bank", "payment", "pay.",
-            "paypal", "finance", "crypto", "vending", "market", "shopping", "amazon", "message",
-            "messaging", "whatsapp", "signal", "telegram", "mail", "discord", "slack", "teams",
-            "chrome", "browser", "firefox", "brave", "edge").any { lower.contains(it) }) return true
-        val info = try { packageManager.getApplicationInfo(pkg, 0) } catch (_: Exception) { return true }
-        return info.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
+    private fun protectedPackage(pkg: String): Boolean = pkg == packageName || EverydayPolicy.blockedPackage(pkg)
+    private fun unlocked(): Boolean = current === this && connection != 0L &&
+        getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == false
+
+    /** The IME may own focus while the underlying app still owns the input
+     * field. A focused non-IME system/dialog window remains a hard rejection. */
+    private fun applicationWindow(all: List<AccessibilityWindowInfo>): AccessibilityWindowInfo? {
+        if (all.any { it.isFocused && it.type != AccessibilityWindowInfo.TYPE_APPLICATION && it.type != AccessibilityWindowInfo.TYPE_INPUT_METHOD })
+            return null
+        val apps = all.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && !it.isInPictureInPictureMode }
+        val active = apps.filter { it.isActive || it.isFocused }
+        if (active.size == 1) return active.single()
+        if (active.isEmpty() && apps.size == 1 && all.any { it.isFocused && it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD })
+            return apps.single()
+        return null
     }
 
     private fun label(node: AccessibilityNodeInfo): String {
         if (!node.isVisibleToUser || !node.isEnabled || node.isPassword || node.isEditable || !node.isClickable) return ""
         if (node.actionList.none { it.id == AccessibilityNodeInfo.ACTION_CLICK }) return ""
-        // Prefer the text the user sees. Never inspect editable/password values.
-        val raw = node.text?.toString()?.takeIf { it.isNotBlank() } ?: node.contentDescription?.toString().orEmpty()
+        val pkg = node.packageName?.toString().orEmpty()
+        if (!EverydayPolicy.controlRole(pkg, node.className?.toString().orEmpty(), node.viewIdResourceName.orEmpty())) return ""
+        // In chats read actual semantic controls, never candidate message body text.
+        val raw = node.contentDescription?.toString()?.takeIf { it.isNotBlank() } ?: node.text?.toString().orEmpty()
         return clean(raw)
     }
 
     private fun clean(raw: String): String {
-        // No embedded control lines, directional marks or protocol delimiters.
+        if (raw.contains('\n') || raw.contains('\r')) return ""
         val s = raw.map { if (Character.isISOControl(it) || Character.getType(it) == Character.FORMAT.toInt()) ' ' else it }
             .joinToString("").replace(Regex("\\s+"), " ").trim()
-        return s.takeIf { it.length in 1..120 } ?: ""
+        return s.takeIf { it.length in 1..120 && it.toByteArray(Charsets.UTF_8).size <= 256 } ?: ""
     }
 
-    private fun protectedLabel(text: String): Boolean {
-        val t = text.lowercase(Locale.ROOT)
-        return Regex("(^|[^a-z])(send|share|post|publish|reply|comment|like|follow|vote|invite|report|submit|upload|download|buy|purchase|pay|payment|transfer|checkout|subscribe|donate|delete|erase|remove|reset|uninstall|install|allow|grant|approve|confirm|continue|next|done|finish|apply|ok|yes|submit|save|agree|accept|authorize|authorise|password|pin|otp|passcode|login|sign in|sign-in|sign up|register|sign out|call|dial|emergency|record|start recording|stop recording|enable accessibility|disable accessibility|unlock|lock|shut down|restart|reboot)([^a-z]|$)").containsMatchIn(t)
-    }
+    private fun protectedLabel(text: String): Boolean = EverydayPolicy.blockedTarget(text)
 
     private data class Scan(val snapshot: Snapshot, val selected: AccessibilityNodeInfo?)
     /** Retain no AccessibilityNodeInfo beyond the synchronous confirmed click. */
@@ -169,12 +192,7 @@ class ActwireAccessibilityService : AccessibilityService() {
         var selected: AccessibilityNodeInfo? = null
         var success = false
         try {
-            val apps = allWindows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isActive && it.isFocused }
-            if (apps.size != 1) return null
-            val window = apps.single()
-            // Do not proceed while a focused system/dialog/IME window is obscuring the target.
-            if (allWindows.any { it.id != window.id && it.isFocused && it.type != AccessibilityWindowInfo.TYPE_APPLICATION }) return null
-            if (window.isInPictureInPictureMode) return null
+            val window = applicationWindow(allWindows) ?: return null
             val root = window.root ?: return null
             try {
                 val pkg = root.packageName?.toString() ?: return null
@@ -211,12 +229,14 @@ class ActwireAccessibilityService : AccessibilityService() {
                         invalid = true; return
                     }
                     if (text.isNotEmpty()) {
-                        // Sensitive action surface: fail closed, not just a label omission.
-                        // "Next" is safe only for the exact fixture button above.
-                        if ((!fixture && protectedLabel(text)) || controls.size >= MAX_CONTROLS) { invalid = true; return }
-                        val control = Control(controls.size + 1, path, text, viewId, node.className?.toString().orEmpty())
-                        controls.add(control)
-                        if (target == control) selected = AccessibilityNodeInfo.obtain(node)
+                        // Protected targets are ineligible, not a reason to hide other
+                        // buttons. Send/post and unknown actions remain confirmation-only.
+                        if (fixture || !protectedLabel(text)) {
+                            if (controls.size >= MAX_CONTROLS) { invalid = true; return }
+                            val control = Control(controls.size + 1, path, text, viewId, node.className?.toString().orEmpty())
+                            controls.add(control)
+                            if (target == control) selected = AccessibilityNodeInfo.obtain(node)
+                        }
                     }
                     val count = node.childCount
                     if (count > MAX_NODES - nodes || (depth >= MAX_DEPTH && count > 0)) { invalid = true; return }
@@ -247,11 +267,7 @@ class ActwireAccessibilityService : AccessibilityService() {
         val all = windows ?: return "No eligible text field. Nothing typed."
         var selected: AccessibilityNodeInfo? = null
         try {
-            val apps = all.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isActive && it.isFocused }
-            if (apps.size != 1 || all.any { it.isFocused && it.type != AccessibilityWindowInfo.TYPE_APPLICATION && it.type != AccessibilityWindowInfo.TYPE_INPUT_METHOD })
-                return "No eligible text field. Nothing typed."
-            val window = apps.single()
-            if (window.isInPictureInPictureMode) return "No eligible text field. Nothing typed."
+            val window = applicationWindow(all) ?: return "No eligible text field. Nothing typed."
             val root = window.root ?: return "No eligible text field. Nothing typed."
             try {
                 val pkg = root.packageName?.toString() ?: return "No eligible text field. Nothing typed."
@@ -260,17 +276,17 @@ class ActwireAccessibilityService : AccessibilityService() {
                 val token = CommandTestActivity.current?.token
                 var invalid = false
                 var count = 0
-                val sensitive = Regex("password|passcode|one.?time|verification|otp|pin|credential|secret|token|code|card|cvv|cvc|account|login|email|phone|address", RegexOption.IGNORE_CASE)
-                fun sensitiveField(node: AccessibilityNodeInfo): Boolean =
-                    sensitive.containsMatchIn(listOf(node.viewIdResourceName.orEmpty(),
-                        node.hintText?.toString().orEmpty(), node.contentDescription?.toString().orEmpty()).joinToString(" "))
+                fun identity(node: AccessibilityNodeInfo) = listOf(node.viewIdResourceName.orEmpty(),
+                    node.hintText?.toString().orEmpty(), node.contentDescription?.toString().orEmpty()).joinToString(" ")
                 fun plainField(node: AccessibilityNodeInfo): Boolean {
                     val variation = node.inputType and InputType.TYPE_MASK_VARIATION
-                    return node.inputType and InputType.TYPE_MASK_CLASS == InputType.TYPE_CLASS_TEXT &&
-                        variation in listOf(InputType.TYPE_TEXT_VARIATION_NORMAL, InputType.TYPE_TEXT_VARIATION_SHORT_MESSAGE, InputType.TYPE_TEXT_VARIATION_LONG_MESSAGE) &&
-                        node.isEnabled && node.isVisibleToUser && node.isFocused && node.isEditable && !node.isPassword &&
-                        node.className?.toString() == "android.widget.EditText" &&
-                        node.actionList.any { it.id == AccessibilityNodeInfo.ACTION_SET_TEXT } && !sensitiveField(node) &&
+                    val plain = node.inputType and InputType.TYPE_MASK_CLASS == InputType.TYPE_CLASS_TEXT &&
+                        variation in listOf(InputType.TYPE_TEXT_VARIATION_NORMAL, InputType.TYPE_TEXT_VARIATION_SHORT_MESSAGE,
+                            InputType.TYPE_TEXT_VARIATION_LONG_MESSAGE, InputType.TYPE_TEXT_VARIATION_FILTER)
+                    val custom = node.inputType == 0 && EverydayPolicy.customComposer(pkg, identity(node))
+                    return (plain || custom) && node.isEnabled && node.isVisibleToUser && node.isFocused && node.isEditable && !node.isPassword &&
+                        node.actionList.any { it.id == AccessibilityNodeInfo.ACTION_SET_TEXT } &&
+                        !EverydayPolicy.sensitiveField(identity(node)) &&
                         (!fixture || node.viewIdResourceName == FixtureControls.TEXT_ID)
                 }
                 fun walk(node: AccessibilityNodeInfo, depth: Int) {
@@ -279,14 +295,12 @@ class ActwireAccessibilityService : AccessibilityService() {
                         invalid = true; return
                     }
                     if (node.isEditable) {
-                        if (sensitiveField(node)) { invalid = true; return }
                         if (node.isFocused) {
                             if (!plainField(node) || selected != null) { invalid = true; return }
                             selected = AccessibilityNodeInfo.obtain(node)
                         }
                         return
                     }
-                    if (!fixture && protectedLabel(label(node))) { invalid = true; return }
                     val children = node.childCount
                     if (children > MAX_NODES - count || (depth >= MAX_DEPTH && children > 0)) { invalid = true; return }
                     for (i in 0 until children) {
@@ -321,13 +335,81 @@ class ActwireAccessibilityService : AccessibilityService() {
         } finally { selected?.recycle(); all.forEach { it.recycle() } }
     }
 
+    internal fun goHome(): String {
+        if (!unlocked()) return "Device locked or accessibility unavailable."
+        return if (performGlobalAction(GLOBAL_ACTION_HOME)) "Android accepted Home." else "Android rejected Home."
+    }
+
     internal fun goBack(): String {
-        // Back only from an eligible non-system, non-sensitive app; fixture
-        // navigation stays local to its explicit Previous button.
-        val snap = scan()?.snapshot ?: return "Screen unavailable or protected. Nothing changed."
-        if (snap.fixtureToken != 0L) return "In the fixture, say click Previous instead."
-        if (scan()?.snapshot != snap) return "Screen changed. Nothing changed."
+        if (!unlocked()) return "Device locked or accessibility unavailable."
         return if (performGlobalAction(GLOBAL_ACTION_BACK)) "Android accepted Back." else "Android rejected Back."
+    }
+
+    internal fun openApp(name: String): String {
+        if (!unlocked()) return "Device locked or accessibility unavailable."
+        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val candidates = packageManager.queryIntentActivities(launcher, 0).filter {
+            it.activityInfo.exported && it.activityInfo.enabled && it.activityInfo.applicationInfo.enabled &&
+                !EverydayPolicy.blockedPackage(it.activityInfo.packageName)
+        }.map { it.loadLabel(packageManager).toString() to ComponentName(it.activityInfo.packageName, it.activityInfo.name) }
+        val exact = EverydayPolicy.exactLaunch(name, candidates)
+        if (exact.size != 1) return if (exact.isEmpty()) "No installed launchable app named “$name”." else "More than one app named “$name”; use its unique launcher label."
+        val component = exact.single()
+        if (!unlocked()) return "Device locked; nothing opened."
+        return try {
+            startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(component)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED))
+            "Android accepted opening $name."
+        } catch (_: Exception) { "Android couldn't open $name." }
+    }
+
+    internal fun searchMaps(place: String): String {
+        if (!unlocked()) return "Device locked or accessibility unavailable."
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(place)))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (intent.resolveActivity(packageManager) == null) return "No installed app accepts map search."
+        return try {
+            startActivity(intent)
+            "Android accepted map search for “$place”; check the result and start any navigation yourself."
+        } catch (_: Exception) { "Android couldn't open map search." }
+    }
+
+    @Suppress("DEPRECATION")
+    internal fun scroll(forward: Boolean): String {
+        if (!unlocked()) return "Device locked or accessibility unavailable."
+        val all = windows ?: return "Screen unavailable."
+        val action = if (forward) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+        var selected: AccessibilityNodeInfo? = null
+        try {
+            val window = applicationWindow(all) ?: return "Screen unavailable."
+            val root = window.root ?: return "Screen unavailable."
+            try {
+                val pkg = root.packageName?.toString() ?: return "Screen unavailable."
+                if (protectedPackage(pkg)) return "Protected screen. Nothing scrolled."
+                var visited = 0
+                var invalid = false
+                fun walk(node: AccessibilityNodeInfo, depth: Int) {
+                    if (invalid || !node.isVisibleToUser) return
+                    if (++visited > MAX_NODES || depth > MAX_DEPTH || node.isPassword ||
+                        node.packageName?.toString() != pkg || node.windowId != window.id) { invalid = true; return }
+                    if (node.isEnabled && node.isScrollable && node.actionList.any { it.id == action }) {
+                        if (selected != null) { invalid = true; return }
+                        selected = AccessibilityNodeInfo.obtain(node)
+                    }
+                    if (node.isEditable) return
+                    for (i in 0 until node.childCount) {
+                        val child = node.getChild(i) ?: run { invalid = true; return }
+                        try { walk(child, depth + 1) } finally { child.recycle() }
+                    }
+                }
+                walk(root, 0)
+                val node = selected
+                if (invalid || node == null || !unlocked() || !node.refresh() || !node.isVisibleToUser || !node.isEnabled ||
+                    !node.isScrollable || node.windowId != window.id || node.packageName?.toString() != pkg ||
+                    node.actionList.none { it.id == action }) return "No unique scrollable control. Nothing scrolled."
+                return if (node.performAction(action)) "Android accepted scroll." else "Android rejected scroll."
+            } finally { root.recycle() }
+        } finally { selected?.recycle(); all.forEach { it.recycle() } }
     }
 
     internal fun propose(transcript: String, allowSuggestion: Boolean = true): ProposalResult {
@@ -344,7 +426,8 @@ class ActwireAccessibilityService : AccessibilityService() {
         return ProposalResult(ClickProposal(snapshot, target, transcript, SystemClock.elapsedRealtime() + EXPIRE_MS, choice), "")
     }
 
-    internal fun discover(): Snapshot? = scan()?.snapshot?.takeIf { it.controls.size in 1..30 }
+    internal fun discover(): Snapshot? = scan()?.snapshot?.takeIf { it.controls.isNotEmpty() }
+    internal fun stillCurrent(snapshot: Snapshot): Boolean = scan()?.snapshot == snapshot
     internal fun numbered(snapshot: Snapshot, number: Int): ProposalResult {
         val fresh = scan()?.snapshot ?: return ProposalResult(null, "Screen unavailable or protected. Nothing clicked.")
         if (fresh != snapshot) return ProposalResult(null, "Screen changed. Say show controls again.")

@@ -3,7 +3,7 @@ set -euo pipefail
 APP=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$APP/../.." && pwd)
 BLOOD=${BLOOD:-blood}
-VERSION_NAME=${ACTWIRE_VERSION_NAME:-0.0.9}
+VERSION_NAME=${ACTWIRE_VERSION_NAME:-0.0.10}
 VERSION_CODE=$("$APP/version-code.sh" "$VERSION_NAME")
 SIGNING=${ACTWIRE_SIGNING:-debug}
 case "$SIGNING" in

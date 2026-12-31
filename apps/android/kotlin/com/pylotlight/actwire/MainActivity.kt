@@ -68,7 +68,7 @@ class MainActivity : Activity() {
         body.addView(voiceStatus)
         voiceSetup = button(body, "Set up voice clicks")
         voiceSetup.setOnClickListener { AccessibilitySetup.openSettings(this) }
-        body.addView(label("In Android Accessibility, choose “${AccessibilitySetup.SERVICE_NAME}” and turn it on. Exact local test buttons run automatically after a complete spoken command. Third-party clicks require confirmation.", 14))
+        body.addView(label("In Android Accessibility, choose “${AccessibilitySetup.SERVICE_NAME}” and turn it on. Say “open Telegram”, “go home”, “scroll down”, “show controls”, or focus an eligible text field and dictate. App clicks still require confirmation.", 14))
         restrictedHint = label("If Android blocks accessibility for this sideloaded app, review Actwire’s App info and Android’s restricted-settings notice. Only if Android offers it and you choose to allow it, return to Accessibility and enable the service manually.", 13)
         body.addView(restrictedHint)
         appInfo = button(body, "App info (if Android blocks setup)")
@@ -96,7 +96,7 @@ class MainActivity : Activity() {
         }
         status = label("", 14)
         body.addView(status)
-        body.addView(label("Tap the floating chip to start listening (maximum 10 minutes), tap again to stop. First use prepares the bundled offline model. The final transcript remains in the chip until the next session or disable. Pause after a command. Say click, tap or press with an exact visible label, type or say followed by words in a focused plain-text field, or stop listening. The persistent notification can disable it. Locking your phone stops it. No service auto-starts on boot.", 14))
+        body.addView(label("Tap the floating chip to start listening (maximum 10 minutes), tap again to stop. First use prepares the bundled offline model. The final transcript remains in the chip until the next session or disable. Pause after a command. Say open <app>, go home, scroll down, show controls, click an exact visible label, type or say into a focused plain-text field, or stop listening. The persistent notification can disable it. Locking your phone stops it. No service auto-starts on boot.", 14))
         setContentView(scroll)
     }
     override fun onStart() {
