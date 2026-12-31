@@ -19,3 +19,7 @@ Android [RoleManager.ROLE_ASSISTANT](https://developer.android.com/reference/and
 ### C. Phone-only companion
 
 Use the existing explicit Actwire trigger when safely parked; optionally connect to a user-selected Bluetooth microphone/audio route where OS supports it. Do not promise car Bluetooth voice availability; test from stationary state with media conflict and permissions. The phone overlay is not projected to Android Auto. The Android role experiment and CarAudioRecord adapter are separate milestones, neither is required for M0.
+
+## Detailed follow-up
+
+See [Android Auto research, official APIs, open-source host comparisons and parked test matrix](ANDROID_AUTO_RESEARCH.md) for the expanded 31 December 2026 review and implementation slice.

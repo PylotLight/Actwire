@@ -180,7 +180,7 @@ To reproduce actual native ASR and command matching on Linux, see [ASR integrati
 - [Architecture and staged implementation](docs/ARCHITECTURE.md)
 - [Streaming ASR](docs/ASR.md) · [Voice commands and accessibility](docs/COMMANDS.md)
 - [Native models and Hematite training](docs/MODELS.md) · [Donor projects](docs/DONORS.md)
-- [Android Auto feasibility](docs/ANDROID_AUTO.md)
+- [Android Auto feasibility](docs/ANDROID_AUTO.md) · [Deep dive and parked test plan](docs/ANDROID_AUTO_RESEARCH.md)
 - [Validation ledger](docs/VALIDATION.md)
 - [macOS build and usage](apps/macos/README.md) · [Android build and usage](apps/android/README.md)
 

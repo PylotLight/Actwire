@@ -69,3 +69,8 @@ These are actual native Linux inference/selection results, not OS accessibility 
 - Mac menu shows the installed app's version and source commit to help identify old resident agents. The build packages an independent native AppKit command fixture with real Next/Previous/Show status controls and visible counter postconditions. It has no network, mic or special permissions.
 - Added a finite app-open parser (Calculator, TextEdit, Finder, Notes, Preview, Command Test); no arbitrary executable, URL or launch path. After final transcript + explicit visible confirmation, Mac checks the installed app and calls public NSWorkspace; no Accessibility grant required. Android click matcher unchanged.
 - Blood core check and 12/12 VM tests, Mac check, 7/7 VM tests, zero lint findings and ARM64 release IR (74 shards) passed. Shell/plist syntax checked. Apple SDK linking, opening the test app, receiving AXPress and observing the counter are real-device gates; not demonstrated in Linux.
+
+
+## Android Auto research and parked probe (31 December 2026)
+
+Source review and implementation/test plan are in [ANDROID_AUTO_RESEARCH.md](ANDROID_AUTO_RESEARCH.md). No physical vehicle/phone or DHU session was run. `tools/test-car-probe.sh` passed a synthetic read-only ADB fixture (package/version and assistant fields, Actwire-only opt-in log filtering, basic redaction, invalid label and offline device rejection). Real parked observations and standard test distribution remain gates. No bypass, vehicle-control command, capture upload or device setting change was performed.
