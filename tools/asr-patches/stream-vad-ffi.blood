@@ -1,0 +1,36 @@
+
+// Actwire extension: a separate streaming, thread-pinned Silero handle.
+// Probabilities are per 512-sample/32 ms window, thousandths; UINT32_MAX means error.
+@export("asr_vad_open") pub fn vad_open(desk: u64) -> u64 {
+    provide { std.sys.Host } {
+        let .Some(d) = std.hot.try_box_take<Desk>(desk) else { return 0u64 }
+        let made: Option<asr.StreamVad> = try d.voice.stream_vad()
+        let _ = std.hot.try_box_put(desk, move d)
+        if move made is .Some(vad) {
+            match move std.hot.try_box_new(vad) { .Ok(h) => h, .Err(_) => 0u64 }
+        } else { 0u64 }
+    }
+}
+
+@export("asr_vad_probability") pub fn vad_probability(handle: u64, sound: [i16]) -> u32 {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let .Some(vad) = std.hot.try_box_take<asr.StreamVad>(handle) else { return 4294967295u32 }
+        let result = vad.probability(sound)
+        let _ = std.hot.try_box_put(handle, move vad)
+        result
+    }
+}
+
+@export("asr_vad_reset") pub fn vad_reset(handle: u64) {
+    provide { std.sys.Host } {
+        let .Some(vad) = std.hot.try_box_take<asr.StreamVad>(handle) else { return }
+        vad.reset()
+        let _ = std.hot.try_box_put(handle, move vad)
+    }
+}
+
+@export("asr_vad_close") pub fn vad_close(handle: u64) {
+    provide { std.sys.Host } {
+        let _ = std.hot.try_box_take<asr.StreamVad>(handle)
+    }
+}

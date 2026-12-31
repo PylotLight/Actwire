@@ -7,6 +7,7 @@
 #import <stdbool.h>
 #import <string.h>
 #import <mach/mach_time.h>
+#import <time.h>
 
 extern uint64_t blood_ui_post_event(uint64_t host, uint64_t kind, uint64_t mods, int64_t a, int64_t b);
 enum { MENU_EVENT = 1002, MENU_TOGGLE = 1, MENU_ACCESS = 2, MENU_QUIT = 3, MENU_CONFIRM = 4, MENU_CANCEL = 5, MENU_TEST = 6 };
@@ -143,6 +144,7 @@ uint32_t actwire_mac_ax_request(void) {
 @end
 static NSRunningApplication *armedApp;
 static id armedWindow;
+static id fixtureReceipt;
 static NSArray<ActwireCandidate *> *fresh;
 static ActwireCandidate *proposed;
 static CFAbsoluteTime expires;
@@ -228,6 +230,49 @@ static BOOL frame(AXUIElementRef e, CGRect *r) {
     *r = CGRectMake(p.x,p.y,s.width,s.height);
     return !CGRectIsNull(*r) && !CGRectIsInfinite(*r);
 }
+// Nonactivating, click-through target flash. The AX rectangle is converted
+// from global top-left display coordinates to AppKit global coordinates.
+// It never changes the selected app, captures screen pixels or injects input.
+@interface ActwireOutline : NSView
+@property(nonatomic,strong) NSColor *ink;
+@end
+@implementation ActwireOutline
+- (void)drawRect:(NSRect)dirtyRect {
+    (void)dirtyRect;
+    [self.ink setStroke];
+    NSBezierPath *path=[NSBezierPath bezierPathWithRoundedRect:NSInsetRect(self.bounds,2,2) xRadius:6 yRadius:6];
+    path.lineWidth=3; [path stroke];
+}
+@end
+static NSPanel *outlinePanel;
+static uint64_t outlineGeneration;
+static void flash_target(CGRect rect, BOOL uncertain) {
+    NSScreen *primary=NSScreen.screens.firstObject;
+    if (!primary || CGRectIsEmpty(rect) || CGRectIsInfinite(rect)) return;
+    NSRect r=NSMakeRect(rect.origin.x,NSMaxY(primary.frame)-CGRectGetMaxY(rect),rect.size.width,rect.size.height);
+    if (!outlinePanel) {
+        outlinePanel=[[NSPanel alloc] initWithContentRect:r
+            styleMask:NSWindowStyleMaskBorderless|NSWindowStyleMaskNonactivatingPanel
+            backing:NSBackingStoreBuffered defer:NO];
+        outlinePanel.opaque=NO;
+        outlinePanel.backgroundColor=NSColor.clearColor;
+        outlinePanel.hasShadow=NO;
+        outlinePanel.ignoresMouseEvents=YES;
+        outlinePanel.hidesOnDeactivate=NO;
+        outlinePanel.level=NSStatusWindowLevel;
+        outlinePanel.collectionBehavior=NSWindowCollectionBehaviorCanJoinAllSpaces|NSWindowCollectionBehaviorFullScreenAuxiliary|NSWindowCollectionBehaviorIgnoresCycle;
+    }
+    ActwireOutline *view=[[ActwireOutline alloc] initWithFrame:NSMakeRect(0,0,r.size.width+8,r.size.height+8)];
+    view.ink=uncertain ? [NSColor colorWithSRGBRed:1 green:0.74 blue:0.20 alpha:0.95] :
+                        [NSColor colorWithSRGBRed:0.35 green:0.91 blue:0.76 alpha:0.95];
+    outlinePanel.contentView=view;
+    [outlinePanel setFrame:NSInsetRect(r,-4,-4) display:YES];
+    [outlinePanel orderFrontRegardless];
+    uint64_t token=++outlineGeneration;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,600*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
+        if (token==outlineGeneration) [outlinePanel orderOut:nil];
+    });
+}
 static BOOL on_screen(CGRect r) {
     CGDirectDisplayID screens[32]; uint32_t count = 0;
     if (CGGetActiveDisplayList(32,screens,&count) != kCGErrorSuccess) return NO;
@@ -253,6 +298,9 @@ static BOOL walk(id node, CGRect clip, NSUInteger depth, CFMutableSetRef seen, N
     if (!role.length) return NO;
     NSString *subrole = string_attr(e,kAXSubroleAttribute);
     if (blocked_node(e,role,subrole)) return NO;
+    if ([armedApp.bundleIdentifier isEqualToString:@"io.github.pylotlight.actwire.commandtest"] &&
+        [role isEqualToString:@"AXStaticText"] &&
+        [string_attr(e,kAXIdentifierAttribute) isEqualToString:@"ActwireReceipt"]) fixtureReceipt = node;
     if (true_attr(e,CFSTR("AXHidden"))) return YES;
     id enabled = attr(e,kAXEnabledAttribute,NULL);
     if ([enabled isKindOfClass:NSNumber.class] && ![enabled boolValue]) return YES;
@@ -284,7 +332,7 @@ static uint32_t write_text(NSString *s, uint8_t *out, size_t cap) {
     return (uint32_t)d.length;
 }
 void actwire_mac_ax_clear(void) {
-    armedApp = nil; armedWindow = nil; fresh = nil; proposed = nil; expires = 0;
+    armedApp = nil; armedWindow = nil; fixtureReceipt = nil; fresh = nil; proposed = nil; expires = 0;
 }
 void actwire_mac_ax_arm(void) {
     @autoreleasepool {
@@ -297,7 +345,7 @@ void actwire_mac_ax_arm(void) {
 // 4 no suitable window; 5 incomplete/unsafe/too-large tree.
 uint32_t actwire_mac_ax_snapshot(uint8_t *out, size_t cap, uint32_t *length) {
     @autoreleasepool {
-        *length = 0; fresh = nil;
+        *length = 0; fresh = nil; fixtureReceipt = nil;
         if (!AXIsProcessTrusted()) return 2;
         NSRunningApplication *now = NSWorkspace.sharedWorkspace.frontmostApplication;
         if (!same_app(now)) return 3;
@@ -344,8 +392,35 @@ uint32_t actwire_mac_ax_propose(uint64_t candidateID, uint8_t *out, size_t cap) 
         uint32_t n = write_text(text,out,cap);
         if (!n) return 0;
         proposed = c; expires = CFAbsoluteTimeGetCurrent()+20;
+        // The actual press will flash the newly revalidated target again.
+        CGRect r; if (frame(element(c.element),&r) && on_screen(r)) flash_target(r,YES);
         return n;
     }
+}
+// Only recognised, harmless native app-specific commands auto-dispatch.
+static NSString *fixture_value(void) {
+    if (!fixtureReceipt) return nil;
+    NSString *value=string_attr(element(fixtureReceipt),kAXValueAttribute);
+    if (![value hasPrefix:@"Step "]) value=string_attr(element(fixtureReceipt),kAXTitleAttribute);
+    return [value hasPrefix:@"Step "] ? value : nil;
+}
+static bool fixture_app(void) {
+    NSURL *expected = [[NSBundle.mainBundle.bundleURL URLByAppendingPathComponent:@"Contents/Helpers" isDirectory:YES]
+        URLByAppendingPathComponent:@"Actwire Command Test.app" isDirectory:YES];
+    return [armedApp.bundleIdentifier isEqualToString:@"io.github.pylotlight.actwire.commandtest"] &&
+        [armedApp.bundleURL.URLByResolvingSymlinksInPath.path isEqualToString:expected.URLByResolvingSymlinksInPath.path];
+}
+uint32_t actwire_mac_ax_fixture(void) {
+    return fixture_app() && same_app(NSWorkspace.sharedWorkspace.frontmostApplication) ? 1 : 0;
+}
+uint32_t actwire_mac_ax_auto_eligible(void) {
+    if (!proposed || ![proposed.role isEqualToString:@"AXButton"] || !same_app(NSWorkspace.sharedWorkspace.frontmostApplication)) return 0;
+    if (fixture_app()) return [@[@"Next",@"Previous",@"Show status"] containsObject:proposed.label] ? 1 : 0;
+    if ([armedApp.bundleIdentifier isEqualToString:@"com.apple.calculator"] &&
+        [armedApp.bundleURL.URLByResolvingSymlinksInPath.path isEqualToString:@"/System/Applications/Calculator.app"])
+        return [@[@"0",@"1",@"2",@"3",@"4",@"5",@"6",@"7",@"8",@"9",@"=",
+                  @"+",@"−",@"×",@"÷",@"Clear",@"All Clear",@"Decimal Point"] containsObject:proposed.label] ? 1 : 0;
+    return 0;
 }
 // After a new complete snapshot and new Blood decision. Never use stale ids or
 // replace the original element with a same-labelled but different element.
@@ -366,7 +441,28 @@ uint32_t actwire_mac_ax_press(uint64_t candidateID) {
                 !blocked_node(e,c.role,string_attr(e,kAXSubroleAttribute)) &&
                 same_app(NSWorkspace.sharedWorkspace.frontmostApplication);
             if (valid) {
+                CGRect targetFrame;
+                BOOL hasFrame=frame(e,&targetFrame) && on_screen(targetFrame);
+                NSString *before = fixture_app() ? fixture_value() : nil;
                 AXError error = AXUIElementPerformAction(e,kAXPressAction);
+                NSString *after = nil;
+                if (before.length) {
+                    // Bounded receipt check only, never reissue AXPress. A target
+                    // may complete AppKit delivery just after an AX IPC timeout.
+                    for (int i=0;i<3;i++) {
+                        after=fixture_value();
+                        if (after.length && ![before isEqualToString:after]) break;
+                        if (i<2) { struct timespec settle={0,40000000}; nanosleep(&settle,NULL); }
+                    }
+                }
+                // AX may return CannotComplete even after AppKit delivered the
+                // click. A changed receipt explicitly naming the action wins.
+                NSString *receipt = [NSString stringWithFormat:@"%@ received", c.label];
+                BOOL observed = before.length && after.length && ![before isEqualToString:after] && [after containsString:receipt];
+                // Keep only the pinned app/window for a verified fixture queue.
+                // The next step still needs a complete fresh tree and proposal.
+                if (hasFrame) flash_target(targetFrame, !observed && error!=kAXErrorSuccess);
+                if (observed) { fresh=nil; proposed=nil; expires=0; fixtureReceipt=nil; return 4; }
                 actwire_mac_ax_clear();
                 return error == kAXErrorSuccess ? 1 : 3;
             }

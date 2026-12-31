@@ -17,6 +17,8 @@ const READY_NS: u64 = 1600000000
 extern service Capture {
     fn start() -> u32 = "actwire_mac_start"
     fn stop() = "actwire_mac_stop"
+    fn resume(keep_audio: u32) = "actwire_mac_resume"
+    fn speech_id() -> u64 = "actwire_mac_speech_id"
     fn shutdown() = "actwire_mac_shutdown"
     fn final_text(mut out: [u8]) -> u32 = "actwire_mac_final"
     fn snapshot(mut out: [u8], mut state: u32, mut peak: f32) -> u32 = "actwire_mac_snapshot"
@@ -35,6 +37,8 @@ extern service Control {
     fn ax_clear() = "actwire_mac_ax_clear"
     fn ax_snapshot(mut out: [u8], mut length: u32) -> u32 = "actwire_mac_ax_snapshot"
     fn ax_propose(id: u64, mut out: [u8]) -> u32 = "actwire_mac_ax_propose"
+    fn ax_fixture() -> u32 = "actwire_mac_ax_fixture"
+    fn ax_auto_eligible() -> u32 = "actwire_mac_ax_auto_eligible"
     fn ax_press(id: u64) -> u32 = "actwire_mac_ax_press"
     fn app_available(id: u32) -> u32 = "actwire_mac_app_available"
     fn app_launch(id: u32) -> u32 = "actwire_mac_app_launch"
@@ -46,6 +50,7 @@ const FINISHING: u32 = 3
 const FINAL: u32 = 4
 const FAILED: u32 = 5
 const RESULT_NS: u64 = 12000000000
+const LIVE_RESULT_NS: u64 = 2000000000
 const PROPOSAL: u32 = 6
 const ACTION: u32 = 7
 const PROPOSAL_NS: u64 = 20000000000
@@ -53,6 +58,7 @@ const SETUP_OFFER: u32 = 8
 const SETUP_WAIT: u32 = 9
 const SETUP_READY: u32 = 10
 const SETUP_NOT_ENABLED: u32 = 11
+const QUEUED: u32 = 12
 const SETUP_HINT_NS: u64 = 15000000000
 const SETUP_WAIT_NS: u64 = 90000000000
 const SETUP_CHECK_NS: u64 = 500000000
@@ -82,17 +88,18 @@ struct Indicator {
     alt: bool
 }
 
-fn busy(state: u32) -> bool { state == STARTING || state == LISTENING || state == FINISHING }
+fn busy(state: u32) -> bool { state == STARTING || state == LISTENING || state == FINISHING || state == FINAL }
 
 fn state_title(state: u32) -> str {
     match state {
         STARTING => "Starting microphone"
-        LISTENING => "Listening · BloodASR"
+        LISTENING => "Listening · voice control"
         FINISHING => "Finishing transcription"
-        FINAL => "Transcript · local"
+        FINAL => "Listening · processing command"
         FAILED => "Actwire needs attention"
         PROPOSAL => "Confirm action · nothing pressed yet"
         ACTION => "Actwire · command result"
+        QUEUED => "Running command queue"
         SETUP_OFFER => "Set up voice control"
         SETUP_WAIT => "Waiting for Accessibility permission"
         SETUP_READY => "Voice control ready"
@@ -165,7 +172,7 @@ fn draw(s: Indicator, mut v: ui.View<u8>) {
         } else if s.state == SETUP_READY {
             v.text_box("done", "Done", .Fixed(64.0), .Fixed(32.0), confirm_style)
         } else {
-            v.text("action", if s.state == LISTENING { "Stop" } else if busy(s.state) { "Cancel" } else if s.state == FINAL || s.state == FAILED { "New" } else { "Start" }, stop)
+            v.text("action", if s.state == LISTENING || s.state == QUEUED || s.state == FINAL { "Stop" } else if busy(s.state) { "Cancel" } else if s.state == FINAL || s.state == FAILED { "New" } else { "Start" }, stop)
         }
     }
 }
@@ -227,6 +234,14 @@ fn resolve(transcript: [u8]) -> Choice needs { Control } {
     choose(transcript, rows.view_of()[0..n.to_u64()])
 }
 
+fn press_result(outcome: u32) -> str {
+    match outcome {
+        4u32 => "Action verified · test counter updated"
+        1u32 => "Action dispatched"
+        3u32 => "Result unverified · check the app (not retried)"
+        _ => "Target changed. Nothing pressed."
+    }
+}
 fn decision_error(status: str) -> str {
     match status {
         "permission" => "Enable Accessibility from Actwire’s menu bar item, then try again."
@@ -294,9 +309,13 @@ fn run() -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Env, std.sys.Stdio,
     let utterance = Vec.filled(1024, 0u8)
     let utterance_n: u32 = 0
     let final_handled = false
+    let last_speech = Capture.speech_id()
+    let speech_armed = false
+    let queue: Vec<str> = []
+    let queue_index: u64 = 0
+    let queue_due: u64 = 0
     let dismiss_final = false
     let proposal = false
-    let launch_proposal: u32 = 0
     let proposal_until: u64 = 0
     let proposal_shown_at: u64 = 0
     let menu_state: u32 = 99
@@ -325,33 +344,47 @@ fn run() -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Env, std.sys.Stdio,
             description = next
             dirty = true
         }
+        let speech = Capture.speech_id()
+        if speech != last_speech {
+            last_speech = speech
+            // At speech onset, bind to the foreground process. If the UI missed
+            // the onset entirely, do not use a late foreground snapshot.
+            speech_armed = state == LISTENING && !proposal
+            if speech_armed { Control.ax_arm(); command_result = ""; result_until = 0u64 }
+            dirty = true
+        }
+        if state == LISTENING { final_handled = false }
         if state != previous {
             if state == LISTENING && listener.phase == .Requesting { let _ = listener.capture_started(epoch) }
             if state == FINISHING && listener.phase == .Listening { let _ = listener.capture_stopped(epoch) }
             if state == FINAL && !final_handled {
                 final_handled = true
-                if listener.phase == .Listening { let _ = listener.capture_stopped(epoch) }
-                let _ = listener.complete(epoch)
-                result_until = now + RESULT_NS
+                result_until = now + LIVE_RESULT_NS
                 // Only the complete final transcript is parsed. Never use the HUD suffix.
                 utterance_n = Capture.final_text(mut utterance)
                 if utterance_n > 0u32 && utterance_n.to_u64() <= utterance.len() {
                     let command = utterance.view_of()[0..utterance_n.to_u64()]
                     let final_words = (try std.text.from_utf8_slice(command)).ok() ?? ""
-                    launch_proposal = 0u32
-                    if actwire.core.parse_launch(final_words) is .Some(app) {
-                        let id = actwire.core.launch_id(app)
-                        if Control.app_available(id) == 1u32 {
-                            launch_proposal = id
-                            command_result = "Open ‘${actwire.core.launch_title(app)}’?"
-                            proposal = true
-                            proposal_until = std.sys.Clock.now() + PROPOSAL_NS
+                    if actwire.core.normalize_label(final_words) == "stop listening" {
+                        Capture.stop()
+                        command_result = ""
+                        result_until = 0u64
+                    } else if actwire.core.parse_fixture_sequence(final_words) is .Some(steps) {
+                        if speech_armed && Control.ax_fixture() == 1u32 && Control.ax_trusted() == 1u32 {
+                            queue = steps
+                            queue_index = 0u64
+                            queue_due = now + 100000000u64
+                            command_result = "Queued ${queue.len()} steps · Stop to cancel"
                             result_until = 0u64
-                            proposal_shown_at = 0u64
-                        } else { command_result = "${actwire.core.launch_title(app)} is not available on this Mac." }
+                        } else { command_result = "Multi-step commands currently require Command Test." }
+                    } else if actwire.core.parse_launch(final_words) is .Some(app) {
+                        let id = actwire.core.launch_id(app)
+                        command_result = if Control.app_available(id) == 1u32 && Control.app_launch(id) == 1u32 {
+                            "Opening ${actwire.core.launch_title(app)}"
+                        } else { "${actwire.core.launch_title(app)} could not be opened." }
                         Control.ax_clear()
                     } else if choose(command, []).status == "no_match" {
-                        let choice = resolve(command)
+                        let choice = if speech_armed { resolve(command) } else { Choice { id: 0, status: "foreground" } }
                         if choice.status == "ready" && choice.id != 0u64 {
                             let label = Vec.filled(512, 0u8)
                             let n = Control.ax_propose(choice.id, mut label)
@@ -359,11 +392,18 @@ fn run() -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Env, std.sys.Stdio,
                                 command_result = (try std.text.from_utf8_slice(label.view_of()[0..n.to_u64()])).ok() ?? ""
                                 proposal = command_result.len() > 0
                                 proposal_until = std.sys.Clock.now() + PROPOSAL_NS
-                                if proposal { result_until = 0u64; proposal_shown_at = 0u64 }
+                                if proposal && Control.ax_auto_eligible() == 1u32 {
+                                    let refreshed = resolve(command)
+                                    let outcome = if refreshed.status == "ready" && refreshed.id != 0u64 && Control.ax_auto_eligible() == 1u32 { Control.ax_press(refreshed.id) } else { 2u32 }
+                                    command_result = "${final_words} · ${press_result(outcome)}"
+                                    proposal = false
+                                    result_until = std.sys.Clock.now() + LIVE_RESULT_NS
+                                } else if proposal { result_until = 0u64; proposal_shown_at = 0u64 }
                             } else { command_result = "Unable to retain the exact control. Nothing pressed." }
                         } else if choice.status == "permission" {
                             // The final utterance is NOT held for replay after a grant.
                             // Offer setup without prompting. Dictation remains usable.
+                            Capture.stop()
                             setup = SETUP_OFFER
                             setup_until = std.sys.Clock.now() + SETUP_HINT_NS
                             setup_check_at = std.sys.Clock.now()
@@ -372,9 +412,12 @@ fn run() -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Env, std.sys.Stdio,
                             utterance_n = 0u32
                             command_result = ""
                         } else { command_result = decision_error(choice.status) }
-                    }
+                    } else { command_result = if final_words.len() > 0 { "Heard: ${final_words} · no command" } else { "" } }
                 }
-                if !proposal { Control.ax_clear() }
+                if !proposal && queue.len() == 0 {
+                    Control.ax_clear()
+                    if setup == 0u32 { Capture.resume(1u32) }
+                }
             }
             if state == FAILED && !dismiss_final {
                 let _ = listener.fail(epoch)
@@ -382,22 +425,57 @@ fn run() -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Env, std.sys.Stdio,
             }
             if state == 0u32 { listener.cancel(); dismiss_final = false; if !proposal { Control.ax_clear() } }
         }
+        if queue.len() > 0 && (state != FINAL || !speech_armed) {
+            queue = []
+            Control.ax_clear()
+        }
+        if queue.len() > 0 && now >= queue_due {
+            let step = queue[queue_index].clone()
+            let command = [step.byte(i) for i in 0..step.len()]
+            let target = resolve(command.view_of())
+            let outcome = 2u32
+            if target.status == "ready" && Control.ax_fixture() == 1u32 {
+                let label = Vec.filled(512, 0u8)
+                if Control.ax_propose(target.id, mut label) > 0u32 && Control.ax_auto_eligible() == 1u32 {
+                    let current = resolve(command.view_of())
+                    if current.status == "ready" && Control.ax_auto_eligible() == 1u32 {
+                        outcome = Control.ax_press(current.id)
+                    }
+                }
+            }
+            if outcome == 4u32 {
+                queue_index += 1
+                command_result = "${queue_index}/${queue.len()} · ${step} · verified"
+                if queue_index == queue.len() {
+                    queue = []
+                    result_until = now + LIVE_RESULT_NS
+                    Control.ax_clear()
+                    Capture.resume(0u32)
+                } else { queue_due = std.sys.Clock.now() + 350000000u64 }
+            } else {
+                command_result = "Queue stopped at step ${queue_index + 1}: ${press_result(outcome)}"
+                queue = []
+                result_until = now + LIVE_RESULT_NS
+                Control.ax_clear()
+                Capture.resume(0u32)
+            }
+            dirty = true
+        }
         if ready_until != 0u64 && now >= ready_until { ready_until = 0u64 }
         if proposal && now >= proposal_until {
             proposal = false
-            launch_proposal = 0u32
             command_result = "Proposal expired. No action taken."
             Control.ax_clear()
-            result_until = now + RESULT_NS
+            result_until = now + LIVE_RESULT_NS
+            Capture.resume(0u32)
             dirty = true
         }
         if result_until != 0u64 && now >= result_until {
-            Capture.stop()
             result_until = 0u64
-            if state == FINAL || state == FAILED { dismiss_final = true }
+            if state == FAILED { Capture.stop(); dismiss_final = true }
             command_result = ""
             utterance_n = 0u32
-            Control.ax_clear()
+            if !speech_armed { Control.ax_clear() }
         }
         // Only query trust when a bounded setup HUD is visible; no prompt here.
         if setup_check_due(setup, now, setup_check_at, setup_until) {
@@ -434,7 +512,7 @@ fn run() -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Env, std.sys.Stdio,
             setup_render_mode = setup
             dirty = true
         }
-        let shown_state = if proposal { PROPOSAL } else if setup != 0u32 { setup } else if command_result.len() > 0 { ACTION } else { state }
+        let shown_state = if queue.len() > 0 { QUEUED } else if proposal { PROPOSAL } else if setup != 0u32 { setup } else if command_result.len() > 0 && !busy(state) { ACTION } else { state }
         let shown_text = if setup == SETUP_OFFER && state == FINAL { "Command not run. Enable Accessibility, then repeat your command." } else if setup != 0u32 { setup_text(setup, setup_route) } else if command_result.len() > 0 { command_result.clone() } else { description.clone() }
         let should_show = busy(state) || (!dismiss_final && (state == FINAL || state == FAILED)) || ready_until != 0u64 || proposal || setup != 0u32 || command_result.len() > 0
         if should_show != visible {
@@ -459,12 +537,12 @@ fn run() -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Env, std.sys.Stdio,
         let menu_ready = proposal && proposal_shown_at != 0u64
         if state != menu_state || menu_ready != menu_proposal || setup != menu_setup {
             let label = [command_result.byte(i) for i in 0..command_result.len()]
-            Control.menu_update(state, if menu_ready { 1u32 } else { 0u32 }, setup, label.view_of())
+            Control.menu_update(if queue.len() > 0 || state == FINAL { LISTENING } else { state }, if menu_ready { 1u32 } else { 0u32 }, setup, label.view_of())
             menu_state = state
             menu_proposal = menu_ready
             menu_setup = setup
         }
-        let wait_ms = if busy(state) { 33u64 } else if visible || dismiss_final { 100u64 } else { 86400000u64 }
+        let wait_ms = if busy(state) || queue.len() > 0 { 33u64 } else if visible || dismiss_final { 100u64 } else { 86400000u64 }
         let n = sh.poll(wait_ms, mut ev)
         let quit = for i in 0..n {
             let e = ev[i]
@@ -484,48 +562,41 @@ fn run() -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Env, std.sys.Stdio,
             if e.kind == ui.engine.EV_UP && ui.engine.button_from_mods(e.mods) == .Left { left_down = false; down_action = 0u32; down_mode = 0u32 }
             let confirm = (e.kind == ui.engine.EV_HOTKEY && e.a == CONFIRM.to_i32()) || (menu && e.a == MENU_CONFIRM) || (proposal && clicked_action == 1u32)
             let cancel = (menu && e.a == MENU_CANCEL) || (proposal && clicked_action == 2u32) || trigger
-            if proposal && (confirm || cancel) {
+            if queue.len() > 0 && (trigger || click) {
+                queue = []
+                Control.ax_clear()
+                Capture.stop()
+                command_result = "Queue cancelled."
+                result_until = std.sys.Clock.now() + LIVE_RESULT_NS
+                dirty = true
+            } else if proposal && (confirm || cancel) {
                 let current = std.sys.Clock.now()
                 if confirm && fresh_confirm_event(e.t_ns, proposal_shown_at) && current < proposal_until && utterance_n > 0u32 {
-                    if launch_proposal != 0u32 {
-                        // Native app opening is permission-independent; re-resolve at confirmation.
-                        let words = (try std.text.from_utf8_slice(utterance.view_of()[0..utterance_n.to_u64()])).ok() ?? ""
-                        if actwire.core.parse_launch(words) is .Some(app) {
-                            if actwire.core.launch_id(app) == launch_proposal && Control.app_available(launch_proposal) == 1u32 && std.sys.Clock.now() < proposal_until {
-                                command_result = if Control.app_launch(launch_proposal) == 1u32 { "macOS accepted the request to open ${actwire.core.launch_title(app)}." } else { "macOS rejected the open request; no launch confirmed." }
-                            } else { command_result = "App changed, unavailable or expired. Nothing opened." }
-                        } else { command_result = "Invalid launch proposal. Nothing opened." }
-                    } else {
                         // Re-read the complete live window tree and rerun exact matching.
                         let choice = resolve(utterance.view_of()[0..utterance_n.to_u64()])
                         if choice.status == "ready" && choice.id != 0u64 && std.sys.Clock.now() < proposal_until {
                             let outcome = Control.ax_press(choice.id)
-                            command_result = match outcome {
-                                1u32 => "AXPress delivered. Check the target app for its resulting state."
-                                3u32 => "AXPress reported an error; app outcome unknown."
-                                _ => "Original control or foreground changed. Nothing pressed."
-                            }
+                            command_result = press_result(outcome)
                         } else { command_result = "Control changed, became ambiguous, or expired. Nothing pressed." }
-                    }
+
                 } else { command_result = "Proposal cancelled or expired. No action taken." }
                 Control.ax_clear()
                 proposal = false
-                launch_proposal = 0u32
                 utterance_n = 0u32
-                result_until = std.sys.Clock.now() + RESULT_NS
+                result_until = std.sys.Clock.now() + LIVE_RESULT_NS
+                if trigger { Capture.stop() } else { Capture.resume(0u32) }
                 dirty = true
-            } else if !proposal && !busy(state) && menu && e.a == MENU_TEST {
+            } else if !proposal && queue.len() == 0 && !busy(state) && menu && e.a == MENU_TEST {
                 // Clicking the explicit menu item launches a harmless local fixture.
                 setup = 0u32
                 setup_until = 0u64
                 ready_until = 0u64
                 utterance_n = 0u32
-                launch_proposal = 0u32
-                Control.ax_clear()
-                command_result = if Control.app_launch(6u32) == 1u32 { "Command Test opening. Say ‘Click Next’, stop, then confirm." } else { "Command Test unavailable. Rebuild the packaged app." }
+                    Control.ax_clear()
+                command_result = if Control.app_launch(6u32) == 1u32 { "Command Test opening. Start listening, say ‘Click Next’, pause." } else { "Command Test unavailable. Rebuild the packaged app." }
                 result_until = std.sys.Clock.now() + RESULT_NS
                 dirty = true
-            } else if !proposal && !busy(state) && ((menu && e.a == MENU_ACCESS) || (setup != 0u32 && setup != SETUP_READY && clicked_action == 1u32)) {
+            } else if !proposal && queue.len() == 0 && !busy(state) && ((menu && e.a == MENU_ACCESS) || (setup != 0u32 && setup != SETUP_READY && clicked_action == 1u32)) {
                 // A labelled, explicit user action. A pending setup's Settings button
                 // only opens Settings again; it never issues a second OS prompt.
                 let permission = if setup_prompt_needed(setup) { Control.ax_request() } else if Control.ax_trusted() == 1u32 { 1u32 } else { Control.ax_open_settings() }
@@ -549,7 +620,7 @@ fn run() -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Env, std.sys.Stdio,
                 Control.ax_clear()
                 if state == FINAL || state == FAILED { Capture.stop(); dismiss_final = true }
                 dirty = true
-            } else if !proposal && (trigger || (click && setup == 0u32)) && !confirm && !(menu && e.a == MENU_CANCEL) {
+            } else if !proposal && queue.len() == 0 && (trigger || (click && setup == 0u32)) && !confirm && !(menu && e.a == MENU_CANCEL) {
                 // The listening shortcut/menu always dismisses setup and starts
                 // a new dictation. Granting permission never starts a command.
                 setup = 0u32
@@ -562,9 +633,10 @@ fn run() -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Env, std.sys.Stdio,
                         command_result = ""
                         utterance_n = 0u32
                         final_handled = false
+                        speech_armed = false
+                        last_speech = Capture.speech_id()
                         dismiss_final = false
-                        launch_proposal = 0u32
-                        epoch = listener.request()
+                            epoch = listener.request()
                         result_until = 0u64
                     }
                 }

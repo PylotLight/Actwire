@@ -150,3 +150,22 @@ pub fn launch_id(app: LaunchApp) -> u32 {
         .Notes => 4u32, .Preview => 5u32, .CommandTest => 6u32
     }
 }
+
+
+// First bounded multi-step grammar: fully validate all steps before dispatch.
+// No open-ended targets or launches in a batch yet; only the fixture's
+// receipt-verifiable navigation commands. Each host step still resolves AX.
+pub fn parse_fixture_sequence(transcript: str) -> Option<Vec<str>> {
+    if transcript.len() == 0 || transcript.len() > MAX_COMMAND_BYTES { return .None }
+    let text = normalize_label(transcript)
+    let parts = text.split(" then ")
+    if parts.len() < 2 || parts.len() > 4 { return .None }
+    let steps: Vec<str> = []
+    for part in parts {
+        let clean = if part.ends_with(",") { part[0..part.len()-1].clone() } else { part.clone() }
+        let .Some(cmd) = parse_command(clean) else { return .None }
+        if cmd.target != "next" && cmd.target != "previous" && cmd.target != "show status" { return .None }
+        steps.push("click ${cmd.target}")
+    }
+    .Some(steps)
+}

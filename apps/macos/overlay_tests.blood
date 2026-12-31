@@ -8,11 +8,11 @@ test "pointer hit only within the HUD bounds" {
 }
 
 
-test "only active microphone lifecycle states animate" {
+test "active microphone and live command processing states animate" {
     assert busy(STARTING)
     assert busy(LISTENING)
     assert busy(FINISHING)
-    assert !busy(FINAL)
+    assert busy(FINAL)
     assert !busy(FAILED)
     assert !busy(0)
 }

@@ -1,5 +1,7 @@
 # M1: streaming local voice recognition
 
+Mac v0.5.0 adds a separate stateful Silero endpoint stream on top of this ABI. See [live voice control](LIVE_VOICE.md). Android still uses the original manual-stop flow below.
+
 Actwire uses the same native **BloodASR** TinyASR engine on both platforms. No OS/cloud speech service; no audio uploads, no dip into user transcripts for training, and no text insertion or automated actions from partial transcripts. A final transcript can enter the explicit M2 command proposal path.
 
 ```mermaid
@@ -17,7 +19,7 @@ flowchart LR
 
 ## Build and model
 
-`tools/build-asr.sh` fetches upstream source at commit [0ff88a0](https://github.com/SaddexRnx/BloodASR/tree/0ff88a0c09c547f6d0f14ae1c81e01301e784fdc), builds its exported engine namespace with Blood 0.0.28, and adds one explicit resource-release export. No upstream binaries or upstream build scripts are executed. Platform builds package the native library, English model and license notices; rebuilds check the cached model SHA-256 or download the exact model again. No weights in Git.
+`tools/build-asr.sh` fetches upstream source at commit [0ff88a0](https://github.com/SaddexRnx/BloodASR/tree/0ff88a0c09c547f6d0f14ae1c81e01301e784fdc), builds its exported engine namespace with Blood 0.0.28, and adds resource-release and stateful Silero VAD exports. No upstream binaries or upstream build scripts are executed. Platform builds package the native library, English model and license notices; rebuilds check the cached model SHA-256 or download the exact model again. No weights in Git.
 
 The donor's [English model](https://bloodasr.sdxrnx.xyz/languages/en) is 30,389,548 bytes; SHA-256 `c713954c2c20783b69137478aa4330fe66e5e21dac39aef8862dd6dc0f045ba5`. The model is Apache-2.0 (Telegram TinyASR, adapted by BloodASR), with MIT Silero VAD. Build packages retain the donor's `LICENSE`, `NOTICE` and `THIRD-PARTY.md`. Native model cache is approximately 37 MB after preparation. Models alone are downloaded at build time; the application needs no network to recognize speech. English only in this milestone. macOS uses ARM dot-product; Android initially uses ARM baseline for compatibility. Benchmark dot-product dispatch on device before enabling it on Android.
 

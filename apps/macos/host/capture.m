@@ -13,20 +13,22 @@
 #import <time.h>
 #import <stdlib.h>
 #import <string.h>
+#include "vad.h"
 
 enum { AW_IDLE, AW_REQUESTING, AW_LISTENING, AW_PROCESSING, AW_FINAL, AW_FAILED };
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t changed = PTHREAD_COND_INITIALIZER;
 static unsigned state = AW_IDLE;
-static uint64_t generation = 0;
+static uint64_t generation = 0, speech_id = 0;
 static bool worker_active = false, stop_requested = false, canceled = false, input_failed = false;
+static bool final_overflow = false;
 static NSString *message = @"";
 static NSMutableData *pending;
 static float level;
 static const NSUInteger model_size = 30389548;
 static const NSUInteger sample_limit = 16000 * 30;  // bounded backlog
-static const NSUInteger utterance_limit = 16000 * 120; // 2 minutes per POC take
-static const NSUInteger live_chunk = 8000;
+static const NSUInteger live_chunk = 3200; // 200 ms streaming inference
+static const NSUInteger session_limit = 16000 * 60 * 10; // explicit session, 10 min cap
 static const NSUInteger output_cap = 256 * 1024;
 static NSString * const model_key = @"english-c713954c2c20783b";
 
@@ -35,6 +37,9 @@ typedef uint64_t (*Open)(const uint8_t *, size_t, uint32_t, uint32_t);
 typedef void (*Begin)(uint64_t, uint32_t, uint32_t);
 typedef uint32_t (*Hear)(uint64_t, const int16_t *, size_t, uint32_t, uint8_t *, size_t);
 typedef void (*Close)(uint64_t);
+typedef uint64_t (*VadOpen)(uint64_t);
+typedef uint32_t (*VadProbability)(uint64_t,const int16_t *,size_t);
+typedef void (*VadReset)(uint64_t);
 typedef int32_t (*ThreadEnter)(void);
 typedef void (*ThreadLeave)(void);
 typedef int32_t (*TrapCode)(void);
@@ -96,7 +101,13 @@ didOutputSampleBuffer:(CMSampleBufferRef)buffer
     }
     pthread_mutex_lock(&mu);
     if (!stop_requested && !canceled && !input_failed) {
-        if (pending.length + pcm.length > sample_limit * sizeof(int16_t)) {
+        if (state == AW_FINAL) {
+            // Brief direct actions can keep the beginning of the next phrase.
+            // A long decision or user confirmation never replays its audio.
+            if (!final_overflow && pending.length + pcm.length <= 16000 * sizeof(int16_t)) {
+                [pending appendData:pcm];
+            } else { final_overflow=true; [pending setLength:0]; }
+        } else if (pending.length + pcm.length > sample_limit * sizeof(int16_t)) {
             input_failed = true;
         } else {
             [pending appendData:pcm];
@@ -205,7 +216,11 @@ static void session_worker(void *dll, TrapCode trap) {
     Begin begin = (Begin)dlsym(dll, "asr_begin");
     Hear hear = (Hear)dlsym(dll, "asr_hear");
     Close close = (Close)dlsym(dll, "asr_close");
-    if (!prepare || !open || !begin || !hear || !close) {
+    VadOpen vad_open = (VadOpen)dlsym(dll,"asr_vad_open");
+    VadProbability vad_probability = (VadProbability)dlsym(dll,"asr_vad_probability");
+    VadReset vad_reset = (VadReset)dlsym(dll,"asr_vad_reset");
+    Close vad_close = (Close)dlsym(dll,"asr_vad_close");
+    if (!prepare || !open || !begin || !hear || !close || !vad_open || !vad_probability || !vad_reset || !vad_close) {
         publish(AW_FAILED, @"BloodASR ABI mismatch"); return;
     }
     publish(AW_REQUESTING, @"Preparing local English model");
@@ -221,63 +236,117 @@ static void session_worker(void *dll, TrapCode trap) {
     if (should_abort()) { close(handle); return; }
     begin(handle, 1, 0);
     if (trap() != 0 || should_abort()) { close(handle); publish(AW_FAILED, @"BloodASR couldn't initialise"); return; }
+    uint64_t vad_handle=vad_open(handle);
+    if (!vad_handle || trap()!=0) {
+        if (vad_handle) vad_close(vad_handle);
+        close(handle); publish(AW_FAILED, @"Local neural VAD couldn't initialise"); return;
+    }
     __attribute__((objc_precise_lifetime)) ActwireCapture *delegate = [ActwireCapture new];
     dispatch_queue_t capture_queue = dispatch_queue_create("actwire.microphone", DISPATCH_QUEUE_SERIAL);
     AVCaptureSession *session = open_capture(delegate, capture_queue);
-    if (!session) { close(handle); publish(AW_FAILED, @"Microphone couldn't start"); return; }
+    if (!session) { vad_close(vad_handle); close(handle); publish(AW_FAILED, @"Microphone couldn't start"); return; }
     id runtime_error = [NSNotificationCenter.defaultCenter addObserverForName:AVCaptureSessionRuntimeErrorNotification object:session queue:nil usingBlock:^(__unused NSNotification *note) { input_error(); }];
     publish(AW_LISTENING, @"Speak now");
     NSMutableArray<NSString *> *words = [NSMutableArray array];
     NSString *tail = @"";
     NSMutableData *output = [NSMutableData dataWithLength:output_cap];
+    NSMutableData *preroll = [NSMutableData data];
+    NSMutableData *segment = [NSMutableData data];
+    AwVad vad = {0};
     NSUInteger total = 0;
     bool bad = false;
+    bool discard_until_quiet = false;
+    unsigned drain_quiet = 0;
     while (true) {
         @autoreleasepool {
             pthread_mutex_lock(&mu);
             struct timespec deadline;
             clock_gettime(CLOCK_REALTIME, &deadline);
             deadline.tv_sec += 8;
-            while (!stop_requested && !canceled && !input_failed && pending.length < live_chunk * sizeof(int16_t)) {
+            const size_t frameBytes = AW_FRAME_SAMPLES * sizeof(int16_t);
+            while (!stop_requested && !canceled && !input_failed && pending.length < frameBytes) {
                 if (pthread_cond_timedwait(&changed, &mu, &deadline) == ETIMEDOUT) { input_failed = true; break; }
             }
-            bool ending = stop_requested || canceled || input_failed;
-            bool discard = canceled || input_failed;
-            NSData *chunk = [pending copy];
-            [pending setLength:0];
+            if (stop_requested || canceled || input_failed) {
+                pthread_mutex_unlock(&mu); break;
+            }
+            // Keep unconsumed PCM queued across ASR calls; never silently drop
+            // half a frame or process the same samples twice.
+            NSData *frame = [pending subdataWithRange:NSMakeRange(0, frameBytes)];
+            [pending replaceBytesInRange:NSMakeRange(0, frameBytes) withBytes:NULL length:0];
             pthread_mutex_unlock(&mu);
-            if (discard) break;
-            if (ending) {
-                [session stopRunning];
-                dispatch_sync(capture_queue, ^{});
-                publish(AW_PROCESSING, @"Finishing transcription");
-            }
-            int16_t empty = 0;
-            const int16_t *pcm = chunk.length ? chunk.bytes : &empty;
-            uint32_t n = hear(handle, pcm, chunk.length / sizeof(int16_t), ending ? 2 : 1, output.mutableBytes, output.length);
-            if (trap() != 0) { bad = true; break; }
-            bool valid = update_words(output.bytes, n, words, &tail);
-            if (ending) {
-                if (!valid) bad = true;
-                else {
-                    NSString *text = transcript(words, @"");
-                    publish(AW_FINAL, text.length ? text : @"No speech recognised");
+            total += AW_FRAME_SAMPLES;
+            if (total >= session_limit) { publish(AW_FAILED, @"Listening time limit reached. Start again when ready."); break; }
+            uint32_t probability = vad_probability(vad_handle, frame.bytes, AW_FRAME_SAMPLES);
+            if (probability > 1000 || trap()!=0) { bad=true; break; }
+            AwVadEvent event = aw_vad_frame(&vad, probability);
+            if (discard_until_quiet) {
+                if (++drain_quiet >= AW_TAIL_FRAMES && event == AW_VAD_END) {
+                    discard_until_quiet = false; aw_vad_reset(&vad);
+                } else if (event == AW_VAD_TOO_LONG) {
+                    vad.elapsed = 3; // still discard; keep tracking trailing silence
                 }
-                break;
+                continue;
             }
-            if (valid) {
-                NSString *text = transcript(words, tail);
-                publish(AW_LISTENING, text.length ? text : @"Speak now");
+            if (event == AW_VAD_IDLE || event == AW_VAD_START) {
+                [preroll appendData:frame];
+                if (preroll.length > 8*frameBytes)
+                    [preroll replaceBytesInRange:NSMakeRange(0,preroll.length-8*frameBytes) withBytes:NULL length:0];
+                if (event == AW_VAD_IDLE) continue;
+                [segment appendData:preroll];
+                [preroll setLength:0];
+                pthread_mutex_lock(&mu); speech_id++; pthread_mutex_unlock(&mu);
+                publish(AW_LISTENING, @"Hearing speech…");
+            } else [segment appendData:frame];
+            if (event == AW_VAD_TOO_LONG) {
+                // Never execute a truncated command prefix. Drop the entire
+                // utterance and wait for a quiet boundary before rearming.
+                discard_until_quiet = true; drain_quiet = 0; vad.elapsed = 3;
+                [segment setLength:0]; [words removeAllObjects]; tail = @"";
+                begin(handle,1,0);
+                if (trap()!=0) { bad=true; break; }
+                publish(AW_LISTENING, @"Phrase too long. Pause, then try a short command.");
+                continue;
             }
-            total += chunk.length / sizeof(int16_t);
-            if (total >= utterance_limit) {
-                pthread_mutex_lock(&mu); stop_requested = true; pthread_mutex_unlock(&mu);
+            bool ending = event == AW_VAD_END;
+            if (!ending && segment.length < live_chunk*sizeof(int16_t)) continue;
+            uint32_t n = hear(handle,segment.bytes,segment.length/sizeof(int16_t),ending?2:1,output.mutableBytes,output.length);
+            [segment setLength:0];
+            if (trap()!=0) { bad=true; break; }
+            if (!update_words(output.bytes,n,words,&tail)) {
+                bad=true; break;
             }
+            if (!ending) {
+                NSString *text=transcript(words,tail);
+                publish(AW_LISTENING,text.length?text:@"Hearing speech…");
+                continue;
+            }
+            // Retain a complete endpoint until the UI consumes it exactly once.
+            // The device remains active. Buffer up to one second during a
+            // quick direct decision; confirmation/queue/failure discard it.
+            NSString *text=transcript(words,@"");
+            pthread_mutex_lock(&mu);
+            if (!canceled && !stop_requested && !input_failed) {
+                state=AW_FINAL; message=[text copy]; level=0;
+                final_overflow=pending.length>16000*sizeof(int16_t);
+                if (final_overflow) [pending setLength:0];
+                while (state==AW_FINAL && !stop_requested && !canceled && !input_failed)
+                    pthread_cond_wait(&changed,&mu);
+            }
+            bool abort=canceled || stop_requested || input_failed;
+            pthread_mutex_unlock(&mu);
+            if (abort) break;
+            [words removeAllObjects]; tail=@"";
+            aw_vad_reset(&vad);
+            vad_reset(vad_handle);
+            begin(handle,1,0);
+            if (trap()!=0) { bad=true; break; }
         }
     }
     [session stopRunning];
     dispatch_sync(capture_queue, ^{});
     [NSNotificationCenter.defaultCenter removeObserver:runtime_error];
+    vad_close(vad_handle);
     close(handle);
     pthread_mutex_lock(&mu);
     bool failed = input_failed;
@@ -310,7 +379,8 @@ static void *worker(void *unused) {
         level = 0;
         worker_active = false;
         if (canceled) { state = AW_IDLE; message = @""; }
-        else if (state == AW_REQUESTING || state == AW_LISTENING || state == AW_PROCESSING) {
+        else if (stop_requested) { state = AW_IDLE; message = @""; }
+        else if (state == AW_REQUESTING || state == AW_LISTENING || state == AW_PROCESSING || state == AW_FINAL) {
             state = AW_FAILED; message = @"Transcription stopped unexpectedly";
         }
         pthread_cond_broadcast(&changed);
@@ -348,17 +418,30 @@ uint32_t actwire_mac_start(void) {
     return 1;
 }
 
+// A user Stop always cancels pending work; it is never a command trigger.
 void actwire_mac_stop(void) {
     pthread_mutex_lock(&mu);
-    if (state == AW_LISTENING && worker_active) {
-        stop_requested = true;
-        state = AW_PROCESSING;
-        message = @"Finishing transcription";
-        pthread_cond_signal(&changed);
-    } else if (state == AW_REQUESTING || state == AW_PROCESSING) {
-        canceled = true; generation++; pthread_cond_signal(&changed);
-        state = worker_active ? AW_PROCESSING : AW_IDLE; message = worker_active ? @"Cancelling" : @"";
-    } else if (!worker_active) { state = AW_IDLE; message = @""; }
+    if (worker_active || state == AW_REQUESTING) {
+        canceled = true; stop_requested = true; generation++;
+        state = worker_active ? AW_PROCESSING : AW_IDLE;
+        message = worker_active ? @"Stopping" : @"";
+        pthread_cond_broadcast(&changed);
+    } else { state=AW_IDLE; message=@""; }
+    pthread_mutex_unlock(&mu);
+}
+
+uint64_t actwire_mac_speech_id(void) {
+    pthread_mutex_lock(&mu); uint64_t id = speech_id; pthread_mutex_unlock(&mu); return id;
+}
+
+void actwire_mac_resume(uint32_t keep_audio) {
+    pthread_mutex_lock(&mu);
+    if (worker_active && state == AW_FINAL && !canceled && !stop_requested && !input_failed) {
+        state=AW_LISTENING; message=@"Say a command";
+        if (!keep_audio || final_overflow) [pending setLength:0];
+        final_overflow=false;
+        pthread_cond_broadcast(&changed);
+    }
     pthread_mutex_unlock(&mu);
 }
 
@@ -392,7 +475,7 @@ uint32_t actwire_mac_snapshot(uint8_t *out, size_t cap, uint32_t *phase, float *
 uint32_t actwire_mac_final(uint8_t *out, size_t cap) {
     @autoreleasepool {
         pthread_mutex_lock(&mu);
-        NSString *text = state == AW_FINAL ? message : nil;
+        NSString *text = state == AW_FINAL && !input_failed && !canceled && !stop_requested ? message : nil;
         pthread_mutex_unlock(&mu);
         NSData *utf = [text dataUsingEncoding:NSUTF8StringEncoding];
         if (!utf.length || utf.length > cap) return 0;

@@ -4,6 +4,7 @@
 set -eu
 [ "$#" = 2 ] || { echo 'Usage: tools/build-asr.sh macos|android|linux OUTPUT_DIR' >&2; exit 2; }
 platform=$1
+HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 BLOOD=${BLOOD:-blood}
 mkdir -p "$2"
 out=$(cd "$2" && pwd)
@@ -48,6 +49,9 @@ cat >> "$work/web/engine.blood" <<'PATCH'
     }
 }
 PATCH
+# Stateful Silero probability stream for the live endpoint; no extra model.
+cat "$HERE/asr-patches/stream-vad.blood" >> "$work/asr/speech.blood"
+cat "$HERE/asr-patches/stream-vad-ffi.blood" >> "$work/web/engine.blood"
 # Use the exported namespace, not the Linux standalone app (which contains Linux-only services).
 if [ -n "$target" ]; then set -- --target "$target"; else set --; fi
 (cd "$work" && BLOOD_CPU="$cpu" "$BLOOD" build web "$@" --emit cdylib --release -o "$out/$lib" --emit-header "$out/asr.h")

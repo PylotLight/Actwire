@@ -62,3 +62,15 @@ test "direct app launch grammar resolves only explicit known local apps" {
     assert launch_id(.Calculator) == 1u32
     assert launch_id(.CommandTest) == 6u32
 }
+
+
+test "fixture queue validates every step before returning anything" {
+    let parsed = parse_fixture_sequence("Click Next then click Previous then show status")
+    assert parsed is .None
+    let good = parse_fixture_sequence("Click Next, then click Previous.")
+    assert good is .Some(_)
+    let .Some(steps) = parse_fixture_sequence("Click Next then click Previous then press Show Status.") else { assert false; return }
+    assert steps.len() == 3 && steps[0] == "click next" && steps[1] == "click previous" && steps[2] == "click show status"
+    assert parse_fixture_sequence("click next then delete files") is .None
+    assert parse_fixture_sequence("click next then click next then click next then click next then click next") is .None
+}

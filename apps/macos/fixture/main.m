@@ -6,10 +6,13 @@
 @property(nonatomic,strong) NSWindow *window;
 @property(nonatomic,strong) NSTextField *counterLabel;
 @property(nonatomic,assign) NSInteger step;
+@property(nonatomic,assign) NSInteger receipt;
 @end
 @implementation Fixture
 - (void)update:(NSString *)action {
-    self.counterLabel.stringValue = [NSString stringWithFormat:@"Step %ld · %@", (long)self.step, action];
+    self.receipt++;
+    self.counterLabel.stringValue = [NSString stringWithFormat:@"Step %ld · %@ (#%ld)", (long)self.step, action, (long)self.receipt];
+    [self.counterLabel setAccessibilityValue:self.counterLabel.stringValue];
 }
 - (void)next:(id)sender { (void)sender; self.step++; [self update:@"Next received"]; }
 - (void)previous:(id)sender { (void)sender; if (self.step > 0) self.step--; [self update:@"Previous received"]; }
@@ -23,9 +26,11 @@
     NSView *view = self.window.contentView;
     NSTextField *title = [NSTextField labelWithString:@"Test an actual accessibility action"];
     title.font = [NSFont boldSystemFontOfSize:21]; title.frame = NSMakeRect(24,244,512,32); [view addSubview:title];
-    NSTextField *instruction = [NSTextField labelWithString:@"Speak: Click Next. Stop listening, then confirm in Actwire."];
+    NSTextField *instruction = [NSTextField labelWithString:@"Start listening once. Say Click Next, pause, then Click Previous."];
     instruction.font = [NSFont systemFontOfSize:14]; instruction.frame = NSMakeRect(24,210,512,24); [view addSubview:instruction];
     self.counterLabel = [NSTextField labelWithString:@"Step 0 · no action received"];
+    [self.counterLabel setAccessibilityIdentifier:@"ActwireReceipt"];
+    [self.counterLabel setAccessibilityValue:self.counterLabel.stringValue];
     self.counterLabel.font = [NSFont monospacedDigitSystemFontOfSize:24 weight:NSFontWeightSemibold];
     self.counterLabel.frame = NSMakeRect(24,146,512,38); [view addSubview:self.counterLabel];
     NSArray<NSString *> *labels = @[@"Previous",@"Next",@"Show status"];

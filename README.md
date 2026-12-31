@@ -67,11 +67,13 @@ The build fetches and verifies the ~30 MB English TinyASR model once. Recognitio
 
 ## The experience
 
-| 1 · Speak | 2 · Review | 3 · Act |
+| 1 · Speak | 2 · Understand | 3 · Act |
 | --- | --- | --- |
-| Invoke Actwire with the global shortcut or floating control. The animated drop and waveform indicate actual microphone capture. | Words appear while you speak. Stop to finalize; the recognized words remain visible. | A matching visible control becomes a proposal. Review the target and app, then confirm or cancel. |
+| Invoke Actwire with the global shortcut or floating control. The animated drop and waveform indicate actual microphone capture. | On Mac, neural voice activity detection ends a phrase when you pause. Android still uses stop-to-finalize. | Mac opens known local apps and handles verified safe controls directly; other eligible controls ask once per action. The target flashes on screen. |
 
-**Try a first command on Mac:** say `Open Calculator`, stop and confirm (no Accessibility needed). For a real accessibility test, choose **Open Command Test** from the Actwire menu, say `Click Next`, stop and confirm. A separate local fixture shows whether the button actually activated. Android can use a harmless local app with an eligible control called **Next**. The current M2 grammar also accepts `Tap next` and `Press next`. With no exact match or more than one match, Actwire abstains. Confirmation rechecks the foreground target and sends one semantic OS action, not a coordinate click. Actual app outcome is not yet automatically verified.
+**Try a first command on Mac:** start once, say `Open Calculator`, pause. No Accessibility permission or confirmation is needed for that typed launch. Then open **Command Test** from the droplet menu, start once and say `Click Next`, pause, then `Click Previous`. Or say `Click Next then click Next then click Previous` in one phrase. The safe fixture queue advances only after observing each receipt. A click-through outline marks the target. Say `Stop listening` or use the shortcut/HUD to stop. See [live voice control](docs/LIVE_VOICE.md).
+
+Android still uses the M2 exact-label proposal and manual finalization path. For Android Auto, see the [research and optional development probes](docs/ANDROID_AUTO_RESEARCH.md); they are not required to install the APK.
 
 ## Why Actwire
 
@@ -79,10 +81,10 @@ The build fetches and verifies the ~30 MB English TinyASR model once. Recognitio
 | --- | --- |
 | **Always within reach** | A global Mac shortcut and menu-bar utility; a tap-accessible Android floating control. No dedicated chat window. |
 | **Speech on your device** | Pure Blood [BloodASR](https://github.com/SaddexRnx/BloodASR) streaming TinyASR inference. Visible live text, a final transcript, and no cloud account. |
-| **Understand the UI** | Native accessibility labels and roles, not blind coordinate taps. The initial POC only proposes one exact, visible eligible control after final speech. |
+| **Understand the UI** | Native accessibility labels and roles, not blind coordinate taps. Exact matching, fresh foreground controls and observable test receipts; more general commands remain guarded. |
 | **Small intelligence first** | Exact rules already handle straightforward commands. Next: a tiny trainable local candidate ranker, calibrated abstention, and an optional decision model for ambiguous tasks. |
 | **One core, native platforms** | Blood state, decision logic, inference and HUD rendering; thin AppKit/AVFoundation and Kotlin/JNI integration where the OS requires it. |
-| **Designed for control** | Opt-in microphone and accessibility permissions, an inspectable proposal, separate confirmation, cancellation, stale-target checks and a visible stop. |
+| **Designed for control** | Opt-in microphone and accessibility permissions, direct safe commands, confirmation for other eligible actions, cancellation, stale-target checks and a visible stop. |
 
 ### Where this is going
 
@@ -101,12 +103,14 @@ flowchart LR
     U[Shortcut or floating control] --> A[Native microphone]
     A --> B[BloodASR · local speech]
     B -->|Live partials| H[Native HUD]
-    B -->|Final transcript| C[Blood command matcher]
+    B -->|Neural endpoint / final transcript| C[Blood command matcher]
     OS[Foreground accessibility] --> C
-    C -->|Unique target| P[Review proposal]
+    C -->|Known safe command| R[Re-observe target]
+    C -->|Other unique target| P[Review proposal]
     C -->|Ambiguous or missing| X[Abstain]
     P -->|Explicit confirmation| R[Re-observe target]
-    R --> E[Native semantic action]
+    R --> E[Native semantic action + target outline]
+    E --> V[Verify receipt / continue queue]
     M[Future tiny trained ranker / d1] -.-> C
 ```
 
@@ -116,8 +120,8 @@ Today the app uses an exact single-label matcher rather than a learned action mo
 
 - **No cloud speech service.** The English TinyASR weights are verified during the build; ASR runs locally with no audio uploads.
 - **No audio or transcript history.** Voice samples, interim/final text and eligible control labels are transient in RAM. Public prepared model weights are cached on device.
-- **Accessibility is opt-in.** The current adapter reads eligible foreground control labels only after a valid finalized command, never editable/password values, and rechecks the original target on approval. No continuous screenshot capture or background text harvesting.
-- **You approve each action.** A partial transcript can never act. Expired, missing, ambiguous, changed or recognized protected targets are rejected. Native acceptance is not proof of an app-side effect; the current exclusion rules are conservative heuristics, not a security audit.
+- **Accessibility is opt-in.** The current adapter reads eligible foreground control labels only after a valid finalized command, never editable/password values, and rechecks the original target before dispatch. The test fixture exposes only its own receipt for verification. No continuous screenshot capture or background text harvesting.
+- **Live control stays scoped.** Safe typed Mac launches and explicitly supported navigation can run directly; other eligible actions require confirmation. A partial transcript can never act. Expired, missing, ambiguous, changed or recognized protected targets are rejected. Native acceptance is not proof of an app-side effect; the current exclusion rules are conservative heuristics, not a security audit.
 - **No accounts or telemetry.** Network is needed at build time to fetch pinned dependencies and model assets. The Android application does not request INTERNET permission.
 
 ## Project status
@@ -129,8 +133,10 @@ Today the app uses an exact single-label matcher rather than a learned action mo
 | Android floating listener | Implemented; APK/device verification pending |
 | Local English streaming ASR | Native Linux speech tests passed; Mac/Android mic tests pending |
 | Exact command proposals and explicit confirmation | Native Blood speech-to-decision test passed; OS dispatch verification pending |
-| Native accessibility | Mac AXPress / Android ACTION_CLICK implemented, tightly scoped; local Mac test fixture included; device tests pending |
-| Direct app opening | Mac: known local apps via public NSWorkspace API; confirmation required; device tests pending |
+| Native accessibility | Mac AXPress observed by the author in the fixture; Android ACTION_CLICK implemented; new live/queue/outline device checks pending |
+| Direct app opening | Mac: known local apps via public NSWorkspace API, no per-action confirmation |
+| Live neural voice endpoints | Native Linux VAD + ASR test passed; Mac live host implemented; Android port pending |
+| Ordered safe commands and target outline | Mac fixture queue with receipt gate, click-through AX-based highlight; device check pending |
 | Learned decision model | Hematite training experiment only; production ranker not integrated |
 | Multilingual ASR, TTS, skills, Android Auto and local LLMs | Planned |
 
@@ -139,7 +145,7 @@ Today the app uses an exact single-label matcher rather than a learned action mo
 - **M0 — Native shell:** shared Blood state, global trigger and overlay.
 - **M1 — Speech:** true microphone capture and live local ASR.
 - **M2 — Action surface:** final commands, exact matching, explicit confirmation, semantic accessibility action. Device qualification is next.
-- **M3 — Fast decisions:** compact trained candidate ranker, optional semantic embeddings, latency and accuracy evaluation, calibrated abstention.
+- **M3 — Live decisions:** Mac neural endpoints, continuous listening and scoped auto-dispatch, fixture command queue and target highlight; Android parity + compact candidate ranker next.
 - **M4 — Skills:** typed actions with verified postconditions, short safe workflows and optional local model planning.
 - **M5 — Companion:** investigate integrations, TTS and Android Auto within its supported safety and permission boundaries.
 
@@ -157,7 +163,7 @@ No. The current ASR and command selection are local, small and deterministic. La
 </details>
 <details><summary><b>Can it click anything on screen?</b></summary>
 
-No. The current M2 POC only proposes exact matching eligible semantic controls, with explicit confirmation and fresh target validation. It deliberately refuses protected apps/screens, sensitive actions, coordinate clicks and arbitrary multi-step tasks.
+No. Actwire matches exact eligible semantic controls and revalidates the target. The live Mac build directly runs known local launches and a small safe action set; other eligible controls still require confirmation. Protected apps/screens, sensitive actions and arbitrary multi-step tasks are excluded.
 
 </details>
 <details><summary><b>Why Blood instead of Electron or a web UI?</b></summary>
