@@ -26,7 +26,11 @@ internal object Native {
     @JvmStatic external fun asrThreadLeave()
     @JvmStatic external fun asrPrepare(folder: ByteArray, size: Int): Int
     @JvmStatic external fun asrOpen(folder: ByteArray, size: Int): Long
-    @JvmStatic external fun asrBegin(handle: Long)
+    @JvmStatic external fun asrBegin(handle: Long): Boolean
+    @JvmStatic external fun vadOpen(handle: Long): Long
+    @JvmStatic external fun vadProbability(handle: Long, pcm: ShortArray): Int
+    @JvmStatic external fun vadReset(handle: Long): Boolean
+    @JvmStatic external fun vadClose(handle: Long)
     @JvmStatic external fun asrHear(handle: Long, pcm: ShortArray, count: Int, what: Int, out: ByteArray): Int
     @JvmStatic external fun asrClose(handle: Long)
 }

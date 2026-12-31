@@ -76,10 +76,12 @@ internal class Transcript {
         while (committed.size > from) committed.removeAt(committed.lastIndex)
         for (i in 0 until words.length()) committed.add(words.getJSONArray(i).getString(0))
         open = packet.getString("open")
-        return (committed + listOf(open)).filter { it.isNotBlank() }.fold("") { text, word ->
+        return text(false)
+    }
+
+    fun text(final: Boolean): String = (committed + if (final) emptyList() else listOf(open)).filter { it.isNotBlank() }.fold("") { text, word ->
             val token = word.trim()
             val gap = if (text.isEmpty() || token.first() in ".,!?;:)]}’'") "" else " "
             text + gap + token
         }
-    }
 }

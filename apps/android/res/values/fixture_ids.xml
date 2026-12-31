@@ -3,4 +3,5 @@
     <item type="id" name="command_test_previous" />
     <item type="id" name="command_test_next" />
     <item type="id" name="command_test_status" />
+    <item type="id" name="command_test_text" />
 </resources>

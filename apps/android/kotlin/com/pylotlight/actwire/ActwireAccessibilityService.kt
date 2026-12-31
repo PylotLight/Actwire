@@ -5,6 +5,8 @@ import android.app.KeyguardManager
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.os.SystemClock
+import android.os.Bundle
+import android.text.InputType
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
@@ -184,6 +186,98 @@ class ActwireAccessibilityService : AccessibilityService() {
             if (!success) selected?.recycle()
             allWindows.forEach { it.recycle() }
         }
+    }
+
+    /** No text is read until an explicit type/say endpoint, and only one
+     * focused native plain-text EditText is accepted. No clipboard or IME action. */
+    @Suppress("DEPRECATION")
+    internal fun type(payload: String): String {
+        if (payload.isBlank() || payload.length > 512 || current !== this ||
+            getSystemService(KeyguardManager::class.java)?.isKeyguardLocked != false) return "No eligible text field. Nothing typed."
+        val all = windows ?: return "No eligible text field. Nothing typed."
+        var selected: AccessibilityNodeInfo? = null
+        try {
+            val apps = all.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isActive && it.isFocused }
+            if (apps.size != 1 || all.any { it.isFocused && it.type != AccessibilityWindowInfo.TYPE_APPLICATION && it.type != AccessibilityWindowInfo.TYPE_INPUT_METHOD })
+                return "No eligible text field. Nothing typed."
+            val window = apps.single()
+            if (window.isInPictureInPictureMode) return "No eligible text field. Nothing typed."
+            val root = window.root ?: return "No eligible text field. Nothing typed."
+            try {
+                val pkg = root.packageName?.toString() ?: return "No eligible text field. Nothing typed."
+                val fixture = pkg == packageName && CommandTestActivity.current?.token != null && CommandTestActivity.current?.token != 0L
+                if (!fixture && protectedPackage(pkg)) return "This app is protected. Nothing typed."
+                val token = CommandTestActivity.current?.token
+                var invalid = false
+                var count = 0
+                val sensitive = Regex("password|passcode|one.?time|verification|otp|pin|credential|secret|token|code|card|cvv|cvc|account|login|email|phone|address", RegexOption.IGNORE_CASE)
+                fun sensitiveField(node: AccessibilityNodeInfo): Boolean =
+                    sensitive.containsMatchIn(listOf(node.viewIdResourceName.orEmpty(),
+                        node.hintText?.toString().orEmpty(), node.contentDescription?.toString().orEmpty()).joinToString(" "))
+                fun plainField(node: AccessibilityNodeInfo): Boolean {
+                    val variation = node.inputType and InputType.TYPE_MASK_VARIATION
+                    return node.inputType and InputType.TYPE_MASK_CLASS == InputType.TYPE_CLASS_TEXT &&
+                        variation in listOf(InputType.TYPE_TEXT_VARIATION_NORMAL, InputType.TYPE_TEXT_VARIATION_SHORT_MESSAGE, InputType.TYPE_TEXT_VARIATION_LONG_MESSAGE) &&
+                        node.isEnabled && node.isVisibleToUser && node.isFocused && node.isEditable && !node.isPassword &&
+                        node.className?.toString() == "android.widget.EditText" &&
+                        node.actionList.any { it.id == AccessibilityNodeInfo.ACTION_SET_TEXT } && !sensitiveField(node) &&
+                        (!fixture || node.viewIdResourceName == FixtureControls.TEXT_ID)
+                }
+                fun walk(node: AccessibilityNodeInfo, depth: Int) {
+                    if (invalid || !node.isVisibleToUser) return
+                    if (++count > MAX_NODES || depth > MAX_DEPTH || node.packageName?.toString() != pkg || node.windowId != window.id || node.isPassword) {
+                        invalid = true; return
+                    }
+                    if (node.isEditable) {
+                        if (sensitiveField(node)) { invalid = true; return }
+                        if (node.isFocused) {
+                            if (!plainField(node) || selected != null) { invalid = true; return }
+                            selected = AccessibilityNodeInfo.obtain(node)
+                        }
+                        return
+                    }
+                    if (!fixture && protectedLabel(label(node))) { invalid = true; return }
+                    val children = node.childCount
+                    if (children > MAX_NODES - count || (depth >= MAX_DEPTH && children > 0)) { invalid = true; return }
+                    for (i in 0 until children) {
+                        val child = node.getChild(i) ?: run { invalid = true; return }
+                        try { walk(child, depth + 1) } finally { child.recycle() }
+                    }
+                }
+                walk(root, 0)
+                val node = selected
+                if (invalid || node == null || !node.refresh() || !plainField(node) ||
+                    getSystemService(KeyguardManager::class.java)?.isKeyguardLocked != false ||
+                    node.windowId != window.id || node.packageName?.toString() != pkg ||
+                    (fixture && (CommandTestActivity.current?.token != token || node.viewIdResourceName != FixtureControls.TEXT_ID)))
+                    return "Text field unavailable or protected. Nothing typed."
+                // Preserve the existing contents and current selection; never replace an
+                // unknown selection, submit, or invoke a keyboard action.
+                val currentText = if (node.isShowingHintText) "" else node.text?.toString().orEmpty()
+                val start = node.textSelectionStart
+                val end = node.textSelectionEnd
+                val next = insertText(currentText, start, end, payload)
+                    ?: return "Text selection unavailable. Nothing typed."
+                val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, next.content) }
+                if (!node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return "Android rejected text insertion."
+                // Cursor move is best effort; content mutation is never retried.
+                val cursor = Bundle().apply {
+                    putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, next.cursor)
+                    putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, next.cursor)
+                }
+                node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, cursor)
+                return "Android accepted text insertion. Nothing submitted."
+            } finally { root.recycle() }
+        } finally { selected?.recycle(); all.forEach { it.recycle() } }
+    }
+
+    internal fun goBack(): String {
+        // Back only from an eligible non-system, non-sensitive app; fixture
+        // navigation stays local to its explicit Previous button.
+        val snap = scan()?.snapshot ?: return "Screen unavailable or protected. Nothing changed."
+        if (snap.fixtureToken != 0L) return "In the fixture, say click Previous instead."
+        if (scan()?.snapshot != snap) return "Screen changed. Nothing changed."
+        return if (performGlobalAction(GLOBAL_ACTION_BACK)) "Android accepted Back." else "Android rejected Back."
     }
 
     internal fun propose(transcript: String): ProposalResult {

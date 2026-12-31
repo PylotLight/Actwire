@@ -70,6 +70,11 @@ static __typeof__(&asr_open) open_asr;
 static __typeof__(&asr_begin) begin_asr;
 static __typeof__(&asr_hear) hear_asr;
 static __typeof__(&asr_close) close_asr;
+static __typeof__(&asr_vad_open) open_vad;
+static __typeof__(&asr_vad_probability) probability_vad;
+static __typeof__(&asr_vad_reset) reset_vad;
+static __typeof__(&asr_vad_close) close_vad;
+static __typeof__(&blood_last_trap_code) last_trap;
 static __typeof__(&blood_thread_enter) enter_asr_thread;
 static __typeof__(&blood_thread_leave) leave_asr_thread;
 
@@ -84,7 +89,12 @@ static bool load_asr(void) {
     close_asr = (__typeof__(close_asr))dlsym(lib, "asr_close");
     enter_asr_thread = (__typeof__(enter_asr_thread))dlsym(lib, "blood_thread_enter");
     leave_asr_thread = (__typeof__(leave_asr_thread))dlsym(lib, "blood_thread_leave");
-    if (!prepare_asr || !open_asr || !begin_asr || !hear_asr || !close_asr || !enter_asr_thread || !leave_asr_thread) {
+    open_vad = (__typeof__(open_vad))dlsym(lib, "asr_vad_open");
+    probability_vad = (__typeof__(probability_vad))dlsym(lib, "asr_vad_probability");
+    reset_vad = (__typeof__(reset_vad))dlsym(lib, "asr_vad_reset");
+    close_vad = (__typeof__(close_vad))dlsym(lib, "asr_vad_close");
+    last_trap = (__typeof__(last_trap))dlsym(lib, "blood_last_trap_code");
+    if (!open_vad || !probability_vad || !reset_vad || !close_vad || !last_trap || !prepare_asr || !open_asr || !begin_asr || !hear_asr || !close_asr || !enter_asr_thread || !leave_asr_thread) {
         dlclose(lib);
         return false;
     }
@@ -118,9 +128,11 @@ JAVA(jlong, asrOpen)(JNIEnv *env, jclass klass, jbyteArray folder, jint size) {
     (*env)->ReleaseByteArrayElements(env, folder, bytes, JNI_ABORT);
     return (jlong)result;
 }
-JAVA(void, asrBegin)(JNIEnv *env, jclass klass, jlong handle) {
+JAVA(jboolean, asrBegin)(JNIEnv *env, jclass klass, jlong handle) {
     UNUSED;
-    if (handle && load_asr()) begin_asr((uint64_t)handle, 1u, 0u);
+    if (!handle || !load_asr()) return JNI_FALSE;
+    begin_asr((uint64_t)handle, 1u, 0u);
+    return last_trap() == 0 ? JNI_TRUE : JNI_FALSE;
 }
 JAVA(jint, asrHear)(JNIEnv *env, jclass klass, jlong handle, jshortArray pcm, jint count, jint what, jbyteArray out) {
     (void)klass;
@@ -140,11 +152,38 @@ JAVA(jint, asrHear)(JNIEnv *env, jclass klass, jlong handle, jshortArray pcm, ji
         (*env)->ReleaseByteArrayElements(env, out, bytes, result ? 0 : JNI_ABORT);
     }
     if (samples) (*env)->ReleaseShortArrayElements(env, pcm, samples, JNI_ABORT);
-    return result <= (uint32_t)cap ? (jint)result : 0;
+    return last_trap() == 0 && result <= (uint32_t)cap ? (jint)result : 0;
 }
 JAVA(void, asrClose)(JNIEnv *env, jclass klass, jlong handle) {
     UNUSED;
     if (handle && load_asr()) close_asr((uint64_t)handle);
+}
+
+JAVA(jlong, vadOpen)(JNIEnv *env, jclass klass, jlong desk) {
+    UNUSED;
+    if (!desk || !load_asr()) return 0;
+    uint64_t h = open_vad((uint64_t)desk);
+    if (h && last_trap() != 0) { close_vad(h); return 0; }
+    return (jlong)h;
+}
+JAVA(jint, vadProbability)(JNIEnv *env, jclass klass, jlong handle, jshortArray pcm) {
+    (void)klass;
+    if (!handle || !pcm || (*env)->GetArrayLength(env, pcm) != 512 || !load_asr()) return -1;
+    jshort *samples = (*env)->GetShortArrayElements(env, pcm, NULL);
+    if (!samples) return -1;
+    uint32_t p = probability_vad((uint64_t)handle, (const int16_t *)samples, 512);
+    (*env)->ReleaseShortArrayElements(env, pcm, samples, JNI_ABORT);
+    return p <= 1000 && last_trap() == 0 ? (jint)p : -1;
+}
+JAVA(jboolean, vadReset)(JNIEnv *env, jclass klass, jlong handle) {
+    UNUSED;
+    if (!handle || !load_asr()) return JNI_FALSE;
+    reset_vad((uint64_t)handle);
+    return last_trap() == 0 ? JNI_TRUE : JNI_FALSE;
+}
+JAVA(void, vadClose)(JNIEnv *env, jclass klass, jlong handle) {
+    UNUSED;
+    if (handle && load_asr()) close_vad((uint64_t)handle);
 }
 
 /* Register the listener alongside upstream BloodView. The Blood cdylib linker
@@ -175,7 +214,11 @@ int32_t actwire_android_register(uint64_t raw_vm) {
         {"asrThreadLeave", "()V", aw_asrThreadLeave},
         {"asrPrepare", "([BI)I", aw_asrPrepare},
         {"asrOpen", "([BI)J", aw_asrOpen},
-        {"asrBegin", "(J)V", aw_asrBegin},
+        {"asrBegin", "(J)Z", aw_asrBegin},
+        {"vadOpen", "(J)J", aw_vadOpen},
+        {"vadProbability", "(J[S)I", aw_vadProbability},
+        {"vadReset", "(J)Z", aw_vadReset},
+        {"vadClose", "(J)V", aw_vadClose},
         {"asrHear", "(J[SII[B)I", aw_asrHear},
         {"asrClose", "(J)V", aw_asrClose},
     };

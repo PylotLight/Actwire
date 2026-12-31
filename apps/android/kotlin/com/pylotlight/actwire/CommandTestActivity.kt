@@ -11,6 +11,8 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.view.View
 import android.widget.Button
+import android.widget.EditText
+import android.text.InputType
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -34,6 +36,7 @@ internal object FixtureControls {
         "com.pylotlight.actwire:id/command_test_status" -> "Show status"
         else -> null
     }
+    const val TEXT_ID = "com.pylotlight.actwire:id/command_test_text"
     const val ROOT_ID = "com.pylotlight.actwire:id/command_test_controls"
 }
 
@@ -75,7 +78,7 @@ class CommandTestActivity : Activity() {
         body.addView(grant)
         setup = button("Set up accessibility") { AccessibilitySetup.openSettings(this) }
         body.addView(setup)
-        body.addView(text("Tap Listen, say “click Next”, tap Stop, then Confirm. Try “click Previous” or “click Show status”.", 15))
+        body.addView(text("Tap Listen, say “click Next”, then pause. Try “click Previous” or “click Show status”; these run automatically. Focus the text field and say “type hello world”. Tap Stop or say “stop listening”.", 15))
         listen = button("Listen") { trigger() }
         body.addView(listen)
         listenerStatus = text("", 13)
@@ -97,6 +100,17 @@ class CommandTestActivity : Activity() {
         row.addView(target("Next", R.id.command_test_next), LinearLayout.LayoutParams(0, dp(48), 1f))
         controls.addView(row)
         controls.addView(target("Show status", R.id.command_test_status), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)))
+        controls.addView(EditText(this).apply {
+            id = R.id.command_test_text
+            hint = "Dictation test"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            setTextColor(Color.rgb(237, 231, 241))
+            setHintTextColor(Color.rgb(175, 160, 184))
+            setSingleLine(false)
+            // Focus without covering the microphone stop control with the keyboard.
+            showSoftInputOnFocus = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+        })
         body.addView(controls)
         receipt = text(state.receipt(), 19)
         receipt.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
@@ -107,7 +121,7 @@ class CommandTestActivity : Activity() {
             { CaptureService.current?.cancelFixture(this) },
             { AccessibilitySetup.openSettings(this) })
         body.addView(panel)
-        body.addView(text("The three test buttons only change this local receipt. Speech never clicks without your separate Confirm tap. You can tap the buttons manually to check the fixture.", 13))
+        body.addView(text("The three test buttons only change this local receipt. These exact test buttons run after a complete spoken command. Other app clicks still require confirmation. You can tap the buttons manually to check the fixture.", 13))
         setContentView(scroll)
     }
 
@@ -187,7 +201,7 @@ class CommandTestActivity : Activity() {
             else -> "Microphone off"
         }
         listen.text = when (phase) {
-            Native.REQUESTING, Native.LISTENING -> "Stop / finalize"
+            Native.REQUESTING, Native.LISTENING -> "Stop listening"
             Native.PROCESSING -> "Finalizing…"
             else -> "Listen"
         }
@@ -195,7 +209,7 @@ class CommandTestActivity : Activity() {
         speech.text = if (transcript.isBlank()) status else "$status\n$transcript"
     }
     internal fun showProposal(p: ClickProposal) { panel.proposal(p); listen.text = "Cancel proposal" }
-    internal fun showResult(message: String) { panel.result(message); listen.text = "Listen" }
+    internal fun showResult(message: String) { panel.result(message) }
     internal fun showSetup(status: AccessibilitySetup.State) { panel.setupRequired(status) }
     internal fun clearProposal() { panel.clear() }
     internal fun serviceStopped() { captureUpdate(Native.IDLE, ""); clearProposal() }

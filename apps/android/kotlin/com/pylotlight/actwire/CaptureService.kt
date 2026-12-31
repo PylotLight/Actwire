@@ -44,7 +44,7 @@ class CaptureService : Service() {
             private set
         private const val CHANNEL = "actwire_capture"
         private const val NOTIFICATION = 73
-        private const val MAX_CAPTURE_MS = 30_000L
+        private const val MAX_CAPTURE_MS = 600_000L
     }
     private val main = Handler(Looper.getMainLooper())
     private var handle = 0L
@@ -260,7 +260,7 @@ class CaptureService : Service() {
         val settings = PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java), flags)
         val stop = PendingIntent.getService(this, 2, Intent(this, CaptureService::class.java).setAction(DISABLE), flags)
         val detail = when (phase) {
-            Native.LISTENING -> "Listening (max. 30 seconds) — stop any time"
+            Native.LISTENING -> "Listening (max. 10 minutes) — stop any time"
             Native.REQUESTING -> "Preparing local speech model / starting microphone"
             Native.FAILED -> "Local speech or microphone unavailable"
             Native.PROCESSING -> "Finishing local transcription; microphone off"
@@ -296,7 +296,7 @@ class CaptureService : Service() {
     }
     private fun toggle() {
         if (shuttingDown || handle == 0L) return
-        capture?.let { it.requestStop(); return }
+        capture?.let { it.requestStop(discardSpeech = true); return }
         // Tapping the listening chip while a proposal is pending never confirms it.
         if (pending != null) { cancelProposal(); return }
         clearProposal()
@@ -329,29 +329,52 @@ class CaptureService : Service() {
         hideResult = task
         main.postDelayed(task, 6_000L)
     }
-    private fun maybePropose(finalText: String) {
-        // Only a valid command/no_match from Blood with no candidates can read the tree.
-        if (shuttingDown || capture != null || handle == 0L) return
-        if (!ClickDecision.preflight(finalText)) return
+    /** Called only for a complete neural VAD endpoint on the main thread.
+     * Return true to keep listening; a pending confirmation stops capture first. */
+    private fun dispatchFinal(finalText: String): Boolean {
+        if (shuttingDown || handle == 0L) return false
+        val command = VoiceCommand.parse(finalText)
+        if (command == VoiceCommand.Stop) {
+            reportProposal("Listening stopped.")
+            return false
+        }
+        if (command == VoiceCommand.Unknown) {
+            reportProposal("Try click <label>, type <words>, say <words>, go back, or stop listening.")
+            return true
+        }
         val service = ActwireAccessibilityService.current
         val setupState = AccessibilitySetup.state(this)
         if (service == null || setupState != AccessibilitySetup.State.CONNECTED) {
             showVoiceSetup(setupState)
-            return
+            return false
         }
-        val result = try { service.propose(finalText) }
-            catch (_: Exception) { ProposalResult(null, "Cannot read an eligible control. Nothing clicked.") }
-        val proposal = result.proposal
-        if (proposal == null) { reportProposal(result.message); return }
-        clearProposal()
-        pending = proposal
-        proposalPanel?.proposal(proposal)
-        activeFixture?.showProposal(proposal)
-        val task = Runnable {
-            if (pending === proposal) reportProposal("Proposal expired. Nothing clicked.")
-        }
-        expiry = task
-        main.postDelayed(task, (proposal.expiresAt - SystemClock.elapsedRealtime()).coerceAtLeast(0L))
+        return try {
+            when (command) {
+                is VoiceCommand.Type -> { reportProposal(service.type(command.payload)); true }
+                VoiceCommand.Back -> { reportProposal(service.goBack()); false }
+                is VoiceCommand.Click -> {
+                    val result = service.propose(command.text)
+                    val proposal = result.proposal
+                    if (proposal == null) { reportProposal(result.message); true }
+                    else if (proposal.snapshot.fixtureToken != 0L) {
+                        // Same exact fresh resolver as explicit confirmation.
+                        reportProposal(service.confirm(proposal)); true
+                    } else {
+                        clearProposal()
+                        pending = proposal
+                        proposalPanel?.proposal(proposal)
+                        activeFixture?.showProposal(proposal)
+                        val task = Runnable {
+                            if (pending === proposal) reportProposal("Proposal expired. Nothing clicked.")
+                        }
+                        expiry = task
+                        main.postDelayed(task, (proposal.expiresAt - SystemClock.elapsedRealtime()).coerceAtLeast(0L))
+                        false
+                    }
+                }
+                else -> true
+            }
+        } catch (_: Exception) { reportProposal("No eligible action; outcome unverified."); false }
     }
     private fun showVoiceSetup(state: AccessibilitySetup.State) {
         clearProposal()
@@ -413,13 +436,13 @@ class CaptureService : Service() {
         @Volatile private var captureDone = false
         @Volatile private var asrFailed = false
         @Volatile private var asrReady = false
-        private var finalText: String? = null
         private val initialized = CountDownLatch(1)
-        // 4,000 samples = 250 ms. Capacity limits transient backlog to the 30-second session.
-        private val queue = ArrayBlockingQueue<ShortArray>(120)
+        // Limit inference backlog to about 2 seconds; fail rather than replay stale audio.
+        private val queue = ArrayBlockingQueue<ShortArray>(64)
+        private val gate = UtteranceGate()
         private var record: AudioRecord? = null
 
-        fun requestStop(discardSpeech: Boolean = false) {
+        fun requestStop(discardSpeech: Boolean = true) {
             if (discardSpeech) discard = true
             cancelled = true
             synchronized(lock) {
@@ -431,7 +454,7 @@ class CaptureService : Service() {
         }
         private fun publish(result: String) {
             main.post {
-                if (capture !== this || handle == 0L || discard) return@post
+                if (capture !== this || handle == 0L || discard || cancelled) return@post
                 transcript = result
                 update(lastLevel)
             }
@@ -439,38 +462,84 @@ class CaptureService : Service() {
         private fun runAsr() {
             synchronized(LocalAsr.lock) {
                 var desk = 0L
+                var vad = 0L
                 var entered = false
                 val out = ByteArray(128 * 1024)
-                val assembler = Transcript()
+                var assembler = Transcript()
+                val endpoint = Endpoint()
+                val pre = java.util.ArrayDeque<ShortArray>()
+                val chunk = ShortArray(512 * 8)
+                var used = 0
+                var speechId = 0L
+                fun clearPre() { while (pre.isNotEmpty()) pre.removeFirst().fill(0) }
+                fun resetSpeech() {
+                    assembler = Transcript()
+                    chunk.fill(0); used = 0
+                    check(Native.asrBegin(desk)) { "Cannot reset ASR" }
+                }
                 try {
                     if (cancelled) return
                     entered = Native.asrThreadEnter()
                     check(entered) { "Cannot initialize local ASR runtime" }
                     desk = LocalAsr.open(this@CaptureService)
                     if (cancelled) return
-                    Native.asrBegin(desk)
+                    vad = Native.vadOpen(desk)
+                    check(vad != 0L) { "Cannot initialize neural VAD" }
+                    check(Native.asrBegin(desk)) { "Cannot initialize local ASR" }
                     asrReady = true
                     initialized.countDown()
-                    while (!discard) {
+                    while (!discard && !cancelled) {
                         val audio = queue.poll(100, TimeUnit.MILLISECONDS)
-                        if (audio != null) {
-                            try {
-                                val count = Native.asrHear(desk, audio, audio.size, 1, out)
-                                val result = assembler.update(out, count)
-                                if (!discard) publish(result)
-                            } finally {
-                                audio.fill(0)
-                                out.fill(0)
-                            }
-                        } else if (captureDone) {
-                            val count = Native.asrHear(desk, ShortArray(0), 0, 2, out)
-                            val result = assembler.update(out, count)
-                            if (!discard) {
-                                finalText = result
-                                publish(result)
-                            }
-                            break
+                        if (audio == null) {
+                            if (captureDone) break
+                            continue
                         }
+                        try {
+                            val event = endpoint.frame(Native.vadProbability(vad, audio))
+                            if (event == Endpoint.Event.IDLE || event == Endpoint.Event.START) {
+                                pre.addLast(audio.copyOf())
+                                if (pre.size > 8) pre.removeFirst().fill(0)
+                                if (event == Endpoint.Event.IDLE) continue
+                                while (pre.isNotEmpty()) {
+                                    val f = pre.removeFirst()
+                                    f.copyInto(chunk, used); used += f.size; f.fill(0)
+                                }
+                                publish("Hearing speech…")
+                            } else if (event == Endpoint.Event.TOO_LONG) {
+                                resetSpeech()
+                                publish("Phrase too long. Pause and try a short command.")
+                                continue
+                            } else if (event == Endpoint.Event.DRAIN) continue
+                            else { audio.copyInto(chunk, used); used += audio.size }
+                            val ending = event == Endpoint.Event.END
+                            if (!ending && used < chunk.size) continue
+                            val count = Native.asrHear(desk, chunk, used, if (ending) 2 else 1, out)
+                            assembler.update(out, count)
+                            chunk.fill(0); used = 0; out.fill(0)
+                            if (!ending) {
+                                publish(assembler.text(false))
+                                continue
+                            }
+                            // Only committed words after a successful final call can dispatch.
+                            val result = assembler.text(true)
+                            val id = ++speechId
+                            val consumed = CountDownLatch(1)
+                            main.post {
+                                try {
+                                    if (capture === this && handle != 0L && !discard && !cancelled && gate.accept(id)) {
+                                        transcript = result
+                                        update(lastLevel)
+                                        if (result.isNotBlank() && !dispatchFinal(result)) requestStop()
+                                    }
+                                } finally { consumed.countDown() }
+                            }
+                            while (!cancelled && !consumed.await(100, TimeUnit.MILLISECONDS)) { }
+                            if (cancelled) break
+                            // A slow action cannot replay buffered speech after the screen changes.
+                            check(queue.size <= 32) { "Speech decision took too long" }
+                            resetSpeech(); endpoint.reset()
+                            check(Native.vadReset(vad)) { "Cannot reset neural VAD" }
+                        } finally { audio.fill(0); out.fill(0) }
                     }
                 } catch (e: Exception) {
                     asrFailed = !discard
@@ -480,10 +549,12 @@ class CaptureService : Service() {
                     requestStop()
                 } finally {
                     initialized.countDown()
-                    try { if (desk != 0L) Native.asrClose(desk) }
-                    finally { if (entered) Native.asrThreadLeave() }
-                    out.fill(0)
-                    // Discard any queued audio after failure, service shutdown, or flush.
+                    try { if (vad != 0L) Native.vadClose(vad) }
+                    finally {
+                        try { if (desk != 0L) Native.asrClose(desk) }
+                        finally { if (entered) Native.asrThreadLeave() }
+                    }
+                    clearPre(); chunk.fill(0); out.fill(0)
                     while (true) { (queue.poll() ?: break).fill(0) }
                 }
             }
@@ -493,7 +564,7 @@ class CaptureService : Service() {
             var success = false
             var failure = false
             val pcm = ShortArray(512)
-            val chunk = ShortArray(4000)
+            val chunk = ShortArray(512)
             var used = 0
             val asrThread = Thread(::runAsr, "actwire-asr")
             asrThread.start()
@@ -548,13 +619,9 @@ class CaptureService : Service() {
                         }
                     }
                 }
-                if (used > 0 && !discard && !asrFailed) {
-                    val audio = chunk.copyOf(used)
-                    if (!queue.offer(audio)) {
-                        audio.fill(0)
-                        error("Local ASR cannot keep up")
-                    }
-                }
+                // Manual stop and time limits discard any incomplete utterance.
+                discard = true
+                cancelled = true
             } catch (e: Exception) {
                 failure = !cancelled
             } catch (e: LinkageError) {
@@ -570,7 +637,8 @@ class CaptureService : Service() {
                 }
                 pcm.fill(0)
                 chunk.fill(0)
-                if (failure || !success) discard = true
+                discard = true
+                cancelled = true
                 val hadCapture = success
                 if (hadCapture) main.post {
                     if (capture === this && handle != 0L && Native.stopped(handle, epoch)) updatePhase()
@@ -587,9 +655,7 @@ class CaptureService : Service() {
                         transcript = ""
                         Native.fail(handle, epoch)
                     } else if (hadCapture) {
-                        val complete = Native.complete(handle, epoch)
-                        // Only the successful final flush after the microphone has stopped can propose.
-                        if (complete && !discard) finalText?.let { maybePropose(it) }
+                        Native.complete(handle, epoch)
                     } else Native.cancel(handle)
                     updatePhase()
                 }
