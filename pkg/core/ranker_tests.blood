@@ -1,0 +1,37 @@
+namespace actwire.core
+fn rank_bytes(text: str) -> Vec<u8> { [text.byte(i) for i in 0..text.len()] }
+fn rank_test(transcript: str, packet: str) -> str {
+    let t = rank_bytes(transcript)
+    let p = rank_bytes(packet)
+    let out = Vec.filled(128, 0u8)
+    let n = rank_packet(t.view_of(), p.view_of(), mut out)
+    (try std.text.from_utf8_slice(out.view_of()[0..n.to_u64()])).ok() ?? ""
+}
+fn plan_test(transcript: str) -> str {
+    let t = rank_bytes(transcript)
+    let out = Vec.filled(1024, 0u8)
+    let n = plan_packet(t.view_of(), mut out)
+    (try std.text.from_utf8_slice(out.view_of()[0..n.to_u64()])).ok() ?? ""
+}
+test "ranker exact and collisions have priority" {
+    assert rank_test("click Next.", "1\tNext\n2\tNext step") == "ready\t1\t100\t0"
+    assert rank_test("click Next.", "1\tNext\n2\tNext") == "ambiguous\t0\t0\t0"
+    assert rank_test("click Next.", "1\tNext\n1\tOther") == "invalid\t0\t0\t0"
+}
+test "ranker suggestions use margin and abstain on negation or compound" {
+    assert rank_test("click the gear icon", "1\tSettings\n2\tOther") == "suggestion\t1\t100\t0"
+    assert rank_test("click summary", "1\tToggle summary\n2\tOther") == "suggestion\t1\t85\t0"
+    assert rank_test("click the gear", "1\tSettings\n2\tPreferences") == "ambiguous\t0\t100\t100"
+    assert rank_test("click not next", "1\tNext") == "no_match\t0\t0\t0"
+    assert rank_test("click next click previous", "1\tNext\n2\tPrevious") == "no_match\t0\t0\t0"
+}
+test "exact user screenshot sequence and bounded repeated or mixed plans" {
+    assert plan_test("Click next, click previous, click show status.") == "sequence\nclick next\nclick previous\nclick show status"
+    assert plan_test("Click next four times.") == "sequence\nclick next\nclick next\nclick next\nclick next"
+    assert plan_test("Click next, click send.") == ""
+    assert plan_test("Type click next, click previous.") == ""
+    assert plan_test("Click next, click previous, click next, click previous, click next.") == ""
+    assert plan_test("Show controls.") == "show"
+    assert plan_test("Click number three.") == "number\t3"
+    assert plan_test("Hide numbers.") == "hide"
+}

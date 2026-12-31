@@ -21,6 +21,8 @@ internal object Native {
     @JvmStatic external fun cancel(handle: Long): Boolean
     @JvmStatic external fun phase(handle: Long): Int
     @JvmStatic external fun decide(transcript: ByteArray, candidates: ByteArray, out: ByteArray): Int
+    @JvmStatic external fun rank(transcript: ByteArray, candidates: ByteArray, out: ByteArray): Int
+    @JvmStatic external fun plan(transcript: ByteArray, out: ByteArray): Int
     @JvmStatic external fun peak(pcm: ShortArray, count: Int): Int
     @JvmStatic external fun asrThreadEnter(): Boolean
     @JvmStatic external fun asrThreadLeave()

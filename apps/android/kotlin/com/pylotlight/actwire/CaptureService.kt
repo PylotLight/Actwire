@@ -53,6 +53,9 @@ class CaptureService : Service() {
     private var overlayRoot: LinearLayout? = null
     private var proposalPanel: ProposalPanel? = null
     private var pending: ClickProposal? = null
+    private var hintSnapshot: Snapshot? = null
+    private var hintExpires = 0L
+    private var sequenceCancel: (() -> Unit)? = null
     private var expiry: Runnable? = null
     private var hideResult: Runnable? = null
     private var capture: Capture? = null
@@ -232,6 +235,7 @@ class CaptureService : Service() {
         if (activeFixture !== activity) {
             // Never carry a pending capture or action from a different foreground screen into the test.
             capture?.requestStop(discardSpeech = true)
+            sequenceCancel?.invoke()
             clearProposal()
             transcript = ""
             activeFixture = activity
@@ -242,6 +246,7 @@ class CaptureService : Service() {
     internal fun hideFixture(activity: CommandTestActivity) {
         if (activeFixture !== activity) return
         capture?.requestStop(discardSpeech = true)
+        sequenceCancel?.invoke()
         clearProposal()
         activeFixture = null
         transcript = ""
@@ -296,7 +301,7 @@ class CaptureService : Service() {
     }
     private fun toggle() {
         if (shuttingDown || handle == 0L) return
-        capture?.let { it.requestStop(discardSpeech = true); return }
+        capture?.let { it.requestStop(discardSpeech = true); sequenceCancel?.invoke(); return }
         // Tapping the listening chip while a proposal is pending never confirms it.
         if (pending != null) { cancelProposal(); return }
         clearProposal()
@@ -318,28 +323,114 @@ class CaptureService : Service() {
         expiry = null
         hideResult = null
         pending = null
+        hintSnapshot = null
+        hintExpires = 0L
         proposalPanel?.clear()
         activeFixture?.clearProposal()
     }
-    private fun reportProposal(message: String) {
+    private fun reportProposal(message: String, duration: Long = 6_000L) {
         clearProposal()
         proposalPanel?.result(message)
         activeFixture?.showResult(message)
-        val task = Runnable { proposalPanel?.clear(); activeFixture?.clearProposal(); hideResult = null }
+        val task = Runnable { proposalPanel?.clear(); activeFixture?.clearProposal(); hintSnapshot = null; hintExpires = 0L; hideResult = null }
         hideResult = task
-        main.postDelayed(task, 6_000L)
+        main.postDelayed(task, duration)
     }
+    private fun offer(proposal: ClickProposal) {
+        clearProposal()
+        pending = proposal
+        proposalPanel?.proposal(proposal)
+        activeFixture?.showProposal(proposal)
+        val task = Runnable {
+            if (pending === proposal) reportProposal("Proposal expired. Nothing clicked.")
+        }
+        expiry = task
+        main.postDelayed(task, (proposal.expiresAt - SystemClock.elapsedRealtime()).coerceAtLeast(0L))
+    }
+
+    /** A whole, exact local plan is validated before its first action. Every
+     * step re-resolves the same fixture and waits for its real receipt. */
+    private fun startSequence(steps: List<String>, service: ActwireAccessibilityService, done: () -> Unit): Boolean {
+        val session = capture ?: return false
+        val fixture = activeFixture ?: return false
+        val token = fixture.token
+        if (token == 0L || CommandTestActivity.current !== fixture || sequenceCancel != null) return false
+        val preflight = steps.map { service.propose(it, allowSuggestion = false).proposal ?: return false }
+        val snapshot = preflight.first().snapshot
+        if (snapshot.fixtureToken != token || preflight.any {
+            !it.choice.isExact || it.snapshot != snapshot || FixtureControls.label(it.control.viewId) != it.control.label
+        }) return false
+        session.executingSequence = true
+        val receipts = SequenceReceipts(preflight.map { it.control.label })
+        var finished = false
+        fun live(): Boolean = !shuttingDown && session.isRunning() && capture === session &&
+            activeFixture === fixture && CommandTestActivity.current === fixture && fixture.token == token &&
+            ActwireAccessibilityService.current === service &&
+            AccessibilitySetup.state(this) == AccessibilitySetup.State.CONNECTED
+        fun finish(message: String) {
+            if (finished) return
+            finished = true
+            receipts.cancel()
+            sequenceCancel = null
+            if (!shuttingDown) reportProposal(message)
+            done()
+        }
+        sequenceCancel = { finish("Sequence cancelled (${receipts.completed}/${steps.size}).") }
+        fun safely(action: () -> Unit) {
+            if (finished) return
+            try { action() }
+            catch (_: Exception) { finish("Sequence stopped (${receipts.completed}/${steps.size}); outcome unverified.") }
+        }
+        fun advance() {
+            if (finished) return
+            if (!live()) { finish("Sequence stopped (${receipts.completed}/${steps.size}); screen or listener changed."); return }
+            if (receipts.completed == steps.size) { finish("Sequence complete: ${receipts.completed}/${steps.size} receipts."); return }
+            val next = preflight[receipts.completed]
+            val fresh = service.propose(steps[receipts.completed], allowSuggestion = false).proposal
+            if (fresh == null || !fresh.choice.isExact || fresh.snapshot != snapshot || fresh.control != next.control) {
+                finish("Sequence stopped (${receipts.completed}/${steps.size}); target changed."); return
+            }
+            if (!receipts.expect(fixture.receiptState(), fresh.control.label) || service.confirm(fresh) != "Android accepted the click request.") {
+                finish("Sequence stopped (${receipts.completed}/${steps.size}); click not accepted."); return
+            }
+            val deadline = SystemClock.elapsedRealtime() + 800L
+            fun receipt() {
+                if (finished) return
+                if (!live()) { finish("Sequence stopped (${receipts.completed}/${steps.size}); listener changed."); return }
+                val actual = fixture.receiptState()
+                when (receipts.observe(actual)) {
+                    SequenceReceipts.Observation.ADVANCED -> {
+                        reportProposal("Sequence ${receipts.completed}/${steps.size}: ${actual.last}")
+                        main.postDelayed({ safely { advance() } }, 160L)
+                    }
+                    SequenceReceipts.Observation.REJECT -> finish("Sequence stopped (${receipts.completed}/${steps.size}); receipt changed.")
+                    SequenceReceipts.Observation.WAIT -> {
+                        if (SystemClock.elapsedRealtime() >= deadline)
+                            finish("Sequence stopped (${receipts.completed}/${steps.size}); receipt not verified.")
+                        else main.postDelayed({ safely { receipt() } }, 40L)
+                    }
+                }
+            }
+            main.postDelayed({ safely { receipt() } }, 80L)
+        }
+        reportProposal("Running ${steps.size} local actions. Tap Stop to cancel.")
+        main.post { safely { advance() } }
+        return true
+    }
+
     /** Called only for a complete neural VAD endpoint on the main thread.
      * Return true to keep listening; a pending confirmation stops capture first. */
-    private fun dispatchFinal(finalText: String): Boolean {
+    private fun dispatchFinal(finalText: String, sequenceDone: () -> Unit): Boolean {
         if (shuttingDown || handle == 0L) return false
         val command = VoiceCommand.parse(finalText)
         if (command == VoiceCommand.Stop) {
             reportProposal("Listening stopped.")
             return false
         }
-        if (command == VoiceCommand.Unknown) {
-            reportProposal("Try click <label>, type <words>, say <words>, go back, or stop listening.")
+        // A type/say payload remains literal; never parse it as a sequence or hint.
+        val plan = if (command is VoiceCommand.Type) LocalPlan.None else ClickDecision.plan(finalText)
+        if (command == VoiceCommand.Unknown && plan == LocalPlan.None) {
+            reportProposal("Try click <label>, show controls, type <words>, go back, or stop listening.")
             return true
         }
         val service = ActwireAccessibilityService.current
@@ -349,26 +440,50 @@ class CaptureService : Service() {
             return false
         }
         return try {
+            when (plan) {
+                is LocalPlan.Sequence -> {
+                    if (!startSequence(plan.steps, service, sequenceDone))
+                        reportProposal("Multi-action sequences are limited to the local test page. Nothing clicked.")
+                    return true
+                }
+                LocalPlan.Show -> {
+                    val snapshot = service.discover()
+                    if (snapshot == null || snapshot.controls.size > 12)
+                        reportProposal("No eligible short list of controls. Try an exact visible label.")
+                    else {
+                        reportProposal(snapshot.controls.joinToString("\n", "Say click number… (15 seconds)\n") { "${it.id}. ${it.label}" }, 15_000L)
+                        hintSnapshot = snapshot
+                        hintExpires = SystemClock.elapsedRealtime() + 15_000L
+                    }
+                    return true
+                }
+                LocalPlan.Hide -> { reportProposal("Control numbers hidden."); return true }
+                is LocalPlan.Number -> {
+                    val snapshot = hintSnapshot
+                    if (snapshot == null || SystemClock.elapsedRealtime() >= hintExpires) {
+                        reportProposal("Say show controls first. Nothing clicked."); return true
+                    }
+                    val result = service.numbered(snapshot, plan.number)
+                    if (result.proposal == null) { reportProposal(result.message); return true }
+                    offer(result.proposal); return false
+                }
+                LocalPlan.None -> Unit
+            }
             when (command) {
                 is VoiceCommand.Type -> { reportProposal(service.type(command.payload)); true }
                 VoiceCommand.Back -> { reportProposal(service.goBack()); false }
                 is VoiceCommand.Click -> {
+                    if (looksCompound(command.text)) {
+                        reportProposal("Sequence not accepted. Use 2–4 exact local test commands; nothing clicked.")
+                        return true
+                    }
                     val result = service.propose(command.text)
                     val proposal = result.proposal
                     if (proposal == null) { reportProposal(result.message); true }
-                    else if (proposal.snapshot.fixtureToken != 0L) {
-                        // Same exact fresh resolver as explicit confirmation.
+                    else if (proposal.snapshot.fixtureToken != 0L && proposal.choice.isExact) {
                         reportProposal(service.confirm(proposal)); true
                     } else {
-                        clearProposal()
-                        pending = proposal
-                        proposalPanel?.proposal(proposal)
-                        activeFixture?.showProposal(proposal)
-                        val task = Runnable {
-                            if (pending === proposal) reportProposal("Proposal expired. Nothing clicked.")
-                        }
-                        expiry = task
-                        main.postDelayed(task, (proposal.expiresAt - SystemClock.elapsedRealtime()).coerceAtLeast(0L))
+                        offer(proposal)
                         false
                     }
                 }
@@ -404,6 +519,7 @@ class CaptureService : Service() {
     }
     override fun onDestroy() {
         shuttingDown = true
+        sequenceCancel?.invoke()
         clearProposal()
         activeFixture?.serviceStopped()
         activeFixture = null
@@ -434,6 +550,8 @@ class CaptureService : Service() {
         @Volatile private var cancelled = false
         @Volatile private var discard = false
         @Volatile private var captureDone = false
+        @Volatile var executingSequence = false
+        fun isRunning() = !cancelled && !discard && !asrFailed
         @Volatile private var asrFailed = false
         @Volatile private var asrReady = false
         private val initialized = CountDownLatch(1)
@@ -529,16 +647,20 @@ class CaptureService : Service() {
                                     if (capture === this && handle != 0L && !discard && !cancelled && gate.accept(id)) {
                                         transcript = result
                                         update(lastLevel)
-                                        if (result.isNotBlank() && !dispatchFinal(result)) requestStop()
+                                        if (result.isNotBlank() && !dispatchFinal(result) { consumed.countDown() }) requestStop()
                                     }
-                                } finally { consumed.countDown() }
+                                } finally { if (sequenceCancel == null) consumed.countDown() }
                             }
                             while (!cancelled && !consumed.await(100, TimeUnit.MILLISECONDS)) { }
                             if (cancelled) break
-                            // A slow action cannot replay buffered speech after the screen changes.
-                            check(queue.size <= 32) { "Speech decision took too long" }
+                            // During a compound action, all microphone frames are
+                            // discarded until the whole queue settles. No backlog replay.
+                            if (executingSequence) {
+                                while (true) { (queue.poll() ?: break).fill(0) }
+                            } else check(queue.size <= 32) { "Speech decision took too long" }
                             resetSpeech(); endpoint.reset()
                             check(Native.vadReset(vad)) { "Cannot reset neural VAD" }
+                            executingSequence = false
                         } finally { audio.fill(0); out.fill(0) }
                     }
                 } catch (e: Exception) {
@@ -603,6 +725,7 @@ class CaptureService : Service() {
                         val level = Native.peak(pcm, read)
                         main.post { if (capture === this && handle != 0L) update(level) }
                     }
+                    if (executingSequence) { pcm.fill(0); chunk.fill(0); used = 0; continue }
                     var at = 0
                     while (at < read && !discard && !asrFailed) {
                         val n = minOf(chunk.size - used, read - at)

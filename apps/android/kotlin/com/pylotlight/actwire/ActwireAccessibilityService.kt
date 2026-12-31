@@ -21,14 +21,64 @@ internal data class Snapshot(
 ) {
     fun packet(): ByteArray = controls.joinToString("\n") { "${it.id}\t${it.label}" }.toByteArray(Charsets.UTF_8)
 }
-internal data class ClickProposal(val snapshot: Snapshot, val control: Control, val transcript: String, val expiresAt: Long)
+internal data class ClickProposal(val snapshot: Snapshot, val control: Control, val transcript: String, val expiresAt: Long, val choice: RankedChoice = RankedChoice("ready", control.id, 100, 0))
 internal data class ProposalResult(val proposal: ClickProposal?, val message: String)
+
+internal data class RankedChoice(val status: String, val id: Int, val score: Int, val runner: Int) {
+    val isExact: Boolean get() = status == "ready"
+    val isSuggestion: Boolean get() = status == "suggestion"
+    val valid: Boolean get() = (isExact || isSuggestion) && id > 0
+}
+
+internal sealed interface LocalPlan {
+    data class Sequence(val steps: List<String>) : LocalPlan
+    data class Number(val number: Int) : LocalPlan
+    data object Show : LocalPlan
+    data object Hide : LocalPlan
+    data object None : LocalPlan
+    companion object {
+        // Parsing remains Blood. Validate the transport before the host will use it.
+        fun fromPacket(packet: String): LocalPlan = when {
+            packet == "show" -> Show
+            packet == "hide" -> Hide
+            packet.startsWith("number\t") -> packet.substringAfter('\t').toIntOrNull()
+                ?.takeIf { it in 1..30 }?.let { Number(it) } ?: None
+            packet.startsWith("sequence\n") -> {
+                val steps = packet.split('\n').drop(1)
+                if (steps.size in 2..4 && steps.all { it in setOf("click next", "click previous", "click show status") })
+                    Sequence(steps) else None
+            }
+            else -> None
+        }
+    }
+}
 
 internal object ClickDecision {
     /** JNI is called only for final speech and for a physically confirmed re-resolution. */
     fun preflight(transcript: String): Boolean = decide(transcript, ByteArray(0)) == ("no_match" to 0)
 
     fun select(transcript: String, snapshot: Snapshot): Pair<String, Int> = decide(transcript, snapshot.packet())
+
+    fun rank(transcript: String, snapshot: Snapshot): RankedChoice {
+        val out = ByteArray(128)
+        val n = Native.rank(transcript.toByteArray(Charsets.UTF_8), snapshot.packet(), out)
+        val invalid = RankedChoice("invalid", 0, 0, 0)
+        if (n !in 1..out.size) return invalid
+        val p = String(out, 0, n, Charsets.UTF_8).split('\t')
+        if (p.size != 4) return invalid
+        val id = p[1].toIntOrNull() ?: return invalid
+        val score = p[2].toIntOrNull() ?: return invalid
+        val runner = p[3].toIntOrNull() ?: return invalid
+        if (id < 0 || score !in 0..100 || runner !in 0..score) return invalid
+        return RankedChoice(p[0], id, score, runner)
+    }
+
+    fun plan(transcript: String): LocalPlan {
+        val out = ByteArray(1024)
+        val n = Native.plan(transcript.toByteArray(Charsets.UTF_8), out)
+        return if (n in 1..out.size) LocalPlan.fromPacket(String(out, 0, n, Charsets.UTF_8)) else LocalPlan.None
+    }
+
 
     private fun decide(transcript: String, candidates: ByteArray): Pair<String, Int> {
         val out = ByteArray(1024)
@@ -280,18 +330,28 @@ class ActwireAccessibilityService : AccessibilityService() {
         return if (performGlobalAction(GLOBAL_ACTION_BACK)) "Android accepted Back." else "Android rejected Back."
     }
 
-    internal fun propose(transcript: String): ProposalResult {
+    internal fun propose(transcript: String, allowSuggestion: Boolean = true): ProposalResult {
         if (!ClickDecision.preflight(transcript)) return ProposalResult(null, "Command not accepted. No click proposed.")
         val snapshot = scan()?.snapshot ?: return ProposalResult(null, "No eligible app screen. System and sensitive screens are excluded.")
-        val (status, id) = ClickDecision.select(transcript, snapshot)
-        val target = snapshot.controls.singleOrNull { it.id == id }
-        if (status != "ready" || target == null) return ProposalResult(null, when (status) {
+        val choice = ClickDecision.rank(transcript, snapshot)
+        val target = snapshot.controls.singleOrNull { it.id == choice.id }
+        if (!choice.valid || (!allowSuggestion && !choice.isExact) || target == null) return ProposalResult(null, when (choice.status) {
             "unknown" -> "Say click, tap or press followed by an exact visible control label."
             "ambiguous" -> "More than one matching control. No click proposed."
             "no_match" -> "No matching visible control. No click proposed."
             else -> "Command not accepted. No click proposed."
         })
-        return ProposalResult(ClickProposal(snapshot, target, transcript, SystemClock.elapsedRealtime() + EXPIRE_MS), "")
+        return ProposalResult(ClickProposal(snapshot, target, transcript, SystemClock.elapsedRealtime() + EXPIRE_MS, choice), "")
+    }
+
+    internal fun discover(): Snapshot? = scan()?.snapshot?.takeIf { it.controls.size in 1..30 }
+    internal fun numbered(snapshot: Snapshot, number: Int): ProposalResult {
+        val fresh = scan()?.snapshot ?: return ProposalResult(null, "Screen unavailable or protected. Nothing clicked.")
+        if (fresh != snapshot) return ProposalResult(null, "Screen changed. Say show controls again.")
+        val target = fresh.controls.singleOrNull { it.id == number }
+            ?: return ProposalResult(null, "No such control number.")
+        return ProposalResult(ClickProposal(fresh, target, "number $number", SystemClock.elapsedRealtime() + EXPIRE_MS,
+            RankedChoice("number", target.id, 100, 0)), "")
     }
 
     @Suppress("DEPRECATION")
@@ -301,8 +361,14 @@ class ActwireAccessibilityService : AccessibilityService() {
         try {
             val node = fresh.selected
             if (fresh.snapshot != proposal.snapshot || node == null) return "Screen changed. Nothing clicked."
-            val (status, id) = ClickDecision.select(proposal.transcript, fresh.snapshot)
-            if (status != "ready" || id != proposal.control.id) return "Target changed. Nothing clicked."
+            if (proposal.choice.status == "number") {
+                if (fresh.snapshot.controls.singleOrNull { it.id == proposal.choice.id } != proposal.control)
+                    return "Numbered target changed. Nothing clicked."
+            } else {
+                val choice = ClickDecision.rank(proposal.transcript, fresh.snapshot)
+                if (!choice.valid || choice != proposal.choice || choice.id != proposal.control.id)
+                    return "Target changed. Nothing clicked."
+            }
             if (!node.refresh() || node.packageName?.toString() != fresh.snapshot.packageName ||
                 node.windowId != fresh.snapshot.windowId || label(node) != proposal.control.label ||
                 node.className?.toString().orEmpty() != proposal.control.className ||

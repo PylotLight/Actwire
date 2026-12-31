@@ -75,3 +75,39 @@ internal fun insertText(existing: String, start: Int, end: Int, payload: String)
     return TextInsertion(existing.substring(0, start) + prefix + payload + existing.substring(end),
         start + prefix.length + payload.length)
 }
+
+/** A malformed or unsupported compound must not fall back to literal/fuzzy clicks. */
+internal fun looksCompound(text: String): Boolean {
+    val normalized = text.trim().trimEnd('.', '!', '?')
+    return normalized.contains(',') || normalized.contains(';') ||
+        Regex("\\b(then|twice|times)\\b", RegexOption.IGNORE_CASE).containsMatchIn(normalized) ||
+        Regex("\\b(click|tap|press)\\b", RegexOption.IGNORE_CASE).findAll(normalized).count() > 1
+}
+
+/** Receipt gate shared by the real Android main-thread queue and JVM tests.
+ * A dispatch can be acknowledged once and cannot advance on a stale receipt. */
+internal class SequenceReceipts(private val labels: List<String>) {
+    enum class Observation { WAIT, ADVANCED, REJECT }
+    var completed = 0
+        private set
+    private var before: FixtureState? = null
+    private var expected: FixtureState? = null
+    private var cancelled = false
+    fun expect(state: FixtureState, label: String): Boolean {
+        if (cancelled || expected != null || completed >= labels.size || labels[completed] != label) return false
+        val next = state.action(label)
+        if (next == state) return false
+        before = state
+        expected = next
+        return true
+    }
+    fun observe(state: FixtureState): Observation {
+        if (cancelled || expected == null) return Observation.REJECT
+        if (state == expected) {
+            before = null; expected = null; completed++
+            return Observation.ADVANCED
+        }
+        return if (state == before) Observation.WAIT else Observation.REJECT
+    }
+    fun cancel() { cancelled = true; before = null; expected = null }
+}

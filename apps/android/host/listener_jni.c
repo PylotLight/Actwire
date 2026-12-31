@@ -16,6 +16,8 @@ extern bool actwire_listener_fail(uint64_t, uint64_t);
 extern bool actwire_listener_cancel(uint64_t);
 extern uint32_t actwire_listener_phase(uint64_t);
 extern uint32_t actwire_pcm_peak(const int16_t *, size_t);
+extern uint32_t actwire_rank(const uint8_t *, size_t, const uint8_t *, size_t, uint8_t *, size_t);
+extern uint32_t actwire_plan(const uint8_t *, size_t, uint8_t *, size_t);
 extern uint32_t actwire_decide(const uint8_t *, size_t, const uint8_t *, size_t, uint8_t *, size_t);
 
 #define JAVA(type, name) static type JNICALL aw_##name
@@ -58,6 +60,39 @@ JAVA(jint, decide)(JNIEnv *env, jclass klass, jbyteArray transcript, jbyteArray 
         (size_t)clen, (uint8_t *)o, (size_t)cap);
     if (t) (*env)->ReleaseByteArrayElements(env, transcript, t, JNI_ABORT);
     if (c) (*env)->ReleaseByteArrayElements(env, candidates, c, JNI_ABORT);
+    if (o) (*env)->ReleaseByteArrayElements(env, out, o, n && n <= (uint32_t)cap ? 0 : JNI_ABORT);
+    return n <= (uint32_t)cap ? (jint)n : 0;
+}
+
+JAVA(jint, rank)(JNIEnv *env, jclass klass, jbyteArray transcript, jbyteArray candidates, jbyteArray out) {
+    (void)klass;
+    if (!transcript || !candidates || !out) return 0;
+    jsize tlen = (*env)->GetArrayLength(env, transcript);
+    jsize clen = (*env)->GetArrayLength(env, candidates);
+    jsize cap = (*env)->GetArrayLength(env, out);
+    if (tlen <= 0 || clen < 0 || cap <= 0 || tlen > 1024 || clen > 65536) return 0;
+    jbyte *t = (*env)->GetByteArrayElements(env, transcript, NULL);
+    uint8_t empty = 0;
+    jbyte *c = clen ? (*env)->GetByteArrayElements(env, candidates, NULL) : NULL;
+    jbyte *o = (*env)->GetByteArrayElements(env, out, NULL);
+    uint32_t n = 0;
+    if (t && (!clen || c) && o) n = actwire_rank((const uint8_t *)t, (size_t)tlen, clen ? (const uint8_t *)c : &empty,
+        (size_t)clen, (uint8_t *)o, (size_t)cap);
+    if (t) (*env)->ReleaseByteArrayElements(env, transcript, t, JNI_ABORT);
+    if (c) (*env)->ReleaseByteArrayElements(env, candidates, c, JNI_ABORT);
+    if (o) (*env)->ReleaseByteArrayElements(env, out, o, n && n <= (uint32_t)cap ? 0 : JNI_ABORT);
+    return n <= (uint32_t)cap ? (jint)n : 0;
+}
+
+JAVA(jint, plan)(JNIEnv *env, jclass klass, jbyteArray transcript, jbyteArray out) {
+    (void)klass;
+    if (!transcript || !out) return 0;
+    jsize len = (*env)->GetArrayLength(env, transcript), cap = (*env)->GetArrayLength(env, out);
+    if (len <= 0 || len > 1024 || cap <= 0) return 0;
+    jbyte *t = (*env)->GetByteArrayElements(env, transcript, NULL);
+    jbyte *o = (*env)->GetByteArrayElements(env, out, NULL);
+    uint32_t n = t && o ? actwire_plan((const uint8_t *)t, (size_t)len, (uint8_t *)o, (size_t)cap) : 0;
+    if (t) (*env)->ReleaseByteArrayElements(env, transcript, t, JNI_ABORT);
     if (o) (*env)->ReleaseByteArrayElements(env, out, o, n && n <= (uint32_t)cap ? 0 : JNI_ABORT);
     return n <= (uint32_t)cap ? (jint)n : 0;
 }
@@ -210,6 +245,8 @@ int32_t actwire_android_register(uint64_t raw_vm) {
         {"phase", "(J)I", aw_phase},
         {"peak", "([SI)I", aw_peak},
         {"decide", "([B[B[B)I", aw_decide},
+        {"rank", "([B[B[B)I", aw_rank},
+        {"plan", "([B[B)I", aw_plan},
         {"asrThreadEnter", "()Z", aw_asrThreadEnter},
         {"asrThreadLeave", "()V", aw_asrThreadLeave},
         {"asrPrepare", "([BI)I", aw_asrPrepare},

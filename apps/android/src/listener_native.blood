@@ -147,3 +147,12 @@ test "meter detects quiet and full-scale sound without i16 overflow" {
 pub fn decide(transcript: [u8], candidates: [u8], mut out: [u8]) -> u32 {
     actwire.core.decide_packet(transcript, candidates, mut out)
 }
+
+@export("actwire_rank")
+pub fn rank(transcript: [u8], candidates: [u8], mut out: [u8]) -> u32 {
+    actwire.core.rank_packet(transcript, candidates, mut out)
+}
+@export("actwire_plan")
+pub fn plan(transcript: [u8], mut out: [u8]) -> u32 {
+    actwire.core.plan_packet(transcript, mut out)
+}

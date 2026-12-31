@@ -1,0 +1,109 @@
+namespace actwire.core
+
+// Small deterministic first-stage ranker; no learned model, free-form planner,
+// geometry, screenshots or arbitrary action dispatch. Only compare labels in the
+// complete, host-filtered snapshot. Any suggestion needs explicit confirmation.
+fn rank_semantic_token(word: str) -> str {
+    match word {
+        "gear" => "settings", "cog" => "settings", "preferences" => "settings", "setting" => "settings",
+        "unfold" => "expand", "fold" => "collapse",
+        _ => word.clone()
+    }
+}
+
+fn rank_semantic_tokens(text: str, query: bool) -> Vec<str> {
+    let cleaned = normalize_label(text)
+    // Only strip a determiner and a control-noun suffix from the request, never
+    // from actual labels. Do not strip negation, unknown words or action verbs.
+    let words = cleaned.split(" ")
+    let tokens: Vec<str> = []
+    for i in 0..words.len() {
+        let w = words[i]
+        if query && i == 0 && (w == "the" || w == "a") { continue }
+        if query && i + 1 == words.len() && (w == "button" || w == "icon" || w == "control") { continue }
+        if w.len() == 0 { continue }
+        tokens.push(rank_semantic_token(w))
+    }
+    tokens
+}
+
+fn rank_semantic_score(target: str, label: str) -> u32 {
+    let query = rank_semantic_tokens(target, true)
+    let actual = rank_semantic_tokens(label, false)
+    if query.len() == 0 || query.len() > 8 || actual.len() < query.len() || actual.len() > query.len() + 2 { return 0u32 }
+    // Avoid interpreting a repeated command, negation, or generic deixis as a
+    // target. Unrecognised phrases still get the numbered-hint fallback.
+    for token in query {
+        if token == "click" || token == "press" || token == "tap" || token == "then" || token == "and" || token == "not" || token == "don't" || token == "that" || token == "this" || token == "it" || token == "one" { return 0u32 }
+        // Only standalone ASCII word tokens qualify for semantic suggestions;
+        // literal matching already handles arbitrary exact UTF-8 labels.
+        for i in 0..token.len() {
+            let b = token.byte(i)
+            if b < 97u8 || b > 122u8 { return 0u32 }
+        }
+    }
+    // All query tokens must occur in one ordered, contiguous sequence. Extra
+    // label tokens reduce the score; competing candidates must be separated by
+    // an explicit margin, otherwise number hints disambiguate.
+    for offset in 0..(actual.len() - query.len() + 1) {
+        let equal = true
+        for i in 0..query.len() { if query[i] != actual[offset+i] { equal = false } }
+        if equal { return 100u32 - ((actual.len() - query.len()).to_u32() * 15u32) }
+    }
+    0u32
+}
+
+
+// Score is a heuristic, not calibrated model confidence. Strict exact/ambiguous/
+// invalid results outrank approximate suggestions; no inferred target dispatch.
+pub fn rank_packet(transcript: [u8], candidates: [u8], mut out: [u8]) -> u32 {
+    let exact_buf = Vec.filled(1024, 0u8)
+    let n = decide_packet(transcript, candidates, mut exact_buf)
+    if n == 0u32 { return 0u32 }
+    let exact = (try std.text.from_utf8_slice(exact_buf.view_of()[0..n.to_u64()])).ok() ?? ""
+    let parts = exact.split("\t")
+    if parts.len() != 3 { return 0u32 }
+    let status = parts[0].clone()
+    let id = std.num.parse_u64(parts[1]) ?? 0u64
+    let score: u32 = if status == "ready" { 100u32 } else { 0u32 }
+    let runner: u32 = 0
+    if status == "no_match" {
+        let text = (try std.text.from_utf8_slice(transcript)).ok() ?? ""
+        let .Some(command) = parse_command(text) else { return 0u32 }
+        let packet = (try std.text.from_utf8_slice(candidates)).ok() ?? ""
+        for line in packet.split("\n") {
+            if line.len() == 0 { continue }
+            let fields = line.split("\t")
+            if fields.len() != 2 { return 0u32 }
+            let value = rank_semantic_score(command.target, fields[1])
+            if value > score {
+                runner = score; score = value
+                id = std.num.parse_u64(fields[0]) ?? 0u64
+            } else if value > runner { runner = value }
+        }
+        if id != 0u64 && score >= 85u32 && score - runner >= 15u32 { status = "suggestion" }
+        else { id = 0u64; status = if score > 0u32 { "ambiguous" } else { "no_match" } }
+    }
+    let text = "${status}\t${id}\t${score}\t${runner}"
+    if text.len() > out.len() { return 0u32 }
+    for i in 0..text.len() { out[i] = text.byte(i) }
+    text.len().to_u32()
+}
+
+/// Android and future hosts share the fixture grammar and explicit hint commands.
+/// A zero length is abstention, not an action. Dictation never enters this parser.
+pub fn plan_packet(transcript: [u8], mut out: [u8]) -> u32 {
+    if transcript.len() > 1024 { return 0u32 }
+    let text = (try std.text.from_utf8_slice(transcript)).ok() ?? ""
+    let plan = if shows_hints(text) { "show" }
+        else if hides_hints(text) { "hide" }
+        else if parse_hint_number(text) is .Some(number) { "number\t${number}" }
+        else if parse_fixture_sequence(text) is .Some(steps) {
+            let result = "sequence"
+            for step in steps { result = "${result}\n${step}" }
+            result
+        } else { "" }
+    if plan.len() == 0 || plan.len() > out.len() { return 0u32 }
+    for i in 0..plan.len() { out[i] = plan.byte(i) }
+    plan.len().to_u32()
+}

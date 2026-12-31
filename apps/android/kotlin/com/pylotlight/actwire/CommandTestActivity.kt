@@ -52,6 +52,7 @@ class CommandTestActivity : Activity() {
     internal var token: Long = 0L
         private set
     private var state = FixtureState()
+    internal fun receiptState(): FixtureState = state
     private lateinit var receipt: TextView
     private lateinit var grant: TextView
     private lateinit var setup: Button
@@ -78,7 +79,7 @@ class CommandTestActivity : Activity() {
         body.addView(grant)
         setup = button("Set up accessibility") { AccessibilitySetup.openSettings(this) }
         body.addView(setup)
-        body.addView(text("Tap Listen, say “click Next”, then pause. Try “click Previous” or “click Show status”; these run automatically. Focus the text field and say “type hello world”. Tap Stop or say “stop listening”.", 15))
+        body.addView(text("Tap Listen, say “click Next”, then pause. Try “click Next, click Previous, click Show status” as one phrase; each runs in order. Say “show controls” to see numbered targets. Focus the text field and say “type hello world”. Tap Stop or say “stop listening”.", 15))
         listen = button("Listen") { trigger() }
         body.addView(listen)
         listenerStatus = text("", 13)
