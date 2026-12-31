@@ -52,6 +52,7 @@ class CaptureService : Service() {
     private var windows: WindowManager? = null
     private var chip: StatusChip? = null
     private var overlayRoot: LinearLayout? = null
+    private var edgeGlow: EdgeGlowOverlay? = null
     private var proposalPanel: ProposalPanel? = null
     private var pending: ClickProposal? = null
     private var pendingVisual: OcrSelection? = null
@@ -60,7 +61,7 @@ class CaptureService : Service() {
     private var visualWatcher: Runnable? = null
     private data class Options(
         val title: String, val labels: List<String>, val current: () -> Boolean,
-        val select: (Int, () -> Unit) -> Boolean
+        val select: (Int, () -> Unit) -> Boolean, val bounds: List<ControlBounds?> = emptyList()
     )
     private var options: Options? = null
     private var hintExpires = 0L
@@ -206,14 +207,31 @@ class CaptureService : Service() {
         val manager = checkNotNull(context.getSystemService(WindowManager::class.java))
         windows = manager
         at(ListenerStage.HUD)
+        val glow = EdgeGlowOverlay(context)
+        edgeGlow = glow
+        val glowParams = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            title = "Actwire edge lighting"
+        }
         val view = StatusChip(context, ::toggle, ::openSettingsFromHud)
+        view.onSwipe = { upper -> hudPresentation?.moveToEdge(upper) }
         chip = view
-        val root = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.END }
+        val root = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
         overlayRoot = root
-        root.addView(view, LinearLayout.LayoutParams(dp(context, 56), dp(context, HudLayout.HEIGHT)).apply { gravity = Gravity.END })
         val panel = ProposalPanel(context, ::confirmProposal, ::cancelProposal, ::openVoiceSetup) { hudPresentation?.relayout() }
         proposalPanel = panel
-        root.addView(panel, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(context, 8) })
+        root.addView(panel, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(context, 8) })
+        root.addView(view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(context, HudLayout.HEIGHT)))
         hudPresentation = FloatingHudPresentation(root, view, panel, manager, main) { error ->
             if (!shuttingDown) { stage = ListenerStage.HUD; startupFailed(error) }
         }
@@ -225,19 +243,29 @@ class CaptureService : Service() {
             }
         })
         val params = WindowManager.LayoutParams(
-            dp(context, 56), WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            dp(context, HudLayout.IDLE_WIDTH), WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.END
-            x = dp(context, 8)
-            y = dp(context, 8)
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            y = dp(context, 16)
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
             title = "Actwire microphone control"
         }
         at(ListenerStage.ATTACH)
+        manager.addView(glow, glowParams)
         manager.addView(root, params)
     }
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        edgeGlow?.refreshLayout()
+        hudPresentation?.relayout()
+    }
     private fun fixtureOverlayHidden(hidden: Boolean) {
+        edgeGlow?.let { glow ->
+            if (hidden) glow.visibility = View.GONE
+            else if (handle != 0L) glow.update(Native.phase(handle), lastLevel)
+        }
         overlayRoot?.let { root ->
             val params = root.layoutParams as? WindowManager.LayoutParams ?: return@let
             if (hidden) params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
@@ -306,6 +334,7 @@ class CaptureService : Service() {
         lastLevel = level
         val phase = Native.phase(handle)
         hudPresentation?.update(phase, level, transcript)
+        if (activeFixture == null) edgeGlow?.update(phase, level)
         activeFixture?.let { fixture ->
             fixture.captureUpdate(phase, transcript)
             pending?.let { fixture.showProposal(it) }
@@ -370,6 +399,7 @@ class CaptureService : Service() {
         hintExpires = 0L
         hintPage = 0
         proposalPanel?.clear()
+        edgeGlow?.clearBadges()
         activeFixture?.clearProposal()
     }
     private fun reportProposal(message: String, duration: Long = 6_000L) {
@@ -519,21 +549,32 @@ class CaptureService : Service() {
     }
 
     private fun controls(service: ActwireAccessibilityService, snapshot: Snapshot, items: List<Control>,
-                         explicitNavigation: Boolean = false) =
-        Options("Controls", items.map { it.label }, { service.stillCurrent(snapshot) }) { index, done ->
+                         explicitNavigation: Boolean = false,
+                         bounds: Map<Int, ControlBounds> = emptyMap()) =
+        Options("Controls", items.map { it.label }, { service.stillCurrent(snapshot) }, { index, done ->
             val result = service.numbered(snapshot, items[index].id)
             if (result.proposal == null) { reportProposal(result.message); true }
             else chooseProposal(service, result.proposal, done, explicitNavigation)
-        }
+        }, items.map { bounds[it.id] })
 
     private fun showHintPage(list: Options, requested: Int = 0) {
         val pages = EverydayPolicy.pageCount(list.labels.size)
         val page = requested.coerceIn(0, pages - 1)
         Diagnostics.record(this, "Showing ${list.labels.size} choices • page ${page + 1}")
         val range = EverydayPolicy.pageRange(list.labels.size, page) ?: return
-        val lines = range.mapIndexed { index, offset -> "${index + 1}. ${list.labels[offset]}" }
-        reportProposal(lines.joinToString("\n", "${list.title} ${page + 1}/$pages · say “two” or a name\n",
-            if (pages > 1) "\nNext page / Previous page" else ""), 15_000L)
+        val pageLabels = range.map { list.labels[it] }
+        val badges = range.mapIndexedNotNull { index, offset ->
+            list.bounds.getOrNull(offset)?.takeIf { it.isValid }?.let { ControlBadge(index + 1, it) }
+        }
+        val lines = pageLabels.mapIndexed { index, label -> "${index + 1}. $label" }
+        clearProposal()
+        proposalPanel?.choices(list.title, pageLabels, page, pages)
+        if (activeFixture == null) edgeGlow?.setBadges(badges)
+        activeFixture?.showResult(lines.joinToString("\n", "${list.title} ${page + 1}/$pages · say “two” or a name\n",
+            if (pages > 1) "\nNext page / Previous page" else ""))
+        val task = Runnable { clearProposal() }
+        hideResult = task
+        main.postDelayed(task, 15_000L)
         options = list
         hintExpires = SystemClock.elapsedRealtime() + 15_000L
         hintPage = page
@@ -616,9 +657,9 @@ class CaptureService : Service() {
                 val hits = EverydayPolicy.best(reply, list.labels.indices.toList()) { list.labels[it] }
                 if (!looksCompound(finalText) && hits.isNotEmpty()) {
                     if (hits.size == 1) return list.select(hits.single(), sequenceDone)
-                    showHintPage(Options(list.title, hits.map { list.labels[it] }, list.current) { i, done ->
+                    showHintPage(Options(list.title, hits.map { list.labels[it] }, list.current, { i, done ->
                         list.select(hits[i], done)
-                    })
+                    }, hits.map { list.bounds.getOrNull(it) }))
                     return true
                 }
                 if (command == VoiceCommand.Unknown && plan == LocalPlan.None) {
@@ -642,10 +683,10 @@ class CaptureService : Service() {
                         })
                         return true
                     }
-                    val screen = service.discover()
-                    val matches = screen?.let { EverydayPolicy.best(plan.app, it.controls) { c -> c.label } }.orEmpty()
+                    val screen = service.discoverWithBounds()
+                    val matches = screen?.let { EverydayPolicy.best(plan.app, it.snapshot.controls) { c -> c.label } }.orEmpty()
                     if (screen == null || matches.isEmpty()) { reportProposal("No matching app or control."); return true }
-                    val choices = controls(service, screen, matches, explicitNavigation = true)
+                    val choices = controls(service, screen.snapshot, matches, explicitNavigation = true, bounds = screen.bounds)
                     if (matches.size == 1 && NavigationPolicy.strongMatch(plan.app, matches.single().label)) return choices.select(0, sequenceDone)
                     showHintPage(choices)
                     return true
@@ -662,9 +703,9 @@ class CaptureService : Service() {
                     offer(result.proposal); return false
                 }
                 LocalPlan.Show -> {
-                    val snapshot = service.discover()
-                    if (snapshot == null) reportProposal("No eligible visible accessibility controls. Say scan screen for optional OCR.")
-                    else showHintPage(controls(service, snapshot, snapshot.controls, explicitNavigation = true))
+                    val discovery = service.discoverWithBounds()
+                    if (discovery == null) reportProposal("No eligible visible accessibility controls. Say scan screen for optional OCR.")
+                    else showHintPage(controls(service, discovery.snapshot, discovery.snapshot.controls, explicitNavigation = true, bounds = discovery.bounds))
                     return true
                 }
                 LocalPlan.PageNext, LocalPlan.PagePrevious, is LocalPlan.Number -> {
@@ -685,10 +726,10 @@ class CaptureService : Service() {
                     val result = service.propose(command.text)
                     val proposal = result.proposal
                     if (proposal?.choice?.isExact != true && ClickDecision.preflight(command.text)) {
-                        val screen = service.discover()
-                        if (screen != null) {
-                            val hits = EverydayPolicy.best(reply, screen.controls) { it.label }
-                            val choices = controls(service, screen, hits, explicitNavigation = true)
+                        val discovery = service.discoverWithBounds()
+                        if (discovery != null) {
+                            val hits = EverydayPolicy.best(reply, discovery.snapshot.controls) { it.label }
+                            val choices = controls(service, discovery.snapshot, hits, explicitNavigation = true, bounds = discovery.bounds)
                             if (hits.size == 1 && NavigationPolicy.strongMatch(reply, hits.single().label)) return choices.select(0, sequenceDone)
                             if (hits.isNotEmpty()) { showHintPage(choices); return true }
                         }
@@ -755,10 +796,13 @@ class CaptureService : Service() {
                 if (exact.isNotEmpty()) exact else if (ranked.valid && ranked.id in 1..snapshot.lines.size) listOf(snapshot.lines[ranked.id-1]) else emptyList()
             }
             if (lines.isEmpty()) { reportProposal("OCR found text but no matching target. Say scan screen."); return@scan }
-            val options = Options("Visual · OCR", lines.map { it.text }, { VisualOcr.window(service)==snapshot.window && SystemClock.elapsedRealtime()<snapshot.expires }) { index, _ ->
+            val options = Options("Visual · OCR", lines.map { it.text }, { VisualOcr.window(service)==snapshot.window && SystemClock.elapsedRealtime()<snapshot.expires }, { index, _ ->
                 offerVisual(OcrSelection(snapshot, lines[index]))
                 false
-            }
+            }, lines.map {
+                val w = snapshot.window.bounds
+                ControlBounds(w.left + it.box.left, w.top + it.box.top, w.left + it.box.right, w.top + it.box.bottom)
+            })
             showHintPage(options)
             watchVisual(service, snapshot.window)
         }
@@ -893,6 +937,11 @@ class CaptureService : Service() {
         }
         overlayRoot?.let { try { windows?.removeViewImmediate(it) } catch (_: RuntimeException) {} }
         overlayRoot = null
+        edgeGlow?.let {
+            it.dispose()
+            try { windows?.removeViewImmediate(it) } catch (_: RuntimeException) {}
+        }
+        edgeGlow = null
         hudPresentation?.dispose()
         hudPresentation = null
         proposalPanel = null

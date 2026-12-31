@@ -1,12 +1,12 @@
 package com.pylotlight.actwire
 
 import android.content.Context
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
-import android.view.HapticFeedbackConstants
 import android.widget.FrameLayout
 import org.bloodlang.ui.BloodView
 
@@ -16,10 +16,13 @@ internal class StatusChip(context: Context, private val tap: (() -> Unit)?, priv
     private var phase = Native.IDLE
     private var level = 0
     private val gesture = RubyGesture()
+    private var pointer = -1
     private var downX = 0f
     private var downY = 0f
-    private var pointer = -1
+    private var downRawY = 0f
+    private var swiping = false
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
+    var onSwipe: ((Boolean) -> Unit)? = null
     private val longPress = Runnable {
         if (gesture.hold()) performLongClick()
     }
@@ -72,26 +75,44 @@ internal class StatusChip(context: Context, private val tap: (() -> Unit)?, priv
             MotionEvent.ACTION_DOWN -> {
                 gesture.down()
                 pointer = event.getPointerId(0)
-                downX = event.x; downY = event.y
+                downX = event.x; downY = event.y; downRawY = event.rawY
+                swiping = onSwipe != null
                 removeCallbacks(longPress)
                 if (hold != null) postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
             }
             MotionEvent.ACTION_MOVE -> {
                 val index = event.findPointerIndex(pointer)
-                if (index < 0 || kotlin.math.abs(event.getX(index) - downX) > slop ||
-                    kotlin.math.abs(event.getY(index) - downY) > slop) cancelGesture()
+                if (index < 0) {
+                    cancelGesture()
+                } else {
+                    val movedX = kotlin.math.abs(event.getX(index) - downX)
+                    val movedY = kotlin.math.abs(event.getY(index) - downY)
+                    if (movedX > slop || movedY > slop) {
+                        removeCallbacks(longPress)
+                        gesture.cancel()
+                    }
+                }
             }
             MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> cancelGesture()
             MotionEvent.ACTION_UP -> {
                 removeCallbacks(longPress)
                 val valid = event.x >= 0 && event.y >= 0 && event.x < width && event.y < height
-                if (gesture.up(valid)) performClick()
+                val distance = event.rawY - downRawY
+                val threshold = maxOf(slop * 3, RubyUi.dp(context, 32))
+                val wasSwiping = swiping
+                swiping = false
+                if (wasSwiping && onSwipe != null && kotlin.math.abs(distance) >= threshold) {
+                    cancelGesture()
+                    onSwipe?.invoke(distance < 0)
+                } else if (gesture.up(valid)) {
+                    performClick()
+                }
                 pointer = -1
             }
         }
         return true
     }
-    private fun cancelGesture() { removeCallbacks(longPress); gesture.cancel(); pointer = -1 }
+    private fun cancelGesture() { removeCallbacks(longPress); gesture.cancel(); swiping = false; pointer = -1 }
     override fun onDetachedFromWindow() { cancelGesture(); super.onDetachedFromWindow() }
     override fun performClick(): Boolean {
         if (tap == null) return false

@@ -34,58 +34,60 @@ fn active(p: actwire.core.Phase) -> bool {
     p == .Listening || p == .Preview || p == .Requesting || p == .Processing
 }
 
-// Native ruby facets, the same visual mark at every state. No bitmap or
-// synthetic audio. The facet brightness follows actual capture; preview is labelled.
+// Idle leaves the area around the lens transparent, retaining a 48 dp tap target.
 fn draw(s: Status, mut v: ui.View<Msg>) {
-    let ink = ui.Color.srgb(249u8, 242u8, 248u8, 1.0)
-    let muted = ui.Color.srgb(200u8, 183u8, 204u8, 1.0)
-    let amber = s.phase == .Failed || s.phase == .Processing || s.phase == .Requesting
-    let accent = if amber { ui.Color.srgb(255u8, 199u8, 123u8, 1.0) } else { ui.Color.srgb(255u8, 128u8, 157u8, 1.0) }
     let brief = std.text.from_utf8_slice(s.transcript[0u64..s.transcript_len]) ?? ""
     let compact = s.phase == .Idle && brief.len() == 0u64
-    // Isolated gem when idle. No outer/inner circle borders or ring outlines.
-    let panel = if compact { v.style(ui.Style { pad: ui.Insets.all(4.0) }) }
-        else { v.style(ui.Style {
-            bg: .Some(ui.Color.srgb(24u8, 19u8, 29u8, 0.91)),
-            radius: 28.0,
-            pad: ui.Insets.all(4.0),
-        }) }
-    let label_style = v.style(ui.Style { color: .Some(if amber { accent } else { ink }), font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD) })
-    let brief_style = v.style(ui.Style { color: .Some(muted), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
+    let ink = ui.Color.srgb(250u8, 248u8, 255u8, 1.0)
+    let amber = s.phase == .Failed || s.phase == .Processing || s.phase == .Requesting
+    let warm = ui.Color.srgb(255u8, 200u8, 123u8, 1.0)
+    let panel = v.style(ui.Style {
+        bg: .Some(ui.Color.srgb(15u8, 14u8, 24u8, if compact { 0.0 } else { 0.80 })),
+        border: .Some(ui.Color.srgb(232u8, 224u8, 255u8, if compact { 0.0 } else { 0.30 })),
+        border_w: 1.0,
+        radius: 24.0,
+        pad: ui.Insets.all(3.0),
+    })
+    let label_style = v.style(ui.Style { color: .Some(if amber { warm } else { ink }), font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD) })
+    let brief_style = v.style(ui.Style { color: .Some(ui.Color.srgb(222u8, 216u8, 238u8, 1.0)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
     let label = match s.phase {
         .Idle => "Ready · mic off", .Preview => "Preview · mic off",
-        .Listening => "Listening · stop", .Requesting => "Preparing",
+        .Listening => "Listening · Stop", .Requesting => "Preparing",
         .Processing => "Finishing", .Failed => "Retry · mic off"
     }
-    v.row("ruby_hud", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 4.0, style: panel }) { mut v =>
-        v.canvas("ruby", ui.Size { w: 44.0, h: 44.0 }) { mut c, _ =>
-            // The facets themselves breathe; microphone level modulates
-            // brightness rather than creating another surrounding ring.
-            let live = if s.phase == .Listening { 0.45 * s.pulse + 0.55 * s.level }
-                else if s.phase == .Preview { s.pulse } else { 0.0 }
-            let shine = (91.0 + 60.0 * live).to_u8()
-            let highlight = 0.70 + 0.30 * live
-            let tip = ui.canvas.Pt.new(22.0, 7.0)
-            let left = ui.canvas.Pt.new(11.0, 23.0)
-            let lower_left = ui.canvas.Pt.new(12.0, 30.0)
-            let base = ui.canvas.Pt.new(22.0, 36.0)
-            let lower_right = ui.canvas.Pt.new(32.0, 30.0)
-            let right = ui.canvas.Pt.new(33.0, 23.0)
-            let mid = ui.canvas.Pt.new(22.0, 24.0)
-            c.tri_solid(tip, left, mid, ui.Color.srgb(255u8, shine, 128u8, 1.0), 0u32)
-            c.tri_solid(tip, mid, right, ui.Color.srgb(179u8, 33u8, 83u8, 1.0), 0u32)
-            c.tri_solid(left, lower_left, mid, ui.Color.srgb(238u8, 48u8, 98u8, 1.0), 0u32)
-            c.tri_solid(lower_left, base, mid, ui.Color.srgb(194u8, 34u8, 79u8, 1.0), 0u32)
-            c.tri_solid(mid, base, lower_right, ui.Color.srgb(115u8, 19u8, 55u8, 1.0), 0u32)
-            c.tri_solid(mid, lower_right, right, ui.Color.srgb(152u8, 24u8, 65u8, 1.0), 0u32)
-            c.line(ui.canvas.Pt.new(19.0, 13.0), ui.canvas.Pt.new(14.5, 20.0), ui.canvas.StrokeStyle { width: 1.5, ink: ui.Color.srgb(255u8, 205u8, 218u8, highlight), caps: ui.CAP_ROUND })
-            c.line(ui.canvas.Pt.new(14.0, 23.0), ui.canvas.Pt.new(14.5, 27.0), ui.canvas.StrokeStyle { width: 1.0, ink: ui.Color.srgb(255u8, 161u8, 183u8, 0.8), caps: ui.CAP_ROUND })
-
+    v.row("voice_dock", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 8.0, style: panel }) { mut v =>
+        v.canvas("glass_ruby", ui.Size { w: 40.0, h: 40.0 }) { mut c, _ =>
+            let center = ui.canvas.Pt.new(20.0, 20.0)
+            let live = s.phase == .Listening || s.phase == .Preview
+            let level = if s.phase == .Listening { s.level } else { 0.0 }
+            let lift = if live { 0.14 + s.pulse * 0.12 + level * 0.26 } else { 0.0 }
+            // A smoked translucent lens with cool edge refraction and a warm, fine rim.
+            c.arc(center, 10.0, 0.0, 6.28318, ui.canvas.StrokeStyle { width: 19.0, ink: ui.Color.srgb(18u8, 16u8, 30u8, if compact { 0.56 } else { 0.44 }) })
+            for i in 0u32..6u32 {
+                let t = i.to_f32()
+                c.arc(center, 18.5 - t * 1.2, 0.0, 6.28318, ui.canvas.StrokeStyle { width: 2.0, ink: ui.Color.srgb(255u8, 128u8, 178u8, (0.11 + lift * 0.36) / (1.0 + t)) })
+            }
+            c.arc(center, 18.8, 0.0, 6.28318, ui.canvas.StrokeStyle { width: 0.9, ink: ui.Color.srgb(235u8, 224u8, 255u8, if compact { 0.42 } else { 0.52 }) })
+            c.arc(center, 17.5, 0.48, 2.24, ui.canvas.StrokeStyle { width: 1.5, ink: ui.Color.srgb(112u8, 204u8, 255u8, 0.32 + lift * 0.95), caps: ui.CAP_ROUND })
+            c.arc(center, 17.8, 3.68, 4.98, ui.canvas.StrokeStyle { width: 1.2, ink: ui.Color.srgb(255u8, 245u8, 250u8, 0.80), caps: ui.CAP_ROUND })
+            let north = ui.canvas.Pt.new(20.0, 9.0)
+            let west = ui.canvas.Pt.new(11.5, 20.5)
+            let east = ui.canvas.Pt.new(28.5, 20.5)
+            let south = ui.canvas.Pt.new(20.0, 31.0)
+            let joint = ui.canvas.Pt.new(19.0, 19.0)
+            c.tri_solid(north, west, joint, ui.Color.srgb(255u8, 139u8, 173u8, 0.94), 0u32)
+            c.tri_solid(north, joint, east, ui.Color.srgb(250u8, 62u8, 121u8, 0.85), 0u32)
+            c.tri_solid(west, joint, south, ui.Color.srgb(212u8, 26u8, 90u8, 0.92), 0u32)
+            c.tri_solid(joint, east, south, ui.Color.srgb(158u8, 32u8, 105u8, 0.85), 0u32)
+            c.line(ui.canvas.Pt.new(18.0, 12.5), ui.canvas.Pt.new(14.0, 18.0), ui.canvas.StrokeStyle { width: 1.2, ink: ui.Color.srgb(255u8, 229u8, 235u8, 0.93), caps: ui.CAP_ROUND })
+            if live {
+                c.ring(center, 18.5, -1.5708, 4.71238, 0.12 + 0.88 * level, ui.canvas.StrokeStyle { width: 1.8, ink: ui.Color.srgb(255u8, 126u8, 166u8, 0.95), caps: ui.CAP_ROUND })
+            }
         }
         if !compact {
-            v.col("hud_words", ui.Box { w: .Fill, h: .Hug, justify: .Center, gap: 4.0 }) { mut v =>
+            v.col("hud_words", ui.Box { w: .Hug, h: .Hug, justify: .Center, gap: 2.0 }) { mut v =>
                 v.text("state", label, label_style)
-                if brief.len() > 0u64 { v.text_box("brief", brief, .Fill, .Hug, brief_style) }
+                if brief.len() > 0u64 { v.text("brief", brief, brief_style) }
             }
         }
     }

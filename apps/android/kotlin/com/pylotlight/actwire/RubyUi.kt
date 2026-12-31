@@ -38,6 +38,20 @@ internal object RubyUi {
             cornerRadius = dp(c, radius).toFloat()
             setStroke(dp(c, 1).coerceAtLeast(1), stroke)
         }
+    fun glassPanel(c: Context, radius: Int = 20): GradientDrawable =
+        GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(Color.argb(214, 24, 21, 38), Color.argb(228, 13, 12, 22))
+        ).apply {
+            cornerRadius = dp(c, radius).toFloat()
+            setStroke(dp(c, 1).coerceAtLeast(1), Color.argb(74, 232, 222, 255))
+        }
+    fun glassBadge(c: Context): GradientDrawable =
+        GradientDrawable().apply {
+            setColor(Color.argb(148, 72, 34, 62))
+            cornerRadius = dp(c, 999).toFloat()
+            setStroke(dp(c, 1).coerceAtLeast(1), Color.argb(110, 255, 148, 188))
+        }
     fun card(c: Context, accent: Boolean = false): LinearLayout = LinearLayout(c).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(c, 16), dp(c, 16), dp(c, 16), dp(c, 16))

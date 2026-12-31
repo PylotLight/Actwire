@@ -5,6 +5,7 @@ import android.app.KeyguardManager
 import android.content.Intent
 import android.content.ComponentName
 import android.content.pm.PackageManager
+import android.graphics.Rect
 import android.net.Uri
 import android.os.SystemClock
 import android.os.Bundle
@@ -285,10 +286,11 @@ class ActwireAccessibilityService : AccessibilityService() {
         return navigation(node, pkg, text, ancestors, isHomeApp(pkg))
     }
 
-    private data class Scan(val snapshot: Snapshot, val selected: AccessibilityNodeInfo?)
+    private data class Scan(val snapshot: Snapshot, val selected: AccessibilityNodeInfo?, val bounds: Map<Int, ControlBounds> = emptyMap())
+    internal data class Discovery(val snapshot: Snapshot, val bounds: Map<Int, ControlBounds>)
     /** Retain no AccessibilityNodeInfo beyond the synchronous confirmed click. */
     @Suppress("DEPRECATION")
-    private fun scan(target: Control? = null, discovery: Boolean = false): Scan? {
+    private fun scan(target: Control? = null, discovery: Boolean = false, collectBounds: Boolean = false): Scan? {
         if (current !== this || connection == 0L) return null
         if (getSystemService(KeyguardManager::class.java)?.isKeyguardLocked != false) return null
         val allWindows = windows ?: return null
@@ -309,6 +311,8 @@ class ActwireAccessibilityService : AccessibilityService() {
                 } catch (_: Exception) { "" }
                 val launcher = !fixture && isHomeApp(pkg)
                 val controls = mutableListOf<Control>()
+                val bounds = if (collectBounds) mutableMapOf<Int, ControlBounds>() else null
+                val scratchRect = if (collectBounds) Rect() else null
                 var nodes = 0
                 var invalid = false
                 var fixtureRoots = 0
@@ -346,6 +350,11 @@ class ActwireAccessibilityService : AccessibilityService() {
                             val kind = if (fixture) NavigationKind.NONE else navigation(node, pkg, text, ancestors, launcher)
                             val control = Control(controls.size + 1, path, text, viewId, node.className?.toString().orEmpty(), kind)
                             controls.add(control)
+                            if (scratchRect != null && bounds != null) {
+                                node.getBoundsInScreen(scratchRect)
+                                val b = ControlBounds(scratchRect.left, scratchRect.top, scratchRect.right, scratchRect.bottom)
+                                if (b.isValid) bounds[control.id] = b
+                            }
                             if (target == control) selected = AccessibilityNodeInfo.obtain(node)
                         }
                     }
@@ -363,7 +372,7 @@ class ActwireAccessibilityService : AccessibilityService() {
                 if (invalid || (fixture && (fixtureRoots != 1 || CommandTestActivity.current?.token != fixtureToken))) return null
                 val snap = Snapshot(connection, pkg, window.id, if (fixture) "Actwire command test" else appLabel.ifBlank { pkg }, controls.toList(), fixtureToken)
                 success = true
-                return Scan(snap, selected)
+                return Scan(snap, selected, bounds?.toMap().orEmpty())
             } finally { root.recycle() }
         } finally {
             if (!success) selected?.recycle()
@@ -576,6 +585,9 @@ class ActwireAccessibilityService : AccessibilityService() {
     }
 
     internal fun discover(): Snapshot? = scan(discovery = true)?.snapshot?.takeIf { it.controls.isNotEmpty() }
+    internal fun discoverWithBounds(): Discovery? = scan(discovery = true, collectBounds = true)
+        ?.takeIf { it.snapshot.controls.isNotEmpty() }
+        ?.let { Discovery(it.snapshot, it.bounds) }
     internal fun stillCurrent(snapshot: Snapshot): Boolean = scan()?.snapshot == snapshot
     internal fun numbered(snapshot: Snapshot, number: Int): ProposalResult {
         val fresh = scan()?.snapshot ?: return ProposalResult(null, "Screen unavailable or protected. Nothing clicked.")

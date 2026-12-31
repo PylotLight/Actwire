@@ -10,7 +10,14 @@ import android.widget.LinearLayout
 /** Display-only layout state. No command, recording or permission can originate
  * here. The complete transcript remains with the existing capture service. */
 internal data class HudLayout(val width: Int, val phase: Int, val brief: String) {
-    companion object { const val HEIGHT = 56 }
+    companion object {
+        const val HEIGHT = 48
+        const val IDLE_WIDTH = 72
+        const val PANEL_WIDTH = 344
+    }
+
+    fun dockWidth(available: Int, hasPanel: Boolean): Int =
+        minOf(available, if (hasPanel) PANEL_WIDTH else width)
 }
 
 internal class HudPresentation {
@@ -31,8 +38,8 @@ internal class HudPresentation {
     fun layout(now: Long): HudLayout {
         val brief = if (now < until) summarize(latest) else ""
         val width = when {
-            brief.isNotBlank() -> 224
-            phase == Native.IDLE -> 56
+            brief.isNotBlank() -> 264
+            phase == Native.IDLE -> HudLayout.IDLE_WIDTH
             phase == Native.LISTENING || phase == Native.PREVIEW -> 160
             else -> 184
         }
@@ -40,10 +47,10 @@ internal class HudPresentation {
     }
     fun expiry(now: Long) = (until - now).coerceAtLeast(0L)
     private fun summarize(s: String): String {
-        // A bounded two-line tail, not the former full transcript panel.
+        // A single line below the status. Reserve room for wide glyphs.
         val text = s.trim().replace(Regex("\\s+"), " ")
         val count = text.codePointCount(0, text.length)
-        val start = text.offsetByCodePoints(0, (count - 32).coerceAtLeast(0))
+        val start = text.offsetByCodePoints(0, (count - 16).coerceAtLeast(0))
         return (if (start > 0) "…" else "") + text.substring(start)
     }
 }
@@ -56,6 +63,7 @@ internal class FloatingHudPresentation(
     private val main: Handler, private val onWindowError: (RuntimeException) -> Unit
 ) {
     private val model = HudPresentation()
+    private var top = false
     private var level = 0
     private var layout = model.layout(SystemClock.elapsedRealtime())
     private val expire = Runnable { applyLayout(model.layout(SystemClock.elapsedRealtime())) }
@@ -69,25 +77,33 @@ internal class FloatingHudPresentation(
     }
     private fun applyLayout(next: HudLayout) {
         layout = next
-        chip.update(next.phase, level, next.brief)
+        relayout()
+    }
+    fun moveToEdge(upper: Boolean) {
+        top = upper
         relayout()
     }
     fun relayout() {
         val c = root.context
-        val available = (c.resources.displayMetrics.widthPixels - RubyUi.dp(c, 16)).coerceAtLeast(RubyUi.dp(c, 56))
-        val chipWidth = minOf(RubyUi.dp(c, layout.width), available)
-        val panelWidth = if (panel.visibility == View.VISIBLE) minOf(RubyUi.dp(c, 328), available) else 0
-        val width = maxOf(chipWidth, panelWidth)
+        val available = (c.resources.configuration.screenWidthDp - 24).coerceAtLeast(HudLayout.IDLE_WIDTH)
+        val hasPanel = panel.visibility == View.VISIBLE
+        val width = RubyUi.dp(c, layout.dockWidth(available, hasPanel))
+        // A choice prompt takes the place of the echoed command.
+        val brief = if (hasPanel) panel.hint else layout.brief
+        chip.update(layout.phase, level, brief)
         val child = chip.layoutParams as? LinearLayout.LayoutParams ?: return
-        if (child.width != chipWidth || child.height != RubyUi.dp(c, HudLayout.HEIGHT)) {
-            child.width = chipWidth
-            child.height = RubyUi.dp(c, HudLayout.HEIGHT)
-            child.gravity = Gravity.END
+        val height = RubyUi.dp(c, if (brief.isBlank()) HudLayout.HEIGHT else 56)
+        if (child.height != height) {
+            child.height = height
             chip.layoutParams = child
         }
         val params = root.layoutParams as? WindowManager.LayoutParams ?: return
-        if (root.isAttachedToWindow && params.width != width) {
+        val edge = Gravity.CENTER_HORIZONTAL or (if (top) Gravity.TOP else Gravity.BOTTOM)
+        val marginY = RubyUi.dp(c, if (top) 12 else 16)
+        if (root.isAttachedToWindow && (params.width != width || params.gravity != edge || params.y != marginY)) {
             params.width = width
+            params.gravity = edge
+            params.y = marginY
             try { windows.updateViewLayout(root, params) } catch (e: RuntimeException) { onWindowError(e) }
         }
     }
