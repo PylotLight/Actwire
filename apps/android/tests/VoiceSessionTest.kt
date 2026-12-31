@@ -28,6 +28,8 @@ fun main() {
     val gate = UtteranceGate()
     check(gate.accept(1)); check(!gate.accept(1)); check(gate.accept(2)); check(!gate.accept(1))
     check(VoiceCommand.parse("Click next.") == VoiceCommand.Click("Click next."))
+    check(VoiceCommand.parse("Select Chamber") == VoiceCommand.Click("click Chamber"))
+    check(VoiceCommand.parse("Say select two") == VoiceCommand.Type("select two"))
     check(VoiceCommand.parse("Say hello world.") == VoiceCommand.Type("hello world."))
     check(VoiceCommand.parse("type click Next") == VoiceCommand.Type("click Next"))
     check(VoiceCommand.parse("stop listening!") == VoiceCommand.Stop)

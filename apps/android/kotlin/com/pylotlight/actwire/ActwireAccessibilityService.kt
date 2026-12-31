@@ -345,16 +345,19 @@ class ActwireAccessibilityService : AccessibilityService() {
         return if (performGlobalAction(GLOBAL_ACTION_BACK)) "Android accepted Back." else "Android rejected Back."
     }
 
-    internal fun openApp(name: String): String {
-        if (!unlocked()) return "Device locked or accessibility unavailable."
+    internal fun apps(name: String): List<Pair<String, ComponentName>> {
+        if (!unlocked()) return emptyList()
         val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val candidates = packageManager.queryIntentActivities(launcher, 0).filter {
             it.activityInfo.exported && it.activityInfo.enabled && it.activityInfo.applicationInfo.enabled &&
                 !EverydayPolicy.blockedPackage(it.activityInfo.packageName)
         }.map { it.loadLabel(packageManager).toString() to ComponentName(it.activityInfo.packageName, it.activityInfo.name) }
-        val exact = EverydayPolicy.exactLaunch(name, candidates)
-        if (exact.size != 1) return if (exact.isEmpty()) "No installed launchable app named “$name”." else "More than one app named “$name”; use its unique launcher label."
-        val component = exact.single()
+        return EverydayPolicy.best(name, candidates.distinctBy { it.second }) { it.first }
+    }
+
+    internal fun openApp(app: Pair<String, ComponentName>): String {
+        val (name, component) = app
+        if (app !in apps(name)) return "App changed or unavailable. Try again."
         if (!unlocked()) return "Device locked; nothing opened."
         return try {
             startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(component)

@@ -47,6 +47,7 @@ class MainActivity : Activity() {
         button(body, "Open command test page").setOnClickListener {
             startActivity(Intent(this, CommandTestActivity::class.java))
         }
+        button(body, "View diagnostic log").setOnClickListener { showDiagnostics() }
         body.addView(label("Local English speech recognition. The preview never records. Tap the floating chip to see live words while speaking; no audio or transcript is saved or sent off-device. Optional accessibility clicks require a separate physical confirmation.", 15))
         body.addView(label("Local visual preview (not the floating listener)", 13))
         indicator = StatusChip(this, null)
@@ -80,6 +81,7 @@ class MainActivity : Activity() {
                 return@setOnClickListener
             }
             if (!ready()) {
+                Diagnostics.record(this, "Enable blocked • mic=${audioGranted()} notifications=${notificationGranted()} overlay=${Settings.canDrawOverlays(this)}")
                 Toast.makeText(this, "Grant microphone, notification and floating-control permissions first", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
@@ -87,6 +89,7 @@ class MainActivity : Activity() {
             try {
                 startForegroundService(Intent(this, CaptureService::class.java).setAction(CaptureService.ENABLE))
             } catch (e: RuntimeException) {
+                Diagnostics.record(this, "Service start failed • ${Diagnostics.failure(e)}")
                 ListenerStartup.failed(ListenerStage.REQUEST, e)
                 Toast.makeText(this, ListenerStartup.status.line(), Toast.LENGTH_LONG).show()
             }
@@ -98,6 +101,32 @@ class MainActivity : Activity() {
         body.addView(status)
         body.addView(label("Tap the floating chip to start listening (maximum 10 minutes), tap again to stop. First use prepares the bundled offline model. The final transcript remains in the chip until the next session or disable. Pause after a command. Say open <app>, go home, scroll down, show controls, click an exact visible label, type or say into a focused plain-text field, or stop listening. The persistent notification can disable it. Locking your phone stops it. No service auto-starts on boot.", 14))
         setContentView(scroll)
+    }
+    private fun showDiagnostics() {
+        val entries = TextView(this).apply {
+            setPadding(dp(20), dp(12), dp(20), dp(12))
+            textSize = 13f
+            setTextIsSelectable(true)
+        }
+        val scroll = ScrollView(this).apply { addView(entries) }
+        fun reload() {
+            entries.text = "Last 150 events on this device, newest first. No audio or spoken text.\n\n" +
+                Diagnostics.read(this)
+            scroll.scrollTo(0, 0)
+        }
+        reload()
+        val dialog = android.app.AlertDialog.Builder(this)
+            .setTitle("Diagnostic log")
+            .setView(scroll)
+            .setPositiveButton("Done", null)
+            .setNeutralButton("Refresh", null)
+            .setNegativeButton("Clear", null)
+            .show()
+        dialog.getButton(android.content.DialogInterface.BUTTON_NEUTRAL).setOnClickListener { reload() }
+        dialog.getButton(android.content.DialogInterface.BUTTON_NEGATIVE).setOnClickListener {
+            Diagnostics.clear(this)
+            reload()
+        }
     }
     override fun onStart() {
         super.onStart()

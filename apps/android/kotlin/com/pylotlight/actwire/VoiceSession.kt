@@ -60,6 +60,8 @@ internal sealed interface VoiceCommand {
                     return Type(payload)
                 return Unknown
             }
+            val alias = Regex("^(?:select|choose|pick)\\s+(.+)$", RegexOption.IGNORE_CASE).matchEntire(trimmed)
+            if (alias != null) return Click("click " + alias.groupValues[1])
             return if (Regex("^(click|tap|press)\\s+.+$", RegexOption.IGNORE_CASE).matches(trimmed)) Click(trimmed) else Unknown
         }
     }

@@ -29,8 +29,48 @@ internal object EverydayPolicy {
     fun customComposer(pkg: String, identity: String): Boolean =
         chatApp(pkg) && composerId.containsMatchIn(identity) && !sensitiveField(identity)
     fun normLabel(value: String) = value.trim().replace(Regex("\\s+"), " ").lowercase(Locale.ROOT)
-    fun <T> exactLaunch(label: String, candidates: List<Pair<String, T>>): List<T> =
-        candidates.filter { normLabel(it.first) == normLabel(label) }.map { it.second }.distinct()
+    private val separators = Regex("[^\\p{L}\\p{N}]+")
+    private fun words(label: String) = normLabel(label).split(separators).filter { it.isNotEmpty() }
+
+    // Keep ties in display order. Never break a tie by launcher or tree order.
+    fun <T> best(query: String, candidates: List<T>, label: (T) -> String): List<T> {
+        val parts = words(query)
+        val key = parts.joinToString("")
+        if (key.isEmpty()) return emptyList()
+        val matches = mutableListOf<T>()
+        var highest = 1
+        for (candidate in candidates) {
+            val name = label(candidate)
+            val tokens = words(name)
+            val compact = tokens.joinToString("")
+            val score = when {
+                normLabel(name) == normLabel(query) -> 6
+                compact == key -> 5
+                key in tokens -> 4
+                key.length < 3 -> 0
+                compact.startsWith(key) -> 3
+                tokens.any { it.startsWith(key) } -> 2
+                compact.contains(key) -> 1
+                else -> 0
+            }
+            if (score < highest) continue
+            if (score > highest) matches.clear()
+            highest = score
+            matches.add(candidate)
+        }
+        return matches
+    }
+
+    fun option(text: String): String {
+        val value = normLabel(text).trimEnd('.', '!', '?')
+        return value.replaceFirst(Regex("^(?:(?:click|tap|press|select|choose|pick|open) )?(?:the )?(?:(?:option|number|item) )?"), "")
+    }
+    fun number(value: String): Int? {
+        val names = listOf("one","two","three","four","five","six","seven","eight","nine","ten")
+        val ordinals = listOf("first","second","third","fourth","fifth","sixth","seventh","eighth","ninth","tenth")
+        val index = maxOf(names.indexOf(value), ordinals.indexOf(value.removeSuffix(" one")))
+        return value.toIntOrNull() ?: if (index >= 0) index + 1 else null
+    }
     fun pageCount(total: Int) = (total + 9) / 10
     fun pageRange(total: Int, page: Int): IntRange? =
         if (total > 0 && page in 0 until pageCount(total)) (page * 10) until minOf(total, (page + 1) * 10) else null

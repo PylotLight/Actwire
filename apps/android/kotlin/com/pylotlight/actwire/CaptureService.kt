@@ -53,7 +53,11 @@ class CaptureService : Service() {
     private var overlayRoot: LinearLayout? = null
     private var proposalPanel: ProposalPanel? = null
     private var pending: ClickProposal? = null
-    private var hintSnapshot: Snapshot? = null
+    private data class Options(
+        val title: String, val labels: List<String>, val current: () -> Boolean,
+        val select: (Int, () -> Unit) -> Boolean
+    )
+    private var options: Options? = null
     private var hintExpires = 0L
     private var hintPage = 0
     private var sequenceCancel: (() -> Unit)? = null
@@ -78,7 +82,10 @@ class CaptureService : Service() {
 
     private val screenOff = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action == Intent.ACTION_SCREEN_OFF) stopSelf()
+            if (intent.action == Intent.ACTION_SCREEN_OFF) {
+                Diagnostics.record(this@CaptureService, "Screen off • stopping listener")
+                stopSelf()
+            }
         }
     }
     override fun onBind(intent: Intent?): IBinder? = null
@@ -158,6 +165,7 @@ class CaptureService : Service() {
         return START_NOT_STICKY
     }
     private fun startupFailed(reason: String) {
+        Diagnostics.record(this, "Startup failed • ${stage.name} • $reason")
         shuttingDown = true
         ListenerStartup.failed(stage, reason)
         Log.e("ActwireListener", "${stage.name}: $reason")
@@ -165,6 +173,7 @@ class CaptureService : Service() {
         stopSelf()
     }
     private fun startupFailed(error: Throwable) {
+        Diagnostics.record(this, "Startup failed • ${stage.name} • ${Diagnostics.failure(error)}")
         shuttingDown = true
         ListenerStartup.failed(stage, error)
         Log.e("ActwireListener", "${stage.name}: ${ListenerStartup.status.reason}")
@@ -302,7 +311,10 @@ class CaptureService : Service() {
     }
     private fun toggle() {
         if (shuttingDown || handle == 0L) return
-        capture?.let { it.requestStop(discardSpeech = true); sequenceCancel?.invoke(); return }
+        capture?.let {
+            Diagnostics.record(this, "Stop requested by tap")
+            it.requestStop(discardSpeech = true); sequenceCancel?.invoke(); return
+        }
         // Tapping the listening chip while a proposal is pending never confirms it.
         if (pending != null) { cancelProposal(); return }
         clearProposal()
@@ -310,13 +322,29 @@ class CaptureService : Service() {
             stopSelf()
             return
         }
+        startCapture(SystemClock.elapsedRealtime() + MAX_CAPTURE_MS, 0)
+    }
+    private fun startCapture(deadline: Long, attempt: Int) {
         val epoch = Native.request(handle)
         if (epoch == 0L) return
-        val session = Capture(epoch)
-        transcript = ""
+        val session = Capture(epoch, deadline, attempt)
+        Diagnostics.record(this, "Capture $epoch • " + if (attempt == 0) "starting" else "retry $attempt of 2")
+        transcript = if (attempt == 0) "" else "Restarting listener…"
         capture = session
         updatePhase()
-        Thread(session, "actwire-pcm").start()
+        if (attempt == 0) Thread(session, "actwire-pcm").start()
+        else main.postDelayed({
+            if (capture !== session || shuttingDown || handle == 0L) return@postDelayed
+            if (!session.isRunning() || SystemClock.elapsedRealtime() >= deadline ||
+                checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED ||
+                getSystemService(android.os.PowerManager::class.java)?.isInteractive != true) {
+                Diagnostics.record(this, "Capture $epoch • retry cancelled")
+                capture = null
+                transcript = ""
+                Native.cancel(handle)
+                updatePhase()
+            } else Thread(session, "actwire-pcm").start()
+        }, attempt * 600L)
     }
     private fun clearProposal() {
         expiry?.let { main.removeCallbacks(it) }
@@ -324,21 +352,23 @@ class CaptureService : Service() {
         expiry = null
         hideResult = null
         pending = null
-        hintSnapshot = null
+        options = null
         hintExpires = 0L
         hintPage = 0
         proposalPanel?.clear()
         activeFixture?.clearProposal()
     }
     private fun reportProposal(message: String, duration: Long = 6_000L) {
+        Diagnostics.outcome(message)?.let { Diagnostics.record(this, it) }
         clearProposal()
         proposalPanel?.result(message)
         activeFixture?.showResult(message)
-        val task = Runnable { proposalPanel?.clear(); activeFixture?.clearProposal(); hintSnapshot = null; hintExpires = 0L; hideResult = null }
+        val task = Runnable { clearProposal() }
         hideResult = task
         main.postDelayed(task, duration)
     }
     private fun offer(proposal: ClickProposal) {
+        Diagnostics.record(this, "Awaiting physical confirmation • ${proposal.choice.status}")
         clearProposal()
         pending = proposal
         proposalPanel?.proposal(proposal)
@@ -440,14 +470,22 @@ class CaptureService : Service() {
         return true
     }
 
-    private fun showHintPage(snapshot: Snapshot, page: Int) {
-        val range = EverydayPolicy.pageRange(snapshot.controls.size, page)
-        if (range == null) { reportProposal("No more controls. Say show controls again."); return }
-        val pages = EverydayPolicy.pageCount(snapshot.controls.size)
-        val lines = range.mapIndexed { index, offset -> "${index + 1}. ${snapshot.controls[offset].label}" }
-        reportProposal(lines.joinToString("\n", "Controls ${page + 1}/$pages · say click number…\n",
-            if (pages > 1) "\nSay next controls / previous controls" else ""), 15_000L)
-        hintSnapshot = snapshot
+    private fun controls(service: ActwireAccessibilityService, snapshot: Snapshot, items: List<Control>) =
+        Options("Controls", items.map { it.label }, { service.stillCurrent(snapshot) }) { index, _ ->
+            val result = service.numbered(snapshot, items[index].id)
+            if (result.proposal == null) { reportProposal(result.message); true }
+            else { offer(result.proposal); false }
+        }
+
+    private fun showHintPage(list: Options, requested: Int = 0) {
+        val pages = EverydayPolicy.pageCount(list.labels.size)
+        val page = requested.coerceIn(0, pages - 1)
+        Diagnostics.record(this, "Showing ${list.labels.size} choices • page ${page + 1}")
+        val range = EverydayPolicy.pageRange(list.labels.size, page) ?: return
+        val lines = range.mapIndexed { index, offset -> "${index + 1}. ${list.labels[offset]}" }
+        reportProposal(lines.joinToString("\n", "${list.title} ${page + 1}/$pages · say “two” or a name\n",
+            if (pages > 1) "\nNext page / Previous page" else ""), 15_000L)
+        options = list
         hintExpires = SystemClock.elapsedRealtime() + 15_000L
         hintPage = page
     }
@@ -463,7 +501,8 @@ class CaptureService : Service() {
         }
         // A type/say payload remains literal; never parse it as a sequence or hint.
         val plan = if (command is VoiceCommand.Type) LocalPlan.None else ClickDecision.plan(finalText)
-        if (command == VoiceCommand.Unknown && plan == LocalPlan.None) {
+        Diagnostics.record(this, "Command • " + if (plan == LocalPlan.None) command.javaClass.simpleName else plan.javaClass.simpleName)
+        if (options == null && command == VoiceCommand.Unknown && plan == LocalPlan.None) {
             reportProposal("Try open <app>, show controls, type <words>, go home, scroll down, or stop listening.")
             return true
         }
@@ -474,13 +513,62 @@ class CaptureService : Service() {
             return false
         }
         return try {
+            val list = options
+            val reply = EverydayPolicy.option(finalText)
+            if (list != null && command !is VoiceCommand.Type &&
+                (plan == LocalPlan.None || plan is LocalPlan.Number || plan is LocalPlan.Open ||
+                    plan == LocalPlan.PageNext || plan == LocalPlan.PagePrevious)) {
+                if (reply == "cancel" || reply == "never mind") { clearProposal(); return true }
+                if (SystemClock.elapsedRealtime() >= hintExpires || !list.current()) {
+                    reportProposal("Choices changed or expired. Ask again."); return true
+                }
+                if (plan == LocalPlan.PageNext || plan == LocalPlan.PagePrevious) {
+                    showHintPage(list, hintPage + if (plan == LocalPlan.PageNext) 1 else -1)
+                    return true
+                }
+                val number = (plan as? LocalPlan.Number)?.number ?: EverydayPolicy.number(reply)
+                if (number != null) {
+                    val index = EverydayPolicy.pageRange(list.labels.size, hintPage)?.elementAtOrNull(number - 1)
+                    if (index == null) { showHintPage(list, hintPage); return true }
+                    return list.select(index, sequenceDone)
+                }
+                val hits = EverydayPolicy.best(reply, list.labels.indices.toList()) { list.labels[it] }
+                if (!looksCompound(finalText) && hits.isNotEmpty()) {
+                    if (hits.size == 1) return list.select(hits.single(), sequenceDone)
+                    showHintPage(Options(list.title, hits.map { list.labels[it] }, list.current) { i, done ->
+                        list.select(hits[i], done)
+                    })
+                    return true
+                }
+                if (command == VoiceCommand.Unknown && plan == LocalPlan.None) {
+                    showHintPage(list, hintPage); return true
+                }
+            }
             when (plan) {
                 is LocalPlan.Sequence -> {
                     if (!startSequence(plan.steps, service, sequenceDone))
                         reportProposal("Multi-action sequences are limited to the local test page. Nothing clicked.")
                     return true
                 }
-                is LocalPlan.Open -> return runRoute(sequenceDone) { service.openApp(plan.app) }
+                is LocalPlan.Open -> {
+                    val apps = service.apps(plan.app)
+                    if (apps.size == 1) return runRoute(sequenceDone) { service.openApp(apps.single()) }
+                    if (apps.isNotEmpty()) {
+                        showHintPage(Options("Which app?", apps.map { (name, component) ->
+                            if (apps.count { it.first == name } > 1) "$name (${component.packageName})" else name
+                        }, { service.apps(plan.app) == apps }) { i, done ->
+                            runRoute(done) { service.openApp(apps[i]) }
+                        })
+                        return true
+                    }
+                    val screen = service.discover()
+                    val matches = screen?.let { EverydayPolicy.best(plan.app, it.controls) { c -> c.label } }.orEmpty()
+                    if (screen == null || matches.isEmpty()) { reportProposal("No matching app or control."); return true }
+                    val choices = controls(service, screen, matches)
+                    if (matches.size == 1) return choices.select(0, sequenceDone)
+                    showHintPage(choices)
+                    return true
+                }
                 is LocalPlan.Maps -> return runRoute(sequenceDone) { service.searchMaps(plan.place) }
                 LocalPlan.Home -> return runRoute(sequenceDone) { service.goHome() }
                 LocalPlan.Back -> return runRoute(sequenceDone) { service.goBack() }
@@ -494,29 +582,14 @@ class CaptureService : Service() {
                 LocalPlan.Show -> {
                     val snapshot = service.discover()
                     if (snapshot == null) reportProposal("No eligible visible controls. Try focusing the app or exact label.")
-                    else showHintPage(snapshot, 0)
+                    else showHintPage(controls(service, snapshot, snapshot.controls))
                     return true
                 }
-                LocalPlan.PageNext, LocalPlan.PagePrevious -> {
-                    val snapshot = hintSnapshot
-                    if (snapshot == null || SystemClock.elapsedRealtime() >= hintExpires || !service.stillCurrent(snapshot)) {
-                        reportProposal("Screen changed or controls expired. Say show controls again.")
-                    } else showHintPage(snapshot, hintPage + if (plan == LocalPlan.PageNext) 1 else -1)
+                LocalPlan.PageNext, LocalPlan.PagePrevious, is LocalPlan.Number -> {
+                    reportProposal("Say show controls first.")
                     return true
                 }
                 LocalPlan.Hide -> { reportProposal("Control numbers hidden."); return true }
-                is LocalPlan.Number -> {
-                    val snapshot = hintSnapshot
-                    if (snapshot == null || SystemClock.elapsedRealtime() >= hintExpires) {
-                        reportProposal("Say show controls first. Nothing clicked."); return true
-                    }
-                    val range = EverydayPolicy.pageRange(snapshot.controls.size, hintPage)
-                    val index = range?.elementAtOrNull(plan.number - 1)
-                    if (index == null) { reportProposal("No such control on this page."); return true }
-                    val result = service.numbered(snapshot, snapshot.controls[index].id)
-                    if (result.proposal == null) { reportProposal(result.message); return true }
-                    offer(result.proposal); return false
-                }
                 LocalPlan.None -> Unit
             }
             when (command) {
@@ -529,6 +602,15 @@ class CaptureService : Service() {
                     }
                     val result = service.propose(command.text)
                     val proposal = result.proposal
+                    if (proposal?.choice?.isExact != true && ClickDecision.preflight(command.text)) {
+                        val screen = service.discover()
+                        if (screen != null) {
+                            val hits = EverydayPolicy.best(reply, screen.controls) { it.label }
+                            val choices = controls(service, screen, hits)
+                            if (hits.size == 1) return choices.select(0, sequenceDone)
+                            if (hits.isNotEmpty()) { showHintPage(choices); return true }
+                        }
+                    }
                     if (proposal == null) { reportProposal(result.message); true }
                     else if (proposal.snapshot.fixtureToken != 0L && proposal.choice.isExact) {
                         reportProposal(service.confirm(proposal)); true
@@ -539,9 +621,14 @@ class CaptureService : Service() {
                 }
                 else -> true
             }
-        } catch (_: Exception) { reportProposal("No eligible action; outcome unverified."); false }
+        } catch (e: Exception) {
+            Diagnostics.record(this, "Command failed • ${Diagnostics.failure(e)}")
+            reportProposal("No eligible action; outcome unverified.")
+            false
+        }
     }
     private fun showVoiceSetup(state: AccessibilitySetup.State) {
+        Diagnostics.record(this, "Accessibility unavailable • ${state.name}")
         clearProposal()
         proposalPanel?.setupRequired(state)
         activeFixture?.showSetup(state)
@@ -568,6 +655,7 @@ class CaptureService : Service() {
         reportProposal(answer)
     }
     override fun onDestroy() {
+        Diagnostics.record(this, "Listener service stopped")
         shuttingDown = true
         sequenceCancel?.invoke()
         clearProposal()
@@ -595,9 +683,14 @@ class CaptureService : Service() {
         ListenerStartup.stopped()
         super.onDestroy()
     }
-    private inner class Capture(private val epoch: Long) : Runnable {
+    private inner class Capture(private val epoch: Long, private val deadline: Long, private val attempt: Int) : Runnable {
+        private val began = SystemClock.elapsedRealtime()
+        private fun event(detail: String) {
+            Diagnostics.record(this@CaptureService, "Capture $epoch +${SystemClock.elapsedRealtime() - began}ms • $detail")
+        }
         private val lock = Any()
         @Volatile private var cancelled = false
+        @Volatile private var stopRequested = false
         @Volatile private var discard = false
         @Volatile private var captureDone = false
         @Volatile var executingSequence = false
@@ -611,6 +704,10 @@ class CaptureService : Service() {
         private var record: AudioRecord? = null
 
         fun requestStop(discardSpeech: Boolean = true) {
+            stopRequested = true
+            stopWorkers(discardSpeech)
+        }
+        private fun stopWorkers(discardSpeech: Boolean) {
             if (discardSpeech) discard = true
             cancelled = true
             synchronized(lock) {
@@ -715,10 +812,12 @@ class CaptureService : Service() {
                     }
                 } catch (e: Exception) {
                     asrFailed = !discard
-                    requestStop()
+                    if (asrFailed) event("Speech failed • ${Diagnostics.failure(e)} • queued=${queue.size}")
+                    stopWorkers(true)
                 } catch (e: LinkageError) {
                     asrFailed = !discard
-                    requestStop()
+                    if (asrFailed) event("Speech library failed • ${Diagnostics.failure(e)}")
+                    stopWorkers(true)
                 } finally {
                     initialized.countDown()
                     try { if (vad != 0L) Native.vadClose(vad) }
@@ -756,17 +855,36 @@ class CaptureService : Service() {
                     check(mic.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "Mic did not start" }
                     mic
                 }
-                val started = SystemClock.elapsedRealtime()
+                var lastRead = SystemClock.elapsedRealtime()
+                var nextStatus = lastRead
+                var silenced = false
                 var last = 0L
-                while (!cancelled && SystemClock.elapsedRealtime() - started < MAX_CAPTURE_MS) {
-                    val read = active.read(pcm, 0, pcm.size, AudioRecord.READ_BLOCKING)
+                while (!cancelled && SystemClock.elapsedRealtime() < deadline) {
+                    val read = active.read(pcm, 0, pcm.size, AudioRecord.READ_NON_BLOCKING)
                     if (read < 0) {
                         if (cancelled) break
+                        event("AudioRecord.read returned $read")
                         error("PCM read failed")
                     }
-                    if (read == 0) continue
+                    if (read == 0) {
+                        check(SystemClock.elapsedRealtime() - lastRead < 2_000L) { "PCM stalled" }
+                        Thread.sleep(12)
+                        continue
+                    }
+                    lastRead = SystemClock.elapsedRealtime()
+                    if (Build.VERSION.SDK_INT >= 29 && lastRead >= nextStatus) {
+                        nextStatus = lastRead + 2_000L
+                        // A silenced recorder can still return successful reads.
+                        val muted = try { active.activeRecordingConfiguration?.isClientSilenced }
+                            catch (_: RuntimeException) { null }
+                        if (muted != null && muted != silenced) {
+                            silenced = muted
+                            event(if (muted) "Android silenced microphone input" else "Android restored microphone input")
+                        }
+                    }
                     if (!success) {
                         success = true
+                        event("Receiving audio")
                         main.post { if (capture === this && handle != 0L && Native.started(handle, epoch)) updatePhase() }
                     }
                     val now = SystemClock.elapsedRealtime()
@@ -797,8 +915,10 @@ class CaptureService : Service() {
                 cancelled = true
             } catch (e: Exception) {
                 failure = !cancelled
+                if (failure) event("Capture failed • ${Diagnostics.failure(e)} • queued=${queue.size}")
             } catch (e: LinkageError) {
                 failure = !cancelled
+                if (failure) event("Audio library failed • ${Diagnostics.failure(e)}")
             } finally {
                 synchronized(lock) {
                     record?.let {
@@ -820,13 +940,21 @@ class CaptureService : Service() {
                 // Never wait for model inference on the UI thread. A disabled service drops results.
                 asrThread.join()
                 while (true) { (queue.poll() ?: break).fill(0) }
-                val failed = asrFailed || failure || (!success && !cancelled)
+                val failed = asrFailed || failure
+                if (!failed) event(if (SystemClock.elapsedRealtime() >= deadline) "Time limit reached" else "Stopped")
                 main.post {
                     if (capture !== this || handle == 0L) return@post
                     sequenceCancel?.invoke()
                     capture = null
-                    if (failed) {
+                    if (failed && !stopRequested && pending == null && attempt < 2 &&
+                        SystemClock.elapsedRealtime() < deadline && !shuttingDown) {
+                        startCapture(deadline, attempt + 1)
+                        return@post
+                    }
+                    if (failed && !stopRequested) {
                         transcript = ""
+                        reportProposal(if (asrFailed) "Speech recognition stopped. Tap to retry."
+                            else "Audio capture stopped. Tap to retry.")
                         Native.fail(handle, epoch)
                     } else if (hadCapture) {
                         Native.complete(handle, epoch)

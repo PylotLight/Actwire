@@ -19,6 +19,12 @@ adb shell am start -n com.pylotlight.actwire/.MainActivity
 
 Set `BLOOD=/path/to/blood` if it is not on PATH; `ANDROID_NDK_HOME` can override the default SDK subdirectory. Build script stages integrity-verified host files from the workspace lock (Blood v0.0.28, commit c3b7430d145ebedb7248e0b92a86780d14c8c211), then builds the separately loaded BloodASR library and bundles the SHA-256-verified English model and upstream notices. Building needs internet access for those pinned inputs; the installed app does not request INTERNET permission. It then links the UI shared library; aapt2, javac (upstream BloodView only), kotlinc (Actwire platform host), d8 (including kotlin-stdlib.jar) and apksigner package a locally signed development APK. The development signing key stays under ignored `build/`. Actwire platform integration is Kotlin; unchanged upstream BloodView/Accessibility/Editor Java sources are required by Blood's native Android host. JNI C is a thin ABI bridge. Kotlin stdlib is Apache-2.0. Build Tools 36.1.0 is required for a Kotlin 2.2-compatible D8 (at least 8.10.21). Upstream Blood and UI source are MIT-licensed (Copyright 2026 Anomaly); include the license notice when distributing upstream-derived binaries. No third-party host files are committed here.
 
+## Inspecting failures
+
+Open **View diagnostic log** on the main screen after a failure. **Refresh** shows recent activity. **Clear** removes the saved history. Actwire keeps the latest 150 timestamped events in private app storage across restarts. Entries include capture attempts, Android audio errors, recognition failures, command categories, and selection outcomes. They exclude audio, spoken text, app and control labels, and raw exception messages.
+
+For a microphone problem, look for the capture number and elapsed time. A stalled read, a full speech queue, or a recognition failure can trigger up to two retries within the original ten-minute session. On Android 10 and later the log also records when Android reports silencing or restoring input during successful reads.
+
 ## What the controls do
 
 - **Preview animation**: local UI only, never starts the microphone; tap again to return to idle.
@@ -42,11 +48,11 @@ The prior builds excluded launchers, all system apps, browsers and chat apps by 
 
 | Speak after tapping Listen | What Android requests |
 |---|---|
-| Open Telegram / Open Discord / Open Spotify | Launch exactly one installed, exported activity whose launcher label matches; duplicate names abstain. |
+| Open Discord / Open Disc | Prefer the exact launcher name, then the best partial match. Ties show numbered choices. If no app matches, try eligible visible controls. |
 | Go home / Go back | Android global Home/Back on an unlocked device. |
 | Scroll down / Scroll up | Scroll exactly one eligible visible scrollable accessibility container; ambiguity abstains. |
 | Show controls / Next controls / Previous controls | Ten numbered controls per page from a complete bounded snapshot; numbers are page-relative. |
-| Click number two / Click Search | Revalidate the current snapshot and propose the actual label; physically confirm third-party actions. |
+| Select Chamber / Click Search | Match eligible visible controls by full or partial name. While choices are visible, say “two”, “the second one”, “open two”, a more specific name, or “cancel”. Third-party clicks require physical confirmation. |
 | Type hello there / Say hello there | Insert into the already-focused eligible editable field, preserving text and selection; never submit. |
 | Send message / Send it / Click Send | Propose an exact visible Send control; physical confirmation required. |
 | Search maps for Sydney Airport | Standard geo search intent for the named place; inspect the result and start any route manually. |
