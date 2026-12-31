@@ -21,3 +21,22 @@
 Native `blood test` on host initially refused because Clang is not installed; VM is a real execution test, not native machine code. Apple app linking/signing and permission/shortcut/window behaviour still need the actual Mac. Android native linking, full APK packaging/signing, install, capture/overlay lifecycle and GPU operation still need the Android SDK/NDK and a physical ARM64 device. Before claiming the POC is usable, run the platform-specific manual tests in the relevant app README.
 
 No cloud credentials, private inputs, model weights, binaries, build caches or signing keys are shipped. No CI workflow is added.
+
+## M1 streaming speech update (31 December 2026)
+
+The original Mac preview HUD was confirmed running by Lochy before this change. The new mic/transcript path has not yet been tried on his Mac. No device-connected Android test was available. The shared engine was built and tested as real native code (not the Blood VM).
+
+| Check | Result |
+|---|---|
+| Pinned BloodASR source + English model digest | Verified source checkout and exact 30,389,548-byte SHA-256-pinned weights |
+| Linux ASR engine build entry (Blood 0.0.28, Clang 19) | Passed, native cdylib with generated C ABI |
+| `tools/test-asr.py` against pinned 6.42-second English speech fixture | Passed two independent open/live/final/close cycles; 11 nonempty live partial responses each, exact final transcript; 0.44s model preparation on cloud |
+| macOS app Blood check / lint / VM tests | Passed; lint zero findings, 2/2 VM tests |
+| Mac app ARM64 release IR | Passed, 75 shards; Apple SDK/native host linking not tested |
+| Android app Blood check / VM / ARM64 release IR | Passed, 2/2 tests and 73 shards |
+| Android JNI / Kotlin / D8 | Strict C syntax against generated ASR header and JNI; Kotlin 2.2.21 compiled against SDK35, D8 8.10.21 generated dex; 17 exact static JNI descriptors |
+| Android transcript reducer | JVM tests passed for interim replacement, committed revisions, final result and invalid offset |
+| App build scripts / Info.plist | Shell syntax and plist parsed; Android missing-SDK diagnostic verified |
+| ASR native Mac/Android linking | Pending Apple SDK/NDK; no full platform library or package produced in cloud |
+
+The recognition library processes PCM16 in RAM, and UI previews are not an action trigger. The Linux test confirms genuine inference and finalization, not physical-device performance. Follow each platform README to rebuild, exercise explicit microphone consent and test actual partials/final text, normal stop, cancellation, no-network capture, and permission denial before M2 device actions. No CI workflow added.

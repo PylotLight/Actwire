@@ -13,12 +13,19 @@ BLOOD=${BLOOD:-blood}
 HERE=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 ROOT=$(CDPATH='' cd -- "$HERE/../.." && pwd)
 APP="$ROOT/dist/macos/Actwire.app"
-mkdir -p "$APP/Contents/MacOS"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Frameworks" "$APP/Contents/Resources"
 cd "$ROOT"
 "$BLOOD" pkg fetch
+ASR="$ROOT/dist/macos/asr"
+BLOOD="$BLOOD" sh "$ROOT/tools/build-asr.sh" macos "$ASR"
+cp "$ASR/libactwire_asr.dylib" "$APP/Contents/Frameworks/"
+cp "$ASR/small" "$APP/Contents/Resources/"
+mkdir -p "$APP/Contents/Resources/BloodASR"
+cp "$ASR/LICENSE" "$ASR/NOTICE" "$ASR/THIRD-PARTY.md" "$APP/Contents/Resources/BloodASR/"
 "$BLOOD" build actwire.macos.main --release -o "$APP/Contents/MacOS/Actwire"
 cp "$HERE/Info.plist" "$APP/Contents/Info.plist"
 plutil -lint "$APP/Contents/Info.plist"
+codesign --force --sign - "$APP/Contents/Frameworks/libactwire_asr.dylib"
 codesign --force --sign - "$APP"
-codesign --verify --strict "$APP"
+codesign --verify --deep --strict "$APP"
 printf '%s\n' "Built $APP" "Start with: open \"$APP\""

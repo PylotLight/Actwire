@@ -10,7 +10,7 @@ pub fn load(vm: u64, reserved: u64) -> i32 needs { Bridge } {
     Bridge.register(vm)
 }
 
-// The service posts a phase and a 0–100 level only. No raw microphone data arrives in the UI.
+// The service posts phase, level and UTF-8 speech preview. No raw microphone data arrives in the UI.
 const STATUS_EVENT: i32 = 1001
 
 @derive(Copy, Eq)
@@ -21,6 +21,8 @@ struct Status {
     phase: actwire.core.Phase = .Idle
     level: f32 = 0.0
     pulse: f32 = 0.0
+    transcript: [u8; 512] = [0u8; 512]
+    transcript_len: u64 = 0u64
 }
 
 struct SurfaceSession {
@@ -44,7 +46,9 @@ fn draw(s: Status, mut v: ui.View<Msg>) {
     let text = v.style(ui.Style { color: .Some(ink), font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD) })
     let l = actwire.core.Listener { phase: s.phase, epoch: 0u64 }
     let label = l.label()
-    v.row("chip", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 12.0, style: panel }) { mut v =>
+    let transcript = std.text.from_utf8_slice(s.transcript[0u64..s.transcript_len]) ?? ""
+    v.col("chip", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 4.0, style: panel }) { mut v =>
+      v.row("status_row", ui.Box { w: .Fill, h: .Fixed(44.0), align: .Center, justify: .Center, gap: 12.0 }) { mut v =>
         v.canvas("drop", ui.Size { w: 44.0, h: 44.0 }) { mut c, _ =>
             let center = ui.canvas.Pt.new(22.0, 24.0)
             // A small ruby drop under a breathing ring: idle has no animation.
@@ -62,6 +66,17 @@ fn draw(s: Status, mut v: ui.View<Msg>) {
             }
         }
         v.text("state", label, text)
+      }
+      if transcript.len() > 0u64 {
+          let speech = v.style(ui.Style { color: .Some(ink), font: ui.Font.sized(14.0, ui.FACE_REGULAR) })
+          v.text_box("speech", transcript, .Fill, .Hug, speech)
+      } else if s.phase == .Listening {
+          v.text("asr_wait", "Speak now · local English", text)
+      } else if s.phase == .Requesting {
+          v.text("asr_loading", "Preparing local speech model…", text)
+      } else if s.phase == .Processing {
+          v.text("asr_finishing", "Finishing transcription…", text)
+      }
     }
 }
 
@@ -94,10 +109,15 @@ pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now: u64, reduce
         .None => { return 0u32 }
     }
     let ev = ui.engine.HostEvent { kind, mods, a, b, t_ns: now }
-    if kind == ui.android.EV_EXTERNAL && a == STATUS_EVENT && text.len() == 2u64 {
+    if kind == ui.android.EV_EXTERNAL && a == STATUS_EVENT && text.len() >= 2u64 {
         session.status.phase = phase_from_code(text[0u64])
         let level = text[1u64]
         session.status.level = if level > 100u8 { 1.0 } else { level.to_f32() / 100.0 }
+        let count = std.num.min(text.len() - 2u64, 512u64)
+        session.status.transcript_len = count
+        for i in 0u64..count {
+            session.status.transcript[i] = text[i + 2u64]
+        }
         session.surface.inner.window.invalidate()
     } else {
         ui.android.route_with(mut session.surface.inner.window, mut session.status, ev, draw, on)

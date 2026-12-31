@@ -55,13 +55,23 @@ cp -R "$ANDROID_UI/host" "$BUILD/native/android/"
 for f in ui_host_abi.h ui_host_abi_gen.h ui_clips.h ui_icons.h ui_ime.h; do cp "$UI/$f" "$BUILD/native/"; done
 cp "$UI/mac/ui_types.h" "$BUILD/native/mac/"
 rm -rf "$BUILD/apk"
-mkdir -p "$BUILD/apk/classes" "$BUILD/apk/lib/arm64-v8a" "$BUILD/apk/gen" "$BUILD/apk/dex"
+mkdir -p "$BUILD/apk/classes" "$BUILD/apk/lib/arm64-v8a" "$BUILD/apk/gen" "$BUILD/apk/dex" "$BUILD/apk/assets/actwire-asr"
+ASR_OUT="$BUILD/asr"
+BLOOD="$BLOOD" "$ROOT/tools/build-asr.sh" android "$ASR_OUT"
+cp "$ASR_OUT/asr.h" "$BUILD/native/asr.h"
+cp "$ASR_OUT/libactwire_asr.so" "$BUILD/apk/lib/arm64-v8a/"
+cp "$ASR_OUT/small" "$BUILD/apk/assets/actwire-asr/"
+for notice in LICENSE NOTICE THIRD-PARTY; do
+    for source in "$ASR_OUT/$notice" "$ASR_OUT/$notice.md"; do
+        if [[ -f "$source" ]]; then cp "$source" "$BUILD/apk/assets/actwire-asr/"; fi
+    done
+done
 "$BLOOD" build actwire.android.main --release --emit cdylib --target android-arm64 -o "$BUILD/apk/lib/arm64-v8a/libactwire.so"
 # Generate R, compile upstream BloodView Java, then the Actwire Kotlin host.
 # D8 packages the Kotlin stdlib with the host; never load it dynamically.
 "$TOOLS/aapt2" compile --dir "$APP/res" -o "$BUILD/apk/res.zip"
 "$TOOLS/aapt2" link -I "$JAR" --manifest "$APP/AndroidManifest.xml" --min-sdk-version 28 --target-sdk-version 35 \
-    --version-code 1 --version-name 0.0.1 --java "$BUILD/apk/gen" -o "$BUILD/apk/unsigned.apk" "$BUILD/apk/res.zip"
+    --version-code 2 --version-name 0.0.2 -A "$BUILD/apk/assets" --java "$BUILD/apk/gen" -o "$BUILD/apk/unsigned.apk" "$BUILD/apk/res.zip"
 sources=()
 while IFS= read -r -d '' source; do sources+=("$source"); done < <(find "$ANDROID_UI/java" "$BUILD/apk/gen" -name '*.java' -print0)
 javac -source 8 -target 8 -classpath "$JAR" -d "$BUILD/apk/classes" "${sources[@]}"
@@ -73,7 +83,7 @@ classes=()
 while IFS= read -r -d '' class; do classes+=("$class"); done < <(find "$BUILD/apk/classes" -name '*.class' -print0)
 "$TOOLS/d8" --release --min-api 28 --lib "$JAR" --output "$BUILD/apk/dex" "${classes[@]}" "$KOTLIN_STDLIB"
 cp "$BUILD/apk/dex/"classes*.dex "$BUILD/apk/"
-(cd "$BUILD/apk" && zip -q unsigned.apk classes*.dex && zip -q -0 unsigned.apk lib/arm64-v8a/libactwire.so)
+(cd "$BUILD/apk" && zip -q unsigned.apk classes*.dex && zip -q -0 unsigned.apk lib/arm64-v8a/*.so)
 "$TOOLS/zipalign" -f -P 16 4 "$BUILD/apk/unsigned.apk" "$BUILD/apk/aligned.apk"
 # Keep a stable local debug key for update installs. Never commit or upload it.
 KEY="$BUILD/actwire-debug.jks"

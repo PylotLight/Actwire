@@ -26,6 +26,9 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.widget.Toast
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /** Platform-only capture and window lifecycle, after visible-activity opt-in. */
 class CaptureService : Service() {
@@ -44,6 +47,9 @@ class CaptureService : Service() {
     private var foreground = false
     private var receiverRegistered = false
     private var shuttingDown = false
+    private var transcript = ""
+    private var lastLevel = 0
+    private var expanded = false
 
     private val screenOff = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -110,7 +116,7 @@ class CaptureService : Service() {
             }
         })
         val params = WindowManager.LayoutParams(
-            dp(context, 228), dp(context, 64), WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            minOf(dp(context, 336), context.resources.displayMetrics.widthPixels - dp(context, 32)).coerceAtLeast(dp(context, 228)), dp(context, 64), WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT
         ).apply {
@@ -127,8 +133,9 @@ class CaptureService : Service() {
         val stop = PendingIntent.getService(this, 2, Intent(this, CaptureService::class.java).setAction(DISABLE), flags)
         val detail = when (phase) {
             Native.LISTENING -> "Listening (max. 30 seconds) — stop any time"
-            Native.REQUESTING -> "Starting microphone"
-            Native.FAILED -> "Microphone unavailable"
+            Native.REQUESTING -> "Preparing local speech model / starting microphone"
+            Native.FAILED -> "Local speech or microphone unavailable"
+            Native.PROCESSING -> "Finishing local transcription; microphone off"
             else -> "Armed; microphone off until you tap the floating chip"
         }
         return Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_stat_actwire)
@@ -136,7 +143,21 @@ class CaptureService : Service() {
             .addAction(R.drawable.ic_stat_actwire, "Disable / stop", stop).setOngoing(true).setOnlyAlertOnce(true).build()
     }
     private fun update(level: Int) {
-        if (handle != 0L) chip?.update(Native.phase(handle), level)
+        if (handle == 0L) return
+        lastLevel = level
+        val phase = Native.phase(handle)
+        chip?.let { view ->
+            val shouldExpand = transcript.isNotEmpty() || phase == Native.LISTENING || phase == Native.PROCESSING || phase == Native.REQUESTING
+            if (expanded != shouldExpand) {
+                expanded = shouldExpand
+                val params = view.layoutParams as? WindowManager.LayoutParams
+                if (params != null) {
+                    params.height = dp(view.context, if (expanded) 128 else 64)
+                    windows?.updateViewLayout(view, params)
+                }
+            }
+            view.update(phase, level, transcript)
+        }
     }
     private fun updatePhase() {
         update(0)
@@ -153,14 +174,16 @@ class CaptureService : Service() {
         val epoch = Native.request(handle)
         if (epoch == 0L) return
         val session = Capture(epoch)
+        transcript = ""
         capture = session
         updatePhase()
         Thread(session, "actwire-pcm").start()
     }
     override fun onDestroy() {
         shuttingDown = true
-        capture?.requestStop()
+        capture?.requestStop(discardSpeech = true)
         capture = null
+        transcript = ""
         if (handle != 0L) {
             Native.cancel(handle)
             Native.close(handle)
@@ -179,9 +202,17 @@ class CaptureService : Service() {
     private inner class Capture(private val epoch: Long) : Runnable {
         private val lock = Any()
         @Volatile private var cancelled = false
+        @Volatile private var discard = false
+        @Volatile private var captureDone = false
+        @Volatile private var asrFailed = false
+        @Volatile private var asrReady = false
+        private val initialized = CountDownLatch(1)
+        // 4,000 samples = 250 ms. Capacity limits transient backlog to the 30-second session.
+        private val queue = ArrayBlockingQueue<ShortArray>(120)
         private var record: AudioRecord? = null
 
-        fun requestStop() {
+        fun requestStop(discardSpeech: Boolean = false) {
+            if (discardSpeech) discard = true
             cancelled = true
             synchronized(lock) {
                 record?.let {
@@ -190,17 +221,80 @@ class CaptureService : Service() {
                 }
             }
         }
+        private fun publish(result: String) {
+            main.post {
+                if (capture !== this || handle == 0L || discard) return@post
+                transcript = result
+                update(lastLevel)
+            }
+        }
+        private fun runAsr() {
+            synchronized(LocalAsr.lock) {
+                var desk = 0L
+                var entered = false
+                val out = ByteArray(128 * 1024)
+                val assembler = Transcript()
+                try {
+                    if (cancelled) return
+                    entered = Native.asrThreadEnter()
+                    check(entered) { "Cannot initialize local ASR runtime" }
+                    desk = LocalAsr.open(this@CaptureService)
+                    if (cancelled) return
+                    Native.asrBegin(desk)
+                    asrReady = true
+                    initialized.countDown()
+                    while (!discard) {
+                        val audio = queue.poll(100, TimeUnit.MILLISECONDS)
+                        if (audio != null) {
+                            try {
+                                val count = Native.asrHear(desk, audio, audio.size, 1, out)
+                                val result = assembler.update(out, count)
+                                if (!discard) publish(result)
+                            } finally {
+                                audio.fill(0)
+                                out.fill(0)
+                            }
+                        } else if (captureDone) {
+                            val count = Native.asrHear(desk, ShortArray(0), 0, 2, out)
+                            val result = assembler.update(out, count)
+                            if (!discard) publish(result)
+                            break
+                        }
+                    }
+                } catch (e: Exception) {
+                    asrFailed = !discard
+                    requestStop()
+                } catch (e: LinkageError) {
+                    asrFailed = !discard
+                    requestStop()
+                } finally {
+                    initialized.countDown()
+                    try { if (desk != 0L) Native.asrClose(desk) }
+                    finally { if (entered) Native.asrThreadLeave() }
+                    out.fill(0)
+                    // Discard any queued audio after failure, service shutdown, or flush.
+                    while (true) { (queue.poll() ?: break).fill(0) }
+                }
+            }
+        }
 
         override fun run() {
             var success = false
             var failure = false
             val pcm = ShortArray(512)
+            val chunk = ShortArray(4000)
+            var used = 0
+            val asrThread = Thread(::runAsr, "actwire-asr")
+            asrThread.start()
             try {
+                while (!cancelled && !initialized.await(100, TimeUnit.MILLISECONDS)) { }
+                if (cancelled) return
+                check(asrReady) { "Local ASR unavailable" }
                 val min = AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
                 check(min > 0) { "No PCM capture buffer" }
                 val active = synchronized(lock) {
                     if (cancelled) return
-                    val mic = AudioRecord(MediaRecorder.AudioSource.MIC, 16000, AudioFormat.CHANNEL_IN_MONO,
+                    val mic = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, 16000, AudioFormat.CHANNEL_IN_MONO,
                         AudioFormat.ENCODING_PCM_16BIT, maxOf(min * 2, 4096))
                     record = mic
                     check(mic.state == AudioRecord.STATE_INITIALIZED) { "Mic unavailable" }
@@ -227,8 +321,30 @@ class CaptureService : Service() {
                         val level = Native.peak(pcm, read)
                         main.post { if (capture === this && handle != 0L) update(level) }
                     }
+                    var at = 0
+                    while (at < read && !discard && !asrFailed) {
+                        val n = minOf(chunk.size - used, read - at)
+                        System.arraycopy(pcm, at, chunk, used, n)
+                        at += n
+                        used += n
+                        if (used == chunk.size) {
+                            val audio = chunk.copyOf()
+                            if (!queue.offer(audio)) {
+                                audio.fill(0)
+                                error("Local ASR cannot keep up")
+                            }
+                            used = 0
+                        }
+                    }
                 }
-            } catch (e: RuntimeException) {
+                if (used > 0 && !discard && !asrFailed) {
+                    val audio = chunk.copyOf(used)
+                    if (!queue.offer(audio)) {
+                        audio.fill(0)
+                        error("Local ASR cannot keep up")
+                    }
+                }
+            } catch (e: Exception) {
                 failure = !cancelled
             } catch (e: LinkageError) {
                 failure = !cancelled
@@ -242,13 +358,24 @@ class CaptureService : Service() {
                     record = null
                 }
                 pcm.fill(0)
-                val failed = failure || (!success && !cancelled)
+                chunk.fill(0)
+                if (failure || !success) discard = true
                 val hadCapture = success
+                if (hadCapture) main.post {
+                    if (capture === this && handle != 0L && Native.stopped(handle, epoch)) updatePhase()
+                }
+                captureDone = true
+                // Never wait for model inference on the UI thread. A disabled service drops results.
+                asrThread.join()
+                while (true) { (queue.poll() ?: break).fill(0) }
+                val failed = asrFailed || failure || (!success && !cancelled)
                 main.post {
                     if (capture !== this || handle == 0L) return@post
                     capture = null
-                    if (failed) Native.fail(handle, epoch)
-                    else if (hadCapture && Native.stopped(handle, epoch)) Native.complete(handle, epoch)
+                    if (failed) {
+                        transcript = ""
+                        Native.fail(handle, epoch)
+                    } else if (hadCapture) Native.complete(handle, epoch)
                     else Native.cancel(handle)
                     updatePhase()
                 }

@@ -1,20 +1,48 @@
 namespace actwire.macos
 
-const W: f32 = 320.0
-const H: f32 = 64.0
+const W: f32 = 560.0
+const H: f32 = 88.0
 const TOGGLE: u32 = 1
 const QUIT: u32 = 2
 const READY_NS: u64 = 1600000000
 
-@derive(Copy)
+extern service Capture {
+    fn start() -> u32 = "actwire_mac_start"
+    fn stop() = "actwire_mac_stop"
+    fn shutdown() = "actwire_mac_shutdown"
+    fn snapshot(mut out: [u8], mut state: u32, mut peak: f32) -> u32 = "actwire_mac_snapshot"
+}
+
+const STARTING: u32 = 1
+const LISTENING: u32 = 2
+const FINISHING: u32 = 3
+const FINAL: u32 = 4
+const FAILED: u32 = 5
+const RESULT_NS: u64 = 12000000000
+
 struct Indicator {
-    phase: actwire.core.Phase
+    state: u32
+    text: str
     pulse: f32
+    peak: f32
     alt: bool
 }
 
+fn busy(state: u32) -> bool { state == STARTING || state == LISTENING || state == FINISHING }
+
+fn state_title(state: u32) -> str {
+    match state {
+        STARTING => "Starting microphone"
+        LISTENING => "Listening · BloodASR"
+        FINISHING => "Finishing transcription"
+        FINAL => "Transcript · local"
+        FAILED => "Actwire needs attention"
+        _ => "Actwire ready"
+    }
+}
+
 fn draw(s: Indicator, mut v: ui.View<u8>) {
-    let active = s.phase == .Preview
+    let active = s.state == LISTENING
     let body = v.style(ui.Style {
         bg: .Some(ui.Color.srgb(19, 21, 30, 0.90)),
         border: .Some(ui.Color.srgb(105, 42, 56, 0.92)),
@@ -39,7 +67,7 @@ fn draw(s: Indicator, mut v: ui.View<u8>) {
             color: ui.Color.srgb(240, 55, 84, 0.70 + 0.30 * s.pulse)
         })
         v.canvas_static("wave", ui.Size { w: 24.0, h: 28.0 }) { mut c =>
-            let q = if active { s.pulse } else { 0.0 }
+            let q = if active { std.num.min(1.0, s.peak * 2.8) } else { 0.0 }
             let ink = ui.Color.srgb(241, 84, 111, 0.52 + 0.48 * q)
             let st = ui.canvas.StrokeStyle { width: 3.0, ink, caps: ui.CAP_ROUND }
             let hi = 4.0 + 8.0 * q
@@ -48,12 +76,12 @@ fn draw(s: Indicator, mut v: ui.View<u8>) {
             c.line(ui.canvas.Pt.new(12.0, 14.0 - hi), ui.canvas.Pt.new(12.0, 14.0 + hi), st)
             c.line(ui.canvas.Pt.new(20.0, 14.0 - lo * 0.65), ui.canvas.Pt.new(20.0, 14.0 + lo * 0.65), st)
         }
-        v.col("copy", ui.Box { w: .Hug, gap: 4.0 }) { mut v =>
-            v.text("state", if active { "Listening preview" } else { "Actwire ready" }, title)
-            v.text("description", if active { "No microphone capture" } else if s.alt { "Ctrl+Shift+F8" } else { "Ctrl+Option+Space" }, sub)
+        v.col("copy", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
+            v.text("state", state_title(s.state), title)
+            let description = if s.state != 0u32 { s.text.clone() } else if s.alt { "Ctrl+Shift+F8 · local speech recognition" } else { "Ctrl+Option+Space · local speech recognition" }
+            v.text_box("description", description, .Fill, .Fixed(40.0), sub)
         }
-        v.space()
-        v.text("action", if active { "Stop" } else { "Start" }, stop)
+        v.text("action", if s.state == LISTENING { "Stop" } else if busy(s.state) { "Cancel" } else if s.state == FINAL || s.state == FAILED { "New" } else { "Start" }, stop)
     }
 }
 
@@ -73,9 +101,7 @@ fn inside(e: ui.engine.HostEvent) -> bool {
     e.a >= 0 && e.b >= 0 && e.a.to_f32() < W * 16.0 && e.b.to_f32() < H * 16.0
 }
 
-fn run() -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Env, std.sys.Stdio } {
-    // The core is intentionally in Preview until a real capture adapter starts successfully.
-    // No microphone is opened by this POC.
+fn run() -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Env, std.sys.Stdio, Capture } {
     let listener = actwire.core.Listener.new()
     let alt = std.sys.Env.var("ACTWIRE_HOTKEY") == .Some("f8")
     let main_vk = if alt { 100u32 } else { 49u32 }
@@ -98,9 +124,10 @@ fn run() -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Env, std.sys.Stdio 
         std.sys.Stdio.eprintln("Actwire: quit shortcut unavailable; stop from Terminal with Ctrl+C")
     }
     defer { if quit_ok { let _ = sh.unregister_hotkey(QUIT) } }
-    std.sys.Stdio.eprintln(if alt { "Actwire: Ctrl+Shift+F8 toggles preview" } else { "Actwire: Ctrl+Option+Space toggles preview" })
-    std.sys.Stdio.eprintln("Ctrl+Option+Shift+Space quits. No microphone capture.")
+    std.sys.Stdio.eprintln(if alt { "Actwire: Ctrl+Shift+F8 toggles microphone" } else { "Actwire: Ctrl+Option+Space toggles microphone" })
+    std.sys.Stdio.eprintln("Ctrl+Option+Shift+Space quits. Recognition runs locally.")
 
+    defer Capture.shutdown()
     let scene = ui.Scene.open<u8>(32u64, W, H)
     defer scene.close()
     scene.prefer(.Instant)
@@ -112,33 +139,64 @@ fn run() -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Env, std.sys.Stdio 
     let dirty = true
     let drew_at: u64 = 0
     let left_down = false
+    let result_until: u64 = 0
+    let state: u32 = 0
+    let epoch: u64 = 0
+    let peak: f32 = 0.0
+    let description = ""
+    let bytes = Vec.filled(136, 0u8)
     position(mut sh)
     sh.set_visible(true)
 
     // Render while visible. Idle has no animation / GPU wake; wait on the native event queue.
     loop {
         let now = std.sys.Clock.now()
-        if listener.phase == .Idle && ready_until != 0u64 && now >= ready_until {
-            ready_until = 0u64
+        // All native statuses are snapshots, and no ASR work runs on the UI thread.
+        let previous = state
+        let length = Capture.snapshot(mut bytes, mut state, mut peak)
+        let next = (try std.text.from_utf8_slice(bytes.view_of()[0..length.to_u64()])).ok() ?? ""
+        if description != next || state != previous {
+            description = next
+            dirty = true
         }
-        let should_show = listener.phase == .Preview || ready_until != 0u64
+        if state != previous {
+            if state == LISTENING && listener.phase == .Requesting { let _ = listener.capture_started(epoch) }
+            if state == FINISHING && listener.phase == .Listening { let _ = listener.capture_stopped(epoch) }
+            if state == FINAL {
+                if listener.phase == .Listening { let _ = listener.capture_stopped(epoch) }
+                let _ = listener.complete(epoch)
+                result_until = now + RESULT_NS
+            }
+            if state == FAILED {
+                let _ = listener.fail(epoch)
+                result_until = now + RESULT_NS
+            }
+            if state == 0u32 { listener.cancel() }
+        }
+        if ready_until != 0u64 && now >= ready_until { ready_until = 0u64 }
+        if result_until != 0u64 && now >= result_until {
+            Capture.stop()
+            result_until = 0u64
+            if state == FINAL || state == FAILED { state = 0u32 }
+        }
+        let should_show = busy(state) || state == FINAL || state == FAILED || ready_until != 0u64
         if should_show != visible {
             if should_show { position(mut sh) }
             sh.set_visible(should_show)
             visible = should_show
             dirty = should_show
         }
-        if visible && (dirty || sh.has_pending_submit() || (listener.phase == .Preview && now - drew_at >= 33000000u64)) {
-            let p = if listener.phase == .Preview { actwire.core.pulse((now - began) / 1000000u64) } else { 0.0 }
+        if visible && (dirty || sh.has_pending_submit() || (busy(state) && now - drew_at >= 33000000u64)) {
+            let p = if busy(state) { actwire.core.pulse((now - began) / 1000000u64) } else { 0.0 }
             scene.invalidate()
-            let kind = scene.step_host_with(Indicator { phase: listener.phase, pulse: p, alt }, mut sh, draw)
+            let kind = scene.step_host_with(Indicator { state, text: description.clone(), pulse: p, peak, alt }, mut sh, draw)
             if !(kind is ui.engine.FrameKind.Idle) || sh.has_pending_submit() {
                 let _ = sh.present(mut scene, kind, false)
             }
             dirty = false
             drew_at = now
         }
-        let wait_ms = if listener.phase == .Preview { 33u64 } else if visible { 100u64 } else { 86400000u64 }
+        let wait_ms = if busy(state) { 33u64 } else if visible { 100u64 } else { 86400000u64 }
         let n = sh.poll(wait_ms, mut ev)
         let quit = for i in 0..n {
             let e = ev[i]
@@ -152,7 +210,14 @@ fn run() -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Env, std.sys.Stdio 
             }
             if e.kind == ui.engine.EV_UP && ui.engine.button_from_mods(e.mods) == .Left { left_down = false }
             if trigger || click {
-                listener.toggle_preview()
+                if busy(state) {
+                    Capture.stop()
+                } else {
+                    if Capture.start() == 1u32 {
+                        epoch = listener.request()
+                        result_until = 0u64
+                    }
+                }
                 began = std.sys.Clock.now()
                 ready_until = 0u64
                 left_down = false
@@ -171,6 +236,6 @@ pub fn main() -> u8 {
             std.sys.Stdio.eprintln("Actwire macOS POC requires Apple Silicon macOS")
             return 2u8
         }
-        provide { ui.WindowHost } { run() }
+        provide { ui.WindowHost, Capture } { run() }
     }
 }

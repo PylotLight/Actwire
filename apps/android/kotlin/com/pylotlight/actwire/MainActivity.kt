@@ -38,7 +38,7 @@ class MainActivity : Activity() {
         body.setPadding(dp(24), dp(24), dp(24), dp(24))
         scroll.addView(body)
         body.addView(label("Actwire", 30))
-        body.addView(label("Android microphone and floating indicator POC. The preview never records. Audio capture discards PCM after measuring level; ASR and phone actions are not integrated.", 15))
+        body.addView(label("Local English speech recognition. The preview never records. Tap the floating chip to see live words while speaking; no audio or transcript is saved or sent off-device. Phone actions are not integrated.", 15))
         indicator = StatusChip(this, null)
         body.addView(indicator, LinearLayout.LayoutParams(dp(228), dp(64)).apply {
             topMargin = dp(20); bottomMargin = dp(8)
@@ -71,7 +71,7 @@ class MainActivity : Activity() {
         }
         status = label("", 14)
         body.addView(status)
-        body.addView(label("Tap the floating chip to start listening (maximum 30 seconds), tap again to stop. The persistent notification can disable it. Locking your phone stops it. No service auto-starts on boot.", 14))
+        body.addView(label("Tap the floating chip to start listening (maximum 30 seconds), tap again to stop. First use prepares the bundled offline model. The final transcript remains in the chip until the next session or disable. The persistent notification can disable it. Locking your phone stops it. No service auto-starts on boot.", 14))
         setContentView(scroll)
     }
     override fun onResume() { super.onResume(); refresh() }

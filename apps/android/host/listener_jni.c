@@ -3,6 +3,8 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <dlfcn.h>
+#include "asr.h"
 
 extern uint64_t actwire_listener_open(void);
 extern bool actwire_listener_close(uint64_t);
@@ -38,6 +40,91 @@ JAVA(jint, peak)(JNIEnv *env, jclass klass, jshortArray pcm, jint count) {
     return (jint)result;
 }
 
+/* ASR owns its Blood runtime in a separate ELF library; isolate it from the
+ * window/runtime library. Load only on the serial ASR worker, never on the UI. */
+static void *asr_library;
+static __typeof__(&asr_prepare) prepare_asr;
+static __typeof__(&asr_open) open_asr;
+static __typeof__(&asr_begin) begin_asr;
+static __typeof__(&asr_hear) hear_asr;
+static __typeof__(&asr_close) close_asr;
+static __typeof__(&blood_thread_enter) enter_asr_thread;
+static __typeof__(&blood_thread_leave) leave_asr_thread;
+
+static bool load_asr(void) {
+    if (asr_library) return true;
+    void *lib = dlopen("libactwire_asr.so", RTLD_NOW | RTLD_LOCAL);
+    if (!lib) return false;
+    prepare_asr = (__typeof__(prepare_asr))dlsym(lib, "asr_prepare");
+    open_asr = (__typeof__(open_asr))dlsym(lib, "asr_open");
+    begin_asr = (__typeof__(begin_asr))dlsym(lib, "asr_begin");
+    hear_asr = (__typeof__(hear_asr))dlsym(lib, "asr_hear");
+    close_asr = (__typeof__(close_asr))dlsym(lib, "asr_close");
+    enter_asr_thread = (__typeof__(enter_asr_thread))dlsym(lib, "blood_thread_enter");
+    leave_asr_thread = (__typeof__(leave_asr_thread))dlsym(lib, "blood_thread_leave");
+    if (!prepare_asr || !open_asr || !begin_asr || !hear_asr || !close_asr || !enter_asr_thread || !leave_asr_thread) {
+        dlclose(lib);
+        return false;
+    }
+    asr_library = lib;
+    return true;
+}
+
+JAVA(jboolean, asrThreadEnter)(JNIEnv *env, jclass klass) {
+    UNUSED;
+    return load_asr() && enter_asr_thread() == 0 ? JNI_TRUE : JNI_FALSE;
+}
+JAVA(void, asrThreadLeave)(JNIEnv *env, jclass klass) {
+    UNUSED;
+    if (asr_library) leave_asr_thread();
+}
+JAVA(jint, asrPrepare)(JNIEnv *env, jclass klass, jbyteArray folder, jint size) {
+    (void)klass;
+    if (!folder || size <= 0 || !load_asr()) return 0;
+    jbyte *bytes = (*env)->GetByteArrayElements(env, folder, NULL);
+    if (!bytes) return 0;
+    uint32_t result = prepare_asr((const uint8_t *)bytes, (size_t)(*env)->GetArrayLength(env, folder), (uint32_t)size, 1u);
+    (*env)->ReleaseByteArrayElements(env, folder, bytes, JNI_ABORT);
+    return (jint)result;
+}
+JAVA(jlong, asrOpen)(JNIEnv *env, jclass klass, jbyteArray folder, jint size) {
+    (void)klass;
+    if (!folder || size <= 0 || !load_asr()) return 0;
+    jbyte *bytes = (*env)->GetByteArrayElements(env, folder, NULL);
+    if (!bytes) return 0;
+    uint64_t result = open_asr((const uint8_t *)bytes, (size_t)(*env)->GetArrayLength(env, folder), (uint32_t)size, 1u);
+    (*env)->ReleaseByteArrayElements(env, folder, bytes, JNI_ABORT);
+    return (jlong)result;
+}
+JAVA(void, asrBegin)(JNIEnv *env, jclass klass, jlong handle) {
+    UNUSED;
+    if (handle && load_asr()) begin_asr((uint64_t)handle, 1u, 0u);
+}
+JAVA(jint, asrHear)(JNIEnv *env, jclass klass, jlong handle, jshortArray pcm, jint count, jint what, jbyteArray out) {
+    (void)klass;
+    if (!handle || !pcm || !out || count < 0 || count > (*env)->GetArrayLength(env, pcm)
+            || (what != 1 && what != 2) || !load_asr()) return 0;
+    jsize cap = (*env)->GetArrayLength(env, out);
+    if (cap <= 0) return 0;
+    /* A zero-sample final flush is valid. The slice pointer remains nonnull. */
+    int16_t empty = 0;
+    jshort *samples = count ? (*env)->GetShortArrayElements(env, pcm, NULL) : NULL;
+    if (count && !samples) return 0;
+    jbyte *bytes = (*env)->GetByteArrayElements(env, out, NULL);
+    uint32_t result = 0;
+    if (bytes) {
+        result = hear_asr((uint64_t)handle, count ? (const int16_t *)samples : &empty,
+                          (size_t)count, (uint32_t)what, (uint8_t *)bytes, (size_t)cap);
+        (*env)->ReleaseByteArrayElements(env, out, bytes, result ? 0 : JNI_ABORT);
+    }
+    if (samples) (*env)->ReleaseShortArrayElements(env, pcm, samples, JNI_ABORT);
+    return result <= (uint32_t)cap ? (jint)result : 0;
+}
+JAVA(void, asrClose)(JNIEnv *env, jclass klass, jlong handle) {
+    UNUSED;
+    if (handle && load_asr()) close_asr((uint64_t)handle);
+}
+
 /* Register the listener alongside upstream BloodView. The Blood cdylib linker
  * only guarantees declared @exports and the Android entrypoint, so do not rely
  * on name-based Java_* exports surviving link-time symbol stripping. */
@@ -61,6 +148,13 @@ int32_t actwire_android_register(uint64_t raw_vm) {
         {"cancel", "(J)Z", aw_cancel},
         {"phase", "(J)I", aw_phase},
         {"peak", "([SI)I", aw_peak},
+        {"asrThreadEnter", "()Z", aw_asrThreadEnter},
+        {"asrThreadLeave", "()V", aw_asrThreadLeave},
+        {"asrPrepare", "([BI)I", aw_asrPrepare},
+        {"asrOpen", "([BI)J", aw_asrOpen},
+        {"asrBegin", "(J)V", aw_asrBegin},
+        {"asrHear", "(J[SII[B)I", aw_asrHear},
+        {"asrClose", "(J)V", aw_asrClose},
     };
     jint ok = (*env)->RegisterNatives(env, klass, methods, sizeof methods / sizeof methods[0]);
     (*env)->DeleteLocalRef(env, klass);

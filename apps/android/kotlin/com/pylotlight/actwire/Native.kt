@@ -21,4 +21,11 @@ internal object Native {
     @JvmStatic external fun cancel(handle: Long): Boolean
     @JvmStatic external fun phase(handle: Long): Int
     @JvmStatic external fun peak(pcm: ShortArray, count: Int): Int
+    @JvmStatic external fun asrThreadEnter(): Boolean
+    @JvmStatic external fun asrThreadLeave()
+    @JvmStatic external fun asrPrepare(folder: ByteArray, size: Int): Int
+    @JvmStatic external fun asrOpen(folder: ByteArray, size: Int): Long
+    @JvmStatic external fun asrBegin(handle: Long)
+    @JvmStatic external fun asrHear(handle: Long, pcm: ShortArray, count: Int, what: Int, out: ByteArray): Int
+    @JvmStatic external fun asrClose(handle: Long)
 }

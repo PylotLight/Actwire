@@ -28,7 +28,7 @@ The unit of training is a command + an observation + a **finite candidate set**,
 
 | Layer | Candidate | Fit / limits |
 |---|---|---|
-| ASR | [BloodASR](https://github.com/SaddexRnx/BloodASR) | Apache-2.0 TinyASR; Android 0.4.0 build uses baseline and ARM dotprod variants; ~30 MB per language. Desktop Windows/Linux already proven by author; Mac port needed. Check model licenses. |
+| ASR | [BloodASR](https://github.com/SaddexRnx/BloodASR) | Apache-2.0 TinyASR; Android 0.4.0 build uses baseline and ARM dotprod variants; ~30 MB per language. Desktop Windows/Linux already proven by author; Mac port needed. English model now selected and SHA-pinned; see [ASR](ASR.md). |
 | ASR alternatives | [blood-stt](https://github.com/forktheseguys/blood-stt) | Five Blood engines, including TinyASR and Whisper; compare CPU/RAM. |
 | Decision | [Tusk](https://github.com/ljt019/tusk) | MIT engine for Base Labs SystemOne Joey 2B, Elephant 9B, Mammoth 27B; NVIDIA/AMD today, no Android backend. |
 | Decision | [llama.blood-lfm3](https://github.com/m0vs7n3/llama.blood-lfm3) | MIT engine, d1-2B single-pass decision readout, Q4 ~1.1 GB. Linux Vulkan bridge uses libvulkan.so.1; port NDK loader and kernels; validate weights against [d1 spec](https://github.com/m0vs7n3/llama.blood-lfm3/blob/main/docs/D1_SPEC.md) and license. Not phone-proven. |
@@ -36,7 +36,7 @@ The unit of training is a command + an observation + a **finite candidate set**,
 | Snapdragon | [HexEngine](https://github.com/abdelkareemkobo/hexengine) | NPU research, reported unrooted OnePlus Pad 3 tests, exact SoC compatibility and APK integration required. |
 | Reference | [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM) | Android-optimized Gemma fallback benchmark only; non-Blood implementation. |
 
-Do not bundle weights yet. Licence for engine != licence for weights. M0 captures no retained training data.
+M1 builds bundle the verified English TinyASR weights (Apache-2.0) and notices. Do not bundle other model weights without checking their separate licences. Capture retains no training data.
 
 ## Implemented experiment (M0, not bundled)
 
