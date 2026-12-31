@@ -3,21 +3,32 @@ set -euo pipefail
 APP=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$APP/../.." && pwd)
 BLOOD=${BLOOD:-blood}
+VERSION_NAME=${ACTWIRE_VERSION_NAME:-0.0.4}
+VERSION_CODE=$("$APP/version-code.sh" "$VERSION_NAME")
+SIGNING=${ACTWIRE_SIGNING:-debug}
+case "$SIGNING" in
+    debug) ;;
+    deferred)
+        # Internal CI handoff only; never a user-distributable APK.
+        (( VERSION_CODE >= 5 )) || { echo 'Release versions must be >=0.0.5' >&2; exit 2; }
+        ;;
+    *) echo 'ACTWIRE_SIGNING must be debug or deferred.' >&2; exit 2 ;;
+esac
 SDK=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
 if [[ -z "$SDK" || ! -d "$SDK" ]]; then
-    echo 'Set ANDROID_HOME to Android SDK (Platform 35, Build Tools 36.0.0, NDK r28c, platform-tools).' >&2
+    echo 'Set ANDROID_HOME to Android SDK (Platform 35, Build Tools 36.1.0, NDK r28c, platform-tools).' >&2
     exit 1
 fi
 export ANDROID_NDK_HOME=${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-$SDK/ndk/28.2.13676358}}
 if [[ ! -d "$ANDROID_NDK_HOME" ]]; then echo "Missing Android NDK: $ANDROID_NDK_HOME" >&2; exit 1; fi
 JAR="$SDK/platforms/android-35/android.jar"
-TOOLS="$SDK/build-tools/36.0.0"
+TOOLS="$SDK/build-tools/36.1.0"
 for tool in "$JAR" "$TOOLS/aapt2" "$TOOLS/d8" "$TOOLS/zipalign" "$TOOLS/apksigner"; do
     [[ -e "$tool" ]] || { echo "Missing Android SDK component: $tool" >&2; exit 1; }
 done
 # Kotlin 2.2 bytecode/metadata needs D8/R8 >= 8.10.21.
 if ! "$TOOLS/d8" --version | awk '/^D8 / { split($2, v, "."); if (v[1]>8 || (v[1]==8 && (v[2]>10 || (v[2]==10 && v[3]>=21)))) ok=1 } END { exit !ok }'; then
-    echo 'D8 8.10.21+ is required for Kotlin 2.2; install Android Build Tools 36.0.0.' >&2
+    echo 'D8 8.10.21+ is required for Kotlin 2.2; install Android Build Tools 36.1.0.' >&2
     exit 1
 fi
 KOTLIN_HOME=${KOTLIN_HOME:-}
@@ -71,7 +82,7 @@ done
 # D8 packages the Kotlin stdlib with the host; never load it dynamically.
 "$TOOLS/aapt2" compile --dir "$APP/res" -o "$BUILD/apk/res.zip"
 "$TOOLS/aapt2" link -I "$JAR" --manifest "$APP/AndroidManifest.xml" --min-sdk-version 28 --target-sdk-version 35 \
-    --version-code 4 --version-name 0.0.4 -A "$BUILD/apk/assets" --java "$BUILD/apk/gen" -o "$BUILD/apk/unsigned.apk" "$BUILD/apk/res.zip"
+    --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" -A "$BUILD/apk/assets" --java "$BUILD/apk/gen" -o "$BUILD/apk/unsigned.apk" "$BUILD/apk/res.zip"
 sources=()
 while IFS= read -r -d '' source; do sources+=("$source"); done < <(find "$ANDROID_UI/java" "$BUILD/apk/gen" -name '*.java' -print0)
 javac -source 8 -target 8 -classpath "$JAR" -d "$BUILD/apk/classes" "${sources[@]}"
@@ -85,6 +96,10 @@ while IFS= read -r -d '' class; do classes+=("$class"); done < <(find "$BUILD/ap
 cp "$BUILD/apk/dex/"classes*.dex "$BUILD/apk/"
 (cd "$BUILD/apk" && zip -q unsigned.apk classes*.dex && zip -q -0 unsigned.apk lib/arm64-v8a/*.so)
 "$TOOLS/zipalign" -f -P 16 4 "$BUILD/apk/unsigned.apk" "$BUILD/apk/aligned.apk"
+if [[ "$SIGNING" == deferred ]]; then
+    echo "Internal aligned unsigned APK ready for separate release-signing step: $BUILD/apk/aligned.apk"
+    exit 0
+fi
 # Keep a stable local debug key for update installs. Never commit or upload it.
 KEY="$BUILD/actwire-debug.jks"
 if [[ ! -f "$KEY" ]]; then

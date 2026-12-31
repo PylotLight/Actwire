@@ -74,3 +74,8 @@ These are actual native Linux inference/selection results, not OS accessibility 
 ## Android Auto research and parked probe (31 December 2026)
 
 Source review and implementation/test plan are in [ANDROID_AUTO_RESEARCH.md](ANDROID_AUTO_RESEARCH.md). No physical vehicle/phone or DHU session was run. `tools/test-car-probe.sh` passed a synthetic read-only ADB fixture (package/version and assistant fields, Actwire-only opt-in log filtering, basic redaction, invalid label and offline device rejection). Real parked observations and standard test distribution remain gates. No bypass, vehicle-control command, capture upload or device setting change was performed.
+
+
+## Android manual release workflow (31 December 2026)
+
+Manual-dispatch only; credential-free build, protected signing runner and separate publication. GitHub Actions secret setup/dispatch and a real linked APK are still pending. Exact Google SDK Build Tools 36.0.0 Linux has D8 8.10.9-dev, below the Kotlin 2.2-compatible 8.10.21 requirement. Pinned 36.1.0 instead, which supplies D8 9.0.3-dev in the tested package. That D8 successfully dexed the previously compiled full Kotlin/upstream Java host classes (2.3 MB). `actionlint` 1.7.7, Bash syntax and version-code checks passed. Real Build Tools 36.1.0 signed a deliberately **non-runnable** fixture APK; AAPT metadata, ARM64 ABI, zipalign, apksigner pinned-certificate verification, digest creation and wrong-certificate rejection passed. Mock release history checks accepted a fresh/increasing version and rejected existing tags/releases or changed certificate identity. No real release dispatch, signing secret configuration, complete NDK link or phone installation performed. See [ANDROID_RELEASE.md](ANDROID_RELEASE.md).

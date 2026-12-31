@@ -31,7 +31,7 @@ Actwire is an open-source experiment in a smaller kind of personal assistant: a 
 
 The goal is **fast, private device control with as little model as necessary**. Familiar commands should use deterministic logic or a tiny local decision model. More complicated requests can optionally use a larger local planner. The same Blood core powers both platforms, with native OS APIs for microphone capture and semantic accessibility actions.
 
-> **Early development (0.x).** Local ASR and the first exact-label accessibility action path are implemented in source. Native Linux inference and proposal tests passed; the new macOS/Android app paths still need device validation. Broader assistant capabilities described below are the intended direction, not shipped features. No signed releases or Homebrew formula yet.
+> **Early development (0.x).** Local ASR and the first exact-label accessibility action path are implemented in source. Native Linux inference and proposal tests passed; the new macOS/Android app paths still need device validation. Broader assistant capabilities described below are the intended direction, not shipped features. No Android release has been published yet; a manual signed APK workflow is available after one-time signing setup. No Homebrew formula yet.
 
 ## Quick start
 
@@ -49,6 +49,8 @@ open dist/macos/Actwire.app
 A drop appears in the menu bar. Use **Control+Option+Space** or **Start Listening** to open the floating HUD, and allow microphone access. Use the same shortcut to stop and finalize the transcript. Choose **Set Up Voice Control** from the optional setup cue or menu for command proposals; Actwire opens the normal system permission screen and reports when access is enabled. **Quit Actwire** is always in the menu. Launch the .app rather than `blood run` so the bundled model and microphone permission metadata are available. [Full Mac guide](apps/macos/README.md).
 
 ### Android
+
+For install/update through Komi, see [Android release setup](docs/ANDROID_RELEASE.md). The workflow publishes a signed ARM64 APK to [GitHub Releases](https://github.com/PylotLight/Actwire/releases) when explicitly dispatched. No release is promised until a signed build succeeds.
 
 Android 9+ (ARM64, Vulkan 1.1). Install Blood, JDK 17+, Kotlin 2.2.21 and Android SDK/NDK tooling using the [Android build guide](apps/android/README.md).
 
@@ -182,7 +184,7 @@ To reproduce actual native ASR and command matching on Linux, see [ASR integrati
 - [Native models and Hematite training](docs/MODELS.md) · [Donor projects](docs/DONORS.md)
 - [Android Auto feasibility](docs/ANDROID_AUTO.md) · [Deep dive and parked test plan](docs/ANDROID_AUTO_RESEARCH.md)
 - [Validation ledger](docs/VALIDATION.md)
-- [macOS build and usage](apps/macos/README.md) · [Android build and usage](apps/android/README.md)
+- [macOS build and usage](apps/macos/README.md) · [Android build and usage](apps/android/README.md) · [Manual APK releases for Komi](docs/ANDROID_RELEASE.md)
 
 ## License
 

@@ -1,0 +1,251 @@
+name: Android APK (manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'New version (MAJOR.MINOR.PATCH, e.g. 0.0.5)'
+        required: true
+        type: string
+        default: '0.0.5'
+      publish:
+        description: 'Publish a normal GitHub release for Komi (otherwise signed Actions artifact only)'
+        required: true
+        type: boolean
+        default: true
+
+permissions: {}
+concurrency:
+  group: actwire-android-release
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      code: ${{ steps.version.outputs.code }}
+    steps:
+      - name: Require this repository and main
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REPOSITORY" == "PylotLight/Actwire" && "$GITHUB_REF" == "refs/heads/main" ]] || {
+            echo "::error::Run Android release only from PylotLight/Actwire main."
+            exit 1
+          }
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Validate version and previous release identity
+        id: version
+        env:
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+          ACTWIRE_RELEASE_CERT_SHA256: ${{ vars.ANDROID_RELEASE_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          code=$(./apps/android/version-code.sh "$VERSION")
+          [[ "$ACTWIRE_RELEASE_CERT_SHA256" =~ ^[0-9a-f]{64}$ ]] || {
+            echo "::error::Run tools/setup-android-release.sh locally before building."
+            exit 1
+          }
+          ./tools/check-android-release.sh "$VERSION"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
+  signing_ready:
+    needs: preflight
+    if: github.repository == 'PylotLight/Actwire' && github.ref == 'refs/heads/main'
+    # Setup script creates this environment with only the main deployment branch allowed.
+    environment: android-release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions:
+      contents: read
+    steps:
+      - name: Confirm signing setup before downloading build tools
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_B64 }}
+          KEY_ALIAS: ${{ secrets.ANDROID_RELEASE_KEY_ALIAS }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
+          CERT_SHA: ${{ vars.ANDROID_RELEASE_CERT_SHA256 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" == refs/heads/main ]]
+          for name in KEYSTORE_B64 KEY_ALIAS STORE_PASSWORD KEY_PASSWORD CERT_SHA; do
+            [[ -n "${!name}" ]] || {
+              echo "::error::Signing setup missing. Run tools/setup-android-release.sh locally."
+              exit 1
+            }
+          done
+
+  build:
+    needs: [preflight, signing_ready]
+    if: github.repository == 'PylotLight/Actwire' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install pinned Android SDK and NDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
+          [[ -n "$SDK" ]]
+          sdkmanager="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          [[ -x "$sdkmanager" ]] || sdkmanager=$(command -v sdkmanager)
+          set +o pipefail
+          yes | "$sdkmanager" --licenses >/dev/null
+          set -o pipefail
+          "$sdkmanager" --install "platforms;android-35" "build-tools;36.1.0" "ndk;28.2.13676358"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$SDK/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          clang --version
+          java -version
+      - name: Download and verify Blood and Kotlin compilers
+        shell: bash
+        run: |
+          set -euo pipefail
+          tools="$RUNNER_TEMP/actwire-tools"
+          mkdir -p "$tools/blood" "$tools/kotlin"
+          cd "$tools"
+          curl --fail --location --retry 2 --max-time 300 \
+            https://github.com/anomalyco/blood/releases/download/v0.0.28/blood-0.0.28-linux-x86_64.tar.gz \
+            -o blood.tar.gz
+          echo '6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b  blood.tar.gz' | sha256sum -c -
+          tar -xzf blood.tar.gz -C blood
+          # The release archive includes the standard library and toolchain relative to the binary.
+          binary=$(find "$tools/blood" -type f -name blood -perm /111 -print -quit)
+          [[ -n "$binary" ]]
+          "$binary" --version | grep -E '^blood 0\.0\.28 '
+          echo "BLOOD=$binary" >> "$GITHUB_ENV"
+          curl --fail --location --retry 2 --max-time 300 \
+            https://github.com/JetBrains/kotlin/releases/download/v2.2.21/kotlin-compiler-2.2.21.zip \
+            -o kotlin.zip
+          echo 'a623871f1cd9c938946948b70ef9170879f0758043885bbd30c32f024e511714  kotlin.zip' | sha256sum -c -
+          unzip -q kotlin.zip -d kotlin
+          kotlin_home="$tools/kotlin/kotlinc"
+          "$kotlin_home/bin/kotlinc" -version 2>&1 | grep -E 'kotlinc-jvm 2\.2\.21 '
+          echo "KOTLIN_HOME=$kotlin_home" >> "$GITHUB_ENV"
+      - name: Build aligned Android APK (no signing credentials)
+        env:
+          ACTWIRE_VERSION_NAME: ${{ needs.preflight.outputs.version }}
+          ACTWIRE_SIGNING: deferred
+        run: ./apps/android/build.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: internal-unsigned-v${{ needs.preflight.outputs.version }}
+          path: apps/android/build/apk/aligned.apk
+          retention-days: 1
+          if-no-files-found: error
+          compression-level: 0
+
+  sign:
+    needs: [preflight, build]
+    if: github.repository == 'PylotLight/Actwire' && github.ref == 'refs/heads/main'
+    environment: android-release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install only Android signing tools
+        run: |
+          set -euo pipefail
+          SDK=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
+          [[ -n "$SDK" ]]
+          sdkmanager="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          [[ -x "$sdkmanager" ]] || sdkmanager=$(command -v sdkmanager)
+          set +o pipefail
+          yes | "$sdkmanager" --licenses >/dev/null
+          set -o pipefail
+          "$sdkmanager" --install "build-tools;36.1.0"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: internal-unsigned-v${{ needs.preflight.outputs.version }}
+          path: apps/android/build/apk
+      - name: Sign and verify ARM64 APK
+        shell: bash
+        env:
+          VERSION: ${{ needs.preflight.outputs.version }}
+          KEYSTORE_B64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_B64 }}
+          ACTWIRE_RELEASE_KEY_ALIAS: ${{ secrets.ANDROID_RELEASE_KEY_ALIAS }}
+          ACTWIRE_RELEASE_STORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_STORE_PASSWORD }}
+          ACTWIRE_RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
+          ACTWIRE_RELEASE_CERT_SHA256: ${{ vars.ANDROID_RELEASE_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          ACTWIRE_RELEASE_KEYSTORE=$(mktemp "$RUNNER_TEMP/actwire-signing.XXXXXXXX")
+          export ACTWIRE_RELEASE_KEYSTORE
+          trap 'rm -f "$ACTWIRE_RELEASE_KEYSTORE"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$ACTWIRE_RELEASE_KEYSTORE"
+          unset KEYSTORE_B64
+          ./apps/android/sign-release.sh "$VERSION" "$RUNNER_TEMP/actwire-release"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Actwire-android-arm64-v${{ needs.preflight.outputs.version }}
+          path: |
+            ${{ runner.temp }}/actwire-release/Actwire-android-arm64.apk
+            ${{ runner.temp }}/actwire-release/Actwire-android-arm64.apk.sha256
+            ${{ runner.temp }}/actwire-release/Actwire-signing-cert.sha256
+          retention-days: 7
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    needs: [preflight, sign]
+    if: inputs.publish && github.repository == 'PylotLight/Actwire' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: Actwire-android-arm64-v${{ needs.preflight.outputs.version }}
+          path: release
+      - name: Publish normal GitHub release
+        shell: bash
+        env:
+          VERSION: ${{ needs.preflight.outputs.version }}
+          CODE: ${{ needs.preflight.outputs.code }}
+          GH_TOKEN: ${{ github.token }}
+          ACTWIRE_RELEASE_CERT_SHA256: ${{ vars.ANDROID_RELEASE_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          ./tools/check-android-release.sh "$VERSION"
+          (cd release && sha256sum -c Actwire-android-arm64.apk.sha256)
+          [[ "$(cat release/Actwire-signing-cert.sha256)" == "$ACTWIRE_RELEASE_CERT_SHA256" ]]
+          gh release create "v$VERSION" \
+            release/Actwire-android-arm64.apk \
+            release/Actwire-android-arm64.apk.sha256 \
+            release/Actwire-signing-cert.sha256 \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
+            --title "Actwire v$VERSION (Android development)" \
+            --notes "Signed Android development APK, ARM64 (Android 9+, Vulkan 1.1). VersionCode: $CODE. Commit: $GITHUB_SHA. This POC still requires physical-device validation of microphone, Vulkan overlay, offline ASR and accessibility. No production-support claim."
