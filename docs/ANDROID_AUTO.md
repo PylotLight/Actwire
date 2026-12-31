@@ -1,5 +1,7 @@
 # Android Auto and phone assistant integration
 
+**Parked test available.** The [standalone Actwire Assist Probe](../experiments/assist-probe/README.md) checks whether Android opens a phone assistant session for a specific button. It installs beside Actwire and needs no ADB connection in the car. Microphone routing, speech and media recovery remain separate tests.
+
 31 December 2026 feasibility note. No car-side app is implemented in M0. Android Auto projection (phone app on car head unit) is not the same as Android Automotive OS (Android running on head unit). Both have host and driver-distraction limits even for private APKs.
 
 ## The best supported paths
