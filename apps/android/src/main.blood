@@ -34,49 +34,63 @@ fn active(p: actwire.core.Phase) -> bool {
     p == .Listening || p == .Preview || p == .Requesting || p == .Processing
 }
 
+// Native ruby facets, the same visual mark at every state. No bitmap or
+// synthetic audio. The level arc follows actual capture; preview is labelled.
 fn draw(s: Status, mut v: ui.View<Msg>) {
-    let ink = if s.phase == .Failed { ui.Color.srgb(255u8, 190u8, 95u8, 1.0) } else { ui.Color.srgb(240u8, 249u8, 252u8, 1.0) }
+    let ink = ui.Color.srgb(249u8, 242u8, 248u8, 1.0)
+    let muted = ui.Color.srgb(200u8, 183u8, 204u8, 1.0)
+    let amber = s.phase == .Failed || s.phase == .Processing || s.phase == .Requesting
+    let accent = if amber { ui.Color.srgb(255u8, 199u8, 123u8, 1.0) } else { ui.Color.srgb(255u8, 128u8, 157u8, 1.0) }
     let panel = v.style(ui.Style {
-        bg: .Some(ui.Color.srgb(20u8, 18u8, 25u8, 0.94)),
-        border: .Some(ui.Color.srgb(170u8, 82u8, 96u8, 0.58)),
+        bg: .Some(ui.Color.srgb(24u8, 19u8, 29u8, 0.91)),
+        border: .Some(ui.Color.srgb(164u8, 107u8, 143u8, 0.58)),
         border_w: 1.0,
-        radius: 30.0,
-        pad: ui.Insets.all(8.0),
+        radius: 28.0,
+        pad: ui.Insets.all(4.0),
     })
-    let text = v.style(ui.Style { color: .Some(ink), font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD) })
-    let l = actwire.core.Listener { phase: s.phase, epoch: 0u64 }
-    let label = l.label()
-    let transcript = std.text.from_utf8_slice(s.transcript[0u64..s.transcript_len]) ?? ""
-    v.col("chip", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 4.0, style: panel }) { mut v =>
-      v.row("status_row", ui.Box { w: .Fill, h: .Fixed(44.0), align: .Center, justify: .Center, gap: 12.0 }) { mut v =>
-        v.canvas("drop", ui.Size { w: 44.0, h: 44.0 }) { mut c, _ =>
-            let center = ui.canvas.Pt.new(22.0, 24.0)
-            // A small ruby drop under a breathing ring: idle has no animation.
-            let halo = if active(s.phase) { 0.38 + 0.35 * s.pulse } else { 0.20 }
-            let radius = if active(s.phase) { 17.0 + s.pulse * 2.0 } else { 17.0 }
-            let ruby = ui.Color.srgb(226u8, 35u8, 75u8, 1.0)
-            let glint = ui.Color.srgb(255u8, 129u8, 148u8, 1.0)
-            let ring = ui.canvas.StrokeStyle { width: 1.5, ink: ui.Color.srgb(255u8, 75u8, 108u8, halo), caps: ui.CAP_ROUND }
+    let label_style = v.style(ui.Style { color: .Some(if amber { accent } else { ink }), font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD) })
+    let brief_style = v.style(ui.Style { color: .Some(muted), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
+    let label = match s.phase {
+        .Idle => "Ready · mic off", .Preview => "Preview · mic off",
+        .Listening => "Listening · stop", .Requesting => "Preparing",
+        .Processing => "Finishing", .Failed => "Retry · mic off"
+    }
+    let brief = std.text.from_utf8_slice(s.transcript[0u64..s.transcript_len]) ?? ""
+    let compact = s.phase == .Idle && brief.len() == 0u64
+    v.row("ruby_hud", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 4.0, style: panel }) { mut v =>
+        v.canvas("ruby", ui.Size { w: 44.0, h: 44.0 }) { mut c, _ =>
+            let center = ui.canvas.Pt.new(22.0, 22.0)
+            let glowing = s.phase == .Listening || s.phase == .Preview
+            let radius = if glowing { 18.0 + s.pulse * 1.2 } else { 18.0 }
+            let halo = if glowing { 0.52 + 0.38 * s.pulse } else if amber { 0.65 } else { 0.30 }
+            let ring = ui.canvas.StrokeStyle { width: 1.4, ink: if amber { ui.Color.srgb(255u8, 199u8, 123u8, halo) } else { ui.Color.srgb(255u8, 105u8, 151u8, halo) }, caps: ui.CAP_ROUND }
             c.arc(center, radius, 0.0, 6.28318, ring)
-            c.tri_solid(ui.canvas.Pt.new(22.0, 8.0), ui.canvas.Pt.new(11.0, 26.0), ui.canvas.Pt.new(33.0, 26.0), ruby, 0u32)
-            c.arc(ui.canvas.Pt.new(22.0, 25.0), 5.5, 0.0, 6.28318, ui.canvas.StrokeStyle { width: 11.0, ink: ruby })
-            c.line(ui.canvas.Pt.new(17.5, 19.5), ui.canvas.Pt.new(15.8, 24.2), ui.canvas.StrokeStyle { width: 2.0, ink: glint, caps: ui.CAP_ROUND })
+            c.arc(center, 15.0, 0.0, 6.28318, ui.canvas.StrokeStyle { width: 4.0, ink: ui.Color.srgb(105u8, 33u8, 70u8, 0.18) })
+            let tip = ui.canvas.Pt.new(22.0, 7.0)
+            let left = ui.canvas.Pt.new(11.0, 23.0)
+            let lower_left = ui.canvas.Pt.new(12.0, 30.0)
+            let base = ui.canvas.Pt.new(22.0, 36.0)
+            let lower_right = ui.canvas.Pt.new(32.0, 30.0)
+            let right = ui.canvas.Pt.new(33.0, 23.0)
+            let mid = ui.canvas.Pt.new(22.0, 24.0)
+            c.tri_solid(tip, left, mid, ui.Color.srgb(255u8, 91u8, 128u8, 1.0), 0u32)
+            c.tri_solid(tip, mid, right, ui.Color.srgb(179u8, 33u8, 83u8, 1.0), 0u32)
+            c.tri_solid(left, lower_left, mid, ui.Color.srgb(238u8, 48u8, 98u8, 1.0), 0u32)
+            c.tri_solid(lower_left, base, mid, ui.Color.srgb(194u8, 34u8, 79u8, 1.0), 0u32)
+            c.tri_solid(mid, base, lower_right, ui.Color.srgb(115u8, 19u8, 55u8, 1.0), 0u32)
+            c.tri_solid(mid, lower_right, right, ui.Color.srgb(152u8, 24u8, 65u8, 1.0), 0u32)
+            c.line(ui.canvas.Pt.new(19.0, 13.0), ui.canvas.Pt.new(14.5, 20.0), ui.canvas.StrokeStyle { width: 1.5, ink: ui.Color.srgb(255u8, 205u8, 218u8, 0.94), caps: ui.CAP_ROUND })
+            c.line(ui.canvas.Pt.new(14.0, 23.0), ui.canvas.Pt.new(14.5, 27.0), ui.canvas.StrokeStyle { width: 1.0, ink: ui.Color.srgb(255u8, 161u8, 183u8, 0.8), caps: ui.CAP_ROUND })
             if s.phase == .Listening && s.level > 0.0 {
-                c.ring(center, 20.0, -1.5708, 4.71238, s.level, ui.canvas.StrokeStyle { width: 2.0, ink: glint, caps: ui.CAP_ROUND })
+                c.ring(center, 20.0, -1.5708, 4.71238, s.level, ui.canvas.StrokeStyle { width: 2.0, ink: accent, caps: ui.CAP_ROUND })
             }
         }
-        v.text("state", label, text)
-      }
-      if transcript.len() > 0u64 {
-          let speech = v.style(ui.Style { color: .Some(ink), font: ui.Font.sized(14.0, ui.FACE_REGULAR) })
-          v.text_box("speech", transcript, .Fill, .Hug, speech)
-      } else if s.phase == .Listening {
-          v.text("asr_wait", "Speak now · local English", text)
-      } else if s.phase == .Requesting {
-          v.text("asr_loading", "Preparing local speech model…", text)
-      } else if s.phase == .Processing {
-          v.text("asr_finishing", "Finishing transcription…", text)
-      }
+        if !compact {
+            v.col("hud_words", ui.Box { w: .Fill, h: .Hug, justify: .Center, gap: 4.0 }) { mut v =>
+                v.text("state", label, label_style)
+                if brief.len() > 0u64 { v.text_box("brief", brief, .Fill, .Hug, brief_style) }
+            }
+        }
     }
 }
 

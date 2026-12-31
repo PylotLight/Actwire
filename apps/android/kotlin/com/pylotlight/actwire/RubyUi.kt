@@ -1,0 +1,119 @@
+package com.pylotlight.actwire
+
+import android.app.Activity
+import android.content.Context
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.graphics.drawable.StateListDrawable
+import android.os.Build
+import android.view.Gravity
+import android.view.View
+import android.view.WindowInsets
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+
+/** Shared semantic Android host tokens. Distances use the 4/8 dp grid;
+ * border strokes, native insets and measured font metrics are exceptions. */
+internal object RubyUi {
+    val bg = Color.rgb(14, 13, 19)
+    val surface = Color.rgb(30, 24, 34)
+    val border = Color.rgb(76, 57, 77)
+    val ink = Color.rgb(249, 242, 248)
+    val secondary = Color.rgb(199, 183, 202)
+    val muted = Color.rgb(169, 151, 173)
+    val ruby = Color.rgb(255, 128, 157)
+    val positive = Color.rgb(155, 232, 193)
+    val warning = Color.rgb(255, 203, 130)
+    val primary = Color.rgb(148, 34, 68)
+
+    fun dp(c: Context, n: Int) = Math.round(c.resources.displayMetrics.density * n)
+    fun shape(c: Context, color: Int, radius: Int = 12, stroke: Int = border): GradientDrawable =
+        GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = dp(c, radius).toFloat()
+            setStroke(dp(c, 1).coerceAtLeast(1), stroke)
+        }
+    fun card(c: Context, accent: Boolean = false): LinearLayout = LinearLayout(c).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(c, 16), dp(c, 16), dp(c, 16), dp(c, 16))
+        background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+            if (accent) intArrayOf(Color.rgb(47, 26, 43), surface) else intArrayOf(surface, Color.rgb(24, 21, 30))).apply {
+            cornerRadius = dp(c, 16).toFloat()
+            setStroke(dp(c, 1), if (accent) Color.rgb(112, 56, 84) else border)
+        }
+    }
+    fun text(c: Context, value: String, size: Int = 14, color: Int = ink, bold: Boolean = false): TextView =
+        TextView(c).apply {
+            text = value
+            textSize = size.toFloat()
+            setTextColor(color)
+            typeface = Typeface.create(if (bold) "sans-serif-medium" else "sans-serif", Typeface.NORMAL)
+            includeFontPadding = true
+            setLineSpacing(dp(c, 2).toFloat(), 1f)
+        }
+    fun styleButton(button: Button, prominent: Boolean = false) {
+        val c = button.context
+        val base = if (prominent) primary else Color.rgb(42, 33, 47)
+        val states = StateListDrawable().apply {
+            addState(intArrayOf(-android.R.attr.state_enabled), shape(c, Color.rgb(34, 29, 39), 12, Color.rgb(49, 42, 53)))
+            addState(intArrayOf(android.R.attr.state_focused), shape(c, base, 12, ruby))
+            addState(intArrayOf(android.R.attr.state_pressed), shape(c, if (prominent) Color.rgb(115, 27, 55) else Color.rgb(60, 45, 62), 12))
+            addState(intArrayOf(), shape(c, base, 12, if (prominent) Color.rgb(211, 70, 107) else border))
+        }
+        button.background = RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), states, null)
+        button.setTextColor(ColorStateList(arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()), intArrayOf(muted, ink)))
+        button.textSize = 14f
+        button.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        button.isAllCaps = false
+        button.minHeight = dp(c, 48)
+        button.minimumHeight = dp(c, 48)
+        button.minWidth = 0
+        button.setPadding(dp(c, 12), dp(c, 8), dp(c, 12), dp(c, 8))
+        button.gravity = Gravity.CENTER
+        button.stateListAnimator = null
+    }
+    fun button(c: Context, title: String, prominent: Boolean = false): Button = Button(c).apply {
+        text = title
+        styleButton(this, prominent)
+    }
+    fun add(parent: LinearLayout, child: View, gap: Int = 0) {
+        parent.addView(child, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(parent.context, gap)
+        })
+    }
+    fun section(parent: LinearLayout, label: String, gap: Int = 24) {
+        add(parent, text(parent.context, label, 14, secondary, true), gap)
+    }
+    fun page(activity: Activity): Pair<ScrollView, LinearLayout> {
+        val window = activity.window
+        window.statusBarColor = bg
+        window.navigationBarColor = bg
+        if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false)
+        else window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+        val scroll = ScrollView(activity).apply {
+            setBackgroundColor(bg)
+            isFillViewport = true
+            clipToPadding = false
+            isVerticalScrollBarEnabled = false
+        }
+        scroll.setOnApplyWindowInsetsListener { view, insets ->
+            if (Build.VERSION.SDK_INT >= 30) {
+                val area = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+                view.setPadding(area.left, area.top, area.right, area.bottom)
+            } else view.setPadding(insets.systemWindowInsetLeft, insets.systemWindowInsetTop,
+                insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
+            insets
+        }
+        val body = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(activity, 16), dp(activity, 16), dp(activity, 16), dp(activity, 24))
+        }
+        scroll.addView(body, android.widget.FrameLayout.LayoutParams(android.widget.FrameLayout.LayoutParams.MATCH_PARENT, android.widget.FrameLayout.LayoutParams.WRAP_CONTENT))
+        return scroll to body
+    }
+}

@@ -4,7 +4,6 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
@@ -68,26 +67,25 @@ class CommandTestActivity : Activity() {
         super.onCreate(saved)
         title = "Actwire command test"
         if (saved != null) state = FixtureState(saved.getInt("step", 1), saved.getInt("receipts", 0), saved.getString("last", "Ready"))
-        val scroll = ScrollView(this).apply { setBackgroundColor(Color.rgb(22, 18, 26)); setFillViewport(true) }
-        val body = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(12), dp(16), dp(16))
-        }
-        scroll.addView(body)
-        body.addView(text("Command test", 25))
-        grant = text("", 14)
-        body.addView(grant)
+        val (scroll, body) = RubyUi.page(this)
+        RubyUi.add(body, RubyUi.text(this, "Command test", 28, RubyUi.ink, true), 8)
+        RubyUi.add(body, RubyUi.text(this, "Local practice · no external action", 14, RubyUi.secondary), 4)
+        val session = RubyUi.card(this, accent = true)
+        grant = RubyUi.text(this, "", 13, RubyUi.secondary)
+        RubyUi.add(session, grant)
         setup = button("Set up accessibility") { AccessibilitySetup.openSettings(this) }
-        body.addView(setup)
-        body.addView(text("Tap Listen, say “click Next”, then pause. Try “click Next, click Previous, click Show status” as one phrase; each runs in order. Say “show controls” to see numbered targets. Focus the text field and say “type hello world”. Tap Stop or say “stop listening”.", 15))
-        listen = button("Listen") { trigger() }
-        body.addView(listen)
-        listenerStatus = text("", 13)
-        body.addView(listenerStatus)
-        speech = text("Microphone off · no transcript yet", 14).apply { maxLines = 4 }
-        body.addView(speech)
+        RubyUi.add(session, setup, 8)
+        RubyUi.add(session, RubyUi.text(this, "Say “click Next”, pause, then try a sequence or “show controls”.", 14, RubyUi.secondary), 8)
+        listen = button("Listen") { trigger() }.also { RubyUi.styleButton(it, true) }
+        RubyUi.add(session, listen, 12)
+        listenerStatus = RubyUi.text(this, "", 12, RubyUi.muted)
+        RubyUi.add(session, listenerStatus, 8)
+        speech = RubyUi.text(this, "Microphone off · no transcript yet", 14, RubyUi.ink).apply { maxLines = 4 }
+        RubyUi.add(session, speech, 8)
+        RubyUi.add(body, session, 16)
+        RubyUi.section(body, "Test controls", 16)
 
-        val controls = LinearLayout(this).apply {
+        val controls = RubyUi.card(this).apply {
             id = R.id.command_test_controls
             orientation = LinearLayout.VERTICAL
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
@@ -98,31 +96,37 @@ class CommandTestActivity : Activity() {
             receipt.text = state.receipt()
         }.apply { id = idValue; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES }
         row.addView(target("Previous", R.id.command_test_previous), LinearLayout.LayoutParams(0, dp(48), 1f))
-        row.addView(target("Next", R.id.command_test_next), LinearLayout.LayoutParams(0, dp(48), 1f))
+        row.addView(target("Next", R.id.command_test_next), LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(8) })
         controls.addView(row)
-        controls.addView(target("Show status", R.id.command_test_status), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)))
+        controls.addView(target("Show status", R.id.command_test_status), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)).apply { topMargin = dp(8) })
         controls.addView(EditText(this).apply {
             id = R.id.command_test_text
             hint = "Dictation test"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
-            setTextColor(Color.rgb(237, 231, 241))
-            setHintTextColor(Color.rgb(175, 160, 184))
+            setTextColor(RubyUi.ink)
+            setHintTextColor(RubyUi.muted)
+            background = RubyUi.shape(this@CommandTestActivity, RubyUi.bg, 12)
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            minHeight = dp(48)
             setSingleLine(false)
             // Focus without covering the microphone stop control with the keyboard.
             showSoftInputOnFocus = false
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
-        })
-        body.addView(controls)
-        receipt = text(state.receipt(), 19)
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
+        RubyUi.add(body, controls, 8)
+        receipt = RubyUi.text(this, state.receipt(), 18, RubyUi.positive, true).apply {
+            background = RubyUi.shape(this@CommandTestActivity, RubyUi.surface, 12)
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+        }
         receipt.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-        body.addView(receipt)
+        RubyUi.add(body, receipt, 12)
 
         panel = ProposalPanel(this,
             { CaptureService.current?.confirmFixture(this) },
             { CaptureService.current?.cancelFixture(this) },
             { AccessibilitySetup.openSettings(this) })
-        body.addView(panel)
-        body.addView(text("The three test buttons only change this local receipt. These exact test buttons run after a complete spoken command. Other app clicks still require confirmation. You can tap the buttons manually to check the fixture.", 13))
+        RubyUi.add(body, panel, 8)
+        RubyUi.add(body, RubyUi.text(this, "Focus the dictation field and say “type hello world”. Local test buttons run directly; other app clicks require confirmation. Tap Stop or say “stop listening”.", 12, RubyUi.muted), 12)
         setContentView(scroll)
     }
 
@@ -215,13 +219,8 @@ class CommandTestActivity : Activity() {
     internal fun clearProposal() { panel.clear() }
     internal fun serviceStopped() { captureUpdate(Native.IDLE, ""); clearProposal() }
 
-    private fun dp(value: Int) = Math.round(resources.displayMetrics.density * value)
-    private fun text(value: String, size: Int) = TextView(this).apply {
-        text = value; textSize = size.toFloat(); setTextColor(Color.rgb(237, 231, 241))
-        setPadding(0, dp(4), 0, dp(4))
-    }
-    private fun button(label: String, handler: () -> Unit) = Button(this).apply {
-        text = label; isAllCaps = false
+    private fun dp(value: Int) = RubyUi.dp(this, value)
+    private fun button(label: String, handler: () -> Unit): Button = RubyUi.button(this, label).apply {
         setOnClickListener { handler() }
     }
 }

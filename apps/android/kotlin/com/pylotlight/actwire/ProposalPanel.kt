@@ -1,17 +1,16 @@
 package com.pylotlight.actwire
 
 import android.content.Context
-import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.ScrollView
 
 /** Native buttons are a narrow platform adapter; all decisions come from Blood. */
-internal class ProposalPanel(context: Context, confirm: () -> Unit, cancel: () -> Unit, setup: () -> Unit) : LinearLayout(context) {
+internal class ProposalPanel(context: Context, confirm: () -> Unit, cancel: () -> Unit, setup: () -> Unit, private val onPresentationChanged: () -> Unit = {}) : LinearLayout(context) {
     private val message = TextView(context)
     private val actions = LinearLayout(context)
     private val confirmButton = Button(context)
@@ -21,19 +20,30 @@ internal class ProposalPanel(context: Context, confirm: () -> Unit, cancel: () -
 
     init {
         orientation = VERTICAL
-        setPadding(dp(12), dp(8), dp(12), dp(8))
-        background = GradientDrawable().apply {
-            setColor(Color.rgb(26, 21, 30)); cornerRadius = dp(16).toFloat()
-            setStroke(dp(1), Color.rgb(170, 82, 96))
-        }
-        message.setTextColor(Color.rgb(247, 241, 247))
+        setPadding(dp(12), dp(12), dp(12), dp(12))
+        background = RubyUi.shape(context, RubyUi.surface, 16, RubyUi.border)
+        message.setTextColor(RubyUi.ink)
         message.textSize = 14f
-        addView(message, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        // Keep long numbered discovery/results scrollable, never a full-screen
+        // sheet. The actual confirmation controls remain outside this scroll.
+        val messageScroll = object : ScrollView(context) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val cap = minOf(dp(248), (context.resources.displayMetrics.heightPixels - dp(176)).coerceAtLeast(dp(64)))
+                val height = if (MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.UNSPECIFIED) cap
+                    else minOf(cap, MeasureSpec.getSize(heightMeasureSpec))
+                super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(height, MeasureSpec.AT_MOST))
+            }
+        }.apply {
+            isFillViewport = false
+            isVerticalScrollBarEnabled = true
+            addView(message, android.widget.FrameLayout.LayoutParams(android.widget.FrameLayout.LayoutParams.MATCH_PARENT, android.widget.FrameLayout.LayoutParams.WRAP_CONTENT))
+        }
+        addView(messageScroll, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         actions.orientation = HORIZONTAL
         confirmButton.text = "Confirm click"
         cancelButton.text = "Cancel"
-        confirmButton.isAllCaps = false
-        cancelButton.isAllCaps = false
+        RubyUi.styleButton(confirmButton, true)
+        RubyUi.styleButton(cancelButton)
         // A direct touchscreen gesture is required; programmatic performClick() does not execute.
         // No other service/node action, voice partial, or keyboard event confirms a click.
         confirmButton.filterTouchesWhenObscured = true
@@ -55,16 +65,16 @@ internal class ProposalPanel(context: Context, confirm: () -> Unit, cancel: () -
         }
         cancelButton.setOnClickListener { cancel() }
         actions.addView(confirmButton, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-        actions.addView(cancelButton, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-        addView(actions, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        actions.addView(cancelButton, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(8) })
+        addView(actions, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
         setupActions.orientation = HORIZONTAL
         setupButton.text = "Set up voice clicks"
-        setupButton.isAllCaps = false
+        RubyUi.styleButton(setupButton, true)
         setupButton.setOnClickListener { setup() }
-        val dismiss = Button(context).apply { text = "Dismiss"; isAllCaps = false; setOnClickListener { cancel() } }
+        val dismiss = RubyUi.button(context, "Dismiss").apply { setOnClickListener { cancel() } }
         setupActions.addView(setupButton, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-        setupActions.addView(dismiss, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-        addView(setupActions, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        setupActions.addView(dismiss, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(8) })
+        addView(setupActions, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
         setupActions.visibility = View.GONE
         visibility = View.GONE
     }
@@ -75,6 +85,7 @@ internal class ProposalPanel(context: Context, confirm: () -> Unit, cancel: () -
         setupActions.visibility = View.GONE
         actions.visibility = View.VISIBLE
         visibility = View.VISIBLE
+        onPresentationChanged()
     }
     fun setupRequired(state: AccessibilitySetup.State) {
         val messageText = when (state) {
@@ -88,18 +99,21 @@ internal class ProposalPanel(context: Context, confirm: () -> Unit, cancel: () -
         actions.visibility = View.GONE
         setupActions.visibility = View.VISIBLE
         visibility = View.VISIBLE
+        onPresentationChanged()
     }
     fun result(text: String) {
         message.text = text
         actions.visibility = View.GONE
         setupActions.visibility = View.GONE
         visibility = View.VISIBLE
+        onPresentationChanged()
     }
     fun clear() {
         message.text = ""
         actions.visibility = View.GONE
         setupActions.visibility = View.GONE
         visibility = View.GONE
+        onPresentationChanged()
     }
     private fun dp(value: Int) = Math.round(context.resources.displayMetrics.density * value)
 }

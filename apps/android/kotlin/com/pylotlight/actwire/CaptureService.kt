@@ -69,7 +69,7 @@ class CaptureService : Service() {
     private var shuttingDown = false
     private var transcript = ""
     private var lastLevel = 0
-    private var expanded = false
+    private var hudPresentation: FloatingHudPresentation? = null
     private var activeFixture: CommandTestActivity? = null
     private var stage = ListenerStage.REQUEST
 
@@ -196,26 +196,30 @@ class CaptureService : Service() {
         at(ListenerStage.HUD)
         val view = StatusChip(context, ::toggle)
         chip = view
-        val root = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        val root = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.END }
         overlayRoot = root
-        root.addView(view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 64)))
-        val panel = ProposalPanel(context, ::confirmProposal, ::cancelProposal, ::openVoiceSetup)
+        root.addView(view, LinearLayout.LayoutParams(dp(context, 56), dp(context, HudLayout.HEIGHT)).apply { gravity = Gravity.END })
+        val panel = ProposalPanel(context, ::confirmProposal, ::cancelProposal, ::openVoiceSetup) { hudPresentation?.relayout() }
         proposalPanel = panel
-        root.addView(panel, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        root.addView(panel, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(context, 8) })
+        hudPresentation = FloatingHudPresentation(root, view, panel, manager, main) { error ->
+            if (!shuttingDown) { stage = ListenerStage.HUD; startupFailed(error) }
+        }
         root.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
-            override fun onViewAttachedToWindow(view: View) = Unit
+            override fun onViewAttachedToWindow(view: View) { root.post { hudPresentation?.relayout() } }
             override fun onViewDetachedFromWindow(view: View) {
                 // A visible stop control is mandatory while recording.
                 if (!shuttingDown) stopSelf()
             }
         })
         val params = WindowManager.LayoutParams(
-            minOf(dp(context, 336), context.resources.displayMetrics.widthPixels - dp(context, 32)).coerceAtLeast(dp(context, 228)), WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            dp(context, 56), WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = dp(context, 12)
+            gravity = Gravity.TOP or Gravity.END
+            x = dp(context, 8)
+            y = dp(context, 8)
             title = "Actwire microphone control"
         }
         at(ListenerStage.ATTACH)
@@ -289,16 +293,7 @@ class CaptureService : Service() {
         if (handle == 0L) return
         lastLevel = level
         val phase = Native.phase(handle)
-        chip?.let { view ->
-            val shouldExpand = transcript.isNotEmpty() || phase == Native.LISTENING || phase == Native.PROCESSING || phase == Native.REQUESTING
-            if (expanded != shouldExpand) {
-                expanded = shouldExpand
-                view.layoutParams = (view.layoutParams as LinearLayout.LayoutParams).apply {
-                    height = dp(view.context, if (expanded) 128 else 64)
-                }
-            }
-            view.update(phase, level, transcript)
-        }
+        hudPresentation?.update(phase, level, transcript)
         activeFixture?.let { fixture ->
             fixture.captureUpdate(phase, transcript)
             pending?.let { fixture.showProposal(it) }
@@ -672,6 +667,8 @@ class CaptureService : Service() {
         }
         overlayRoot?.let { try { windows?.removeViewImmediate(it) } catch (_: RuntimeException) {} }
         overlayRoot = null
+        hudPresentation?.dispose()
+        hudPresentation = null
         proposalPanel = null
         chip = null
         if (receiverRegistered) {

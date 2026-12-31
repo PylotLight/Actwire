@@ -4,12 +4,12 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
+import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -22,6 +22,11 @@ class MainActivity : Activity() {
     private lateinit var indicator: StatusChip
     private lateinit var status: TextView
     private lateinit var start: Button
+    private lateinit var disable: Button
+    private lateinit var heroTitle: TextView
+    private lateinit var permissionStatus: TextView
+    private lateinit var overlayStatus: TextView
+    private lateinit var previewButton: Button
     private lateinit var permission: Button
     private lateinit var overlay: Button
     private lateinit var voiceSetup: Button
@@ -34,47 +39,32 @@ class MainActivity : Activity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         Native.ensureLoaded()
-        window.statusBarColor = Color.rgb(22, 18, 26)
-        window.navigationBarColor = Color.rgb(22, 18, 26)
-        val scroll = ScrollView(this)
-        scroll.setBackgroundColor(Color.rgb(22, 18, 26))
-        val body = LinearLayout(this)
-        body.orientation = LinearLayout.VERTICAL
-        body.gravity = Gravity.CENTER_HORIZONTAL
-        body.setPadding(dp(24), dp(24), dp(24), dp(24))
-        scroll.addView(body)
-        body.addView(label("Actwire", 30))
-        button(body, "Open command test page").setOnClickListener {
-            startActivity(Intent(this, CommandTestActivity::class.java))
+        val (scroll, body) = RubyUi.page(this)
+        val heading = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val title = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        title.addView(RubyUi.text(this, "Actwire", 32, RubyUi.ink, true))
+        RubyUi.add(title, RubyUi.text(this, "Voice control · on device", 14, RubyUi.secondary), 4)
+        heading.addView(title, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        val offline = RubyUi.text(this, "LOCAL", 12, RubyUi.positive, true).apply {
+            background = RubyUi.shape(this@MainActivity, RubyUi.surface, 8)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
         }
-        button(body, "View diagnostic log").setOnClickListener { showDiagnostics() }
-        body.addView(label("Local English speech recognition. The preview never records. Tap the floating chip to see live words while speaking; no audio or transcript is saved or sent off-device. Optional accessibility clicks require a separate physical confirmation.", 15))
-        body.addView(label("Local visual preview (not the floating listener)", 13))
+        heading.addView(offline)
+        RubyUi.add(body, heading, 8)
+
+        val hero = RubyUi.card(this, accent = true)
+        val heroRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         indicator = StatusChip(this, null)
-        body.addView(indicator, LinearLayout.LayoutParams(dp(228), dp(64)).apply {
-            topMargin = dp(20); bottomMargin = dp(8)
-        })
-        button(body, "Toggle indicator preview").setOnClickListener {
-            preview = !preview
-            indicator.update(if (preview) Native.PREVIEW else Native.IDLE, 0)
-        }
-        permission = button(body, "Grant microphone / notification permission")
-        permission.setOnClickListener { requestNeededPermissions() }
-        overlay = button(body, "Grant floating-control permission")
-        overlay.setOnClickListener {
-            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + packageName)))
-        }
-        body.addView(label("Voice clicks (optional)", 20))
-        voiceStatus = label("", 15)
-        body.addView(voiceStatus)
-        voiceSetup = button(body, "Set up voice clicks")
-        voiceSetup.setOnClickListener { AccessibilitySetup.openSettings(this) }
-        body.addView(label("In Android Accessibility, choose “${AccessibilitySetup.SERVICE_NAME}” and turn it on. Say “open Telegram”, “go home”, “scroll down”, “show controls”, or focus an eligible text field and dictate. App clicks still require confirmation.", 14))
-        restrictedHint = label("If Android blocks accessibility for this sideloaded app, review Actwire’s App info and Android’s restricted-settings notice. Only if Android offers it and you choose to allow it, return to Accessibility and enable the service manually.", 13)
-        body.addView(restrictedHint)
-        appInfo = button(body, "App info (if Android blocks setup)")
-        appInfo.setOnClickListener { AccessibilitySetup.openAppInfo(this) }
-        start = button(body, "Enable floating control")
+        heroRow.addView(indicator, LinearLayout.LayoutParams(dp(56), dp(56)).apply { marginEnd = dp(12) })
+        val heroCopy = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        heroTitle = RubyUi.text(this, "Floating listener", 20, RubyUi.ink, true)
+        heroCopy.addView(heroTitle)
+        status = RubyUi.text(this, "", 14, RubyUi.secondary)
+        RubyUi.add(heroCopy, status, 4)
+        heroRow.addView(heroCopy, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        RubyUi.add(hero, heroRow)
+        start = RubyUi.button(this, "Enable floating control", true)
+        RubyUi.add(hero, start, 16)
         start.setOnClickListener {
             if (CaptureService.current?.isEnabled() == true) {
                 ListenerStartup.enabled()
@@ -94,17 +84,69 @@ class MainActivity : Activity() {
                 Toast.makeText(this, ListenerStartup.status.line(), Toast.LENGTH_LONG).show()
             }
         }
-        button(body, "Disable floating control / stop mic").setOnClickListener {
+        disable = RubyUi.button(this, "Disable floating control / stop mic")
+        RubyUi.add(hero, disable, 8)
+        disable.setOnClickListener {
             if (!stopService(Intent(this, CaptureService::class.java))) ListenerStartup.reset()
         }
-        status = label("", 14)
-        body.addView(status)
-        body.addView(label("Tap the floating chip to start listening (maximum 10 minutes), tap again to stop. First use prepares the bundled offline model. The final transcript remains in the chip until the next session or disable. Pause after a command. Say open <app>, go home, scroll down, show controls, click an exact visible label, type or say into a focused plain-text field, or stop listening. The persistent notification can disable it. Locking your phone stops it. No service auto-starts on boot.", 14))
+        previewButton = RubyUi.button(this, "Preview ruby animation")
+        RubyUi.add(hero, previewButton, 8)
+        previewButton.setOnClickListener {
+            preview = !preview
+            val width = if (preview) 160 else 56
+            indicator.layoutParams = (indicator.layoutParams as LinearLayout.LayoutParams).apply { this.width = dp(width) }
+            indicator.update(if (preview) Native.PREVIEW else Native.IDLE, 0)
+            previewButton.text = if (preview) "Stop visual preview" else "Preview ruby animation"
+        }
+        RubyUi.add(hero, RubyUi.text(this, "Preview never records. Tap the floating ruby to listen or stop.", 12, RubyUi.muted), 8)
+        RubyUi.add(body, hero, 24)
+        val test = RubyUi.button(this, "Open command test page")
+        RubyUi.add(body, test, 8)
+        test.setOnClickListener { startActivity(Intent(this, CommandTestActivity::class.java)) }
+
+        RubyUi.section(body, "Permissions")
+        val permissions = RubyUi.card(this)
+        RubyUi.add(permissions, RubyUi.text(this, "Microphone & notifications", 16, RubyUi.ink, true))
+        permissionStatus = RubyUi.text(this, "", 13, RubyUi.secondary)
+        RubyUi.add(permissions, permissionStatus, 4)
+        permission = RubyUi.button(this, "Grant microphone / notifications")
+        RubyUi.add(permissions, permission, 8)
+        permission.setOnClickListener { requestNeededPermissions() }
+        RubyUi.add(permissions, RubyUi.text(this, "Floating control", 16, RubyUi.ink, true), 16)
+        overlayStatus = RubyUi.text(this, "", 13, RubyUi.secondary)
+        RubyUi.add(permissions, overlayStatus, 4)
+        overlay = RubyUi.button(this, "Grant floating-control permission")
+        RubyUi.add(permissions, overlay, 8)
+        overlay.setOnClickListener {
+            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + packageName)))
+        }
+        RubyUi.add(permissions, RubyUi.text(this, "Voice actions (optional)", 16, RubyUi.ink, true), 16)
+        voiceStatus = RubyUi.text(this, "", 13, RubyUi.secondary)
+        RubyUi.add(permissions, voiceStatus, 4)
+        voiceSetup = RubyUi.button(this, "Set up voice clicks")
+        RubyUi.add(permissions, voiceSetup, 8)
+        voiceSetup.setOnClickListener { AccessibilitySetup.openSettings(this) }
+        RubyUi.add(permissions, RubyUi.text(this, "Enable “${AccessibilitySetup.SERVICE_NAME}” in Android Accessibility. App clicks still require confirmation.", 12, RubyUi.muted), 8)
+        restrictedHint = RubyUi.text(this, "If Android shows a restricted-settings notice, review Actwire’s App info. Only if Android offers it and you choose to allow it, return to Accessibility and enable the service manually.", 12, RubyUi.muted)
+        RubyUi.add(permissions, restrictedHint, 8)
+        appInfo = RubyUi.button(this, "App info (if Android blocks setup)")
+        RubyUi.add(permissions, appInfo, 8)
+        appInfo.setOnClickListener { AccessibilitySetup.openAppInfo(this) }
+        RubyUi.add(body, permissions, 8)
+
+        RubyUi.section(body, "Try it")
+        val practice = RubyUi.card(this)
+        RubyUi.add(practice, RubyUi.text(this, "“Open Telegram”   ·   “Go home”\n“Show controls”   ·   “Type hello”", 14, RubyUi.secondary))
+        RubyUi.add(body, practice, 8)
+        val diagnostic = RubyUi.button(this, "View diagnostic log")
+        RubyUi.add(body, diagnostic, 12)
+        diagnostic.setOnClickListener { showDiagnostics() }
+        RubyUi.add(body, RubyUi.text(this, "Offline English recognition · 10-minute listening limit. No audio or transcript is saved or sent off-device. Notification Stop and screen lock stop capture. No automatic start on boot.", 12, RubyUi.muted), 16)
         setContentView(scroll)
     }
     private fun showDiagnostics() {
         val entries = TextView(this).apply {
-            setPadding(dp(20), dp(12), dp(20), dp(12))
+            setPadding(dp(16), dp(12), dp(16), dp(12))
             textSize = 13f
             setTextIsSelectable(true)
         }
@@ -142,7 +184,11 @@ class MainActivity : Activity() {
     }
     override fun onPause() {
         preview = false
-        if (::indicator.isInitialized) indicator.update(Native.IDLE, 0)
+        if (::indicator.isInitialized) {
+            indicator.layoutParams = (indicator.layoutParams as LinearLayout.LayoutParams).apply { width = dp(56) }
+            indicator.update(Native.IDLE, 0)
+        }
+        if (::previewButton.isInitialized) previewButton.text = "Preview ruby animation"
         super.onPause()
     }
     private fun requestNeededPermissions() {
@@ -160,10 +206,20 @@ class MainActivity : Activity() {
     private fun ready() = audioGranted() && notificationGranted() && Settings.canDrawOverlays(this)
     private fun refresh() {
         if (!::status.isInitialized) return
-        fun word(granted: Boolean) = if (granted) "granted" else "not granted"
-        status.text = "Microphone: ${word(audioGranted())}\nNotifications: ${word(notificationGranted())}\nFloating-control permission: ${word(Settings.canDrawOverlays(this))}\n${ListenerStartup.status.line()}"
+        fun word(granted: Boolean) = if (granted) "On" else "Needed"
+        permissionStatus.text = "Microphone · ${word(audioGranted())}     Notifications · ${word(notificationGranted())}"
+        permissionStatus.setTextColor(if (audioGranted() && notificationGranted()) RubyUi.positive else RubyUi.warning)
+        overlayStatus.text = if (Settings.canDrawOverlays(this)) "On · ruby can appear over apps" else "Needed · allow display over apps"
+        overlayStatus.setTextColor(if (Settings.canDrawOverlays(this)) RubyUi.positive else RubyUi.warning)
+        status.text = when (ListenerStartup.status.run) {
+            ListenerRun.OFF -> "Microphone off. Enable the floating ruby."
+            ListenerRun.STARTING -> ListenerStartup.status.line().removePrefix("Floating listener: ")
+            ListenerRun.ENABLED -> "Tap the floating ruby to listen or stop."
+            ListenerRun.FAILED -> ListenerStartup.status.line().removePrefix("Floating listener: ")
+        }
         val setup = AccessibilitySetup.state(this)
-        voiceStatus.text = "${AccessibilitySetup.SERVICE_NAME}: ${setup.title}"
+        voiceStatus.text = setup.title
+        voiceStatus.setTextColor(if (setup == AccessibilitySetup.State.CONNECTED) RubyUi.positive else RubyUi.warning)
         voiceSetup.text = when (setup) {
             AccessibilitySetup.State.OFF -> "Set up voice clicks"
             AccessibilitySetup.State.PENDING -> "Review accessibility settings"
@@ -175,22 +231,29 @@ class MainActivity : Activity() {
         appInfo.visibility = restrictedHint.visibility
         permission.isEnabled = !audioGranted() || !notificationGranted()
         overlay.isEnabled = !Settings.canDrawOverlays(this)
+        permission.visibility = if (permission.isEnabled) View.VISIBLE else View.GONE
+        overlay.visibility = if (overlay.isEnabled) View.VISIBLE else View.GONE
         val listener = ListenerStartup.status.run
+        heroTitle.text = when (listener) {
+            ListenerRun.OFF -> "Listener off"
+            ListenerRun.STARTING -> "Starting listener"
+            ListenerRun.ENABLED -> "Listener enabled"
+            ListenerRun.FAILED -> "Listener needs attention"
+        }
+        status.setTextColor(when (listener) {
+            ListenerRun.ENABLED -> RubyUi.positive
+            ListenerRun.FAILED -> RubyUi.warning
+            else -> RubyUi.secondary
+        })
+        disable.visibility = if (listener == ListenerRun.ENABLED || listener == ListenerRun.STARTING) View.VISIBLE else View.GONE
+        start.visibility = if (listener == ListenerRun.ENABLED) View.GONE else View.VISIBLE
         start.text = when (listener) {
             ListenerRun.STARTING -> "Starting floating control…"
             ListenerRun.ENABLED -> "Floating control enabled"
             ListenerRun.FAILED -> "Retry floating control"
-            ListenerRun.OFF -> "Enable floating control"
+            ListenerRun.OFF -> if (ready()) "Enable floating control" else "Complete required permissions"
         }
         start.isEnabled = ready() && listener != ListenerRun.STARTING && listener != ListenerRun.ENABLED
     }
-    private fun dp(value: Int) = Math.round(resources.displayMetrics.density * value)
-    private fun label(text: String, size: Int) = TextView(this).apply {
-        this.text = text; setTextColor(Color.rgb(237, 231, 241)); textSize = size.toFloat()
-        setPadding(0, dp(8), 0, dp(8))
-    }
-    private fun button(parent: LinearLayout, label: String) = Button(this).apply {
-        text = label; isAllCaps = false
-        parent.addView(this, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-    }
+    private fun dp(value: Int) = RubyUi.dp(this, value)
 }
