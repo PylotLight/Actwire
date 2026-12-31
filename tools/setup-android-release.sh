@@ -5,6 +5,7 @@ set +x
 umask 077
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 REPO=PylotLight/Actwire
+CANONICAL=$(cat "$ROOT/apps/android/release-cert.sha256")
 ENVIRONMENT=android-release
 for cmd in gh keytool base64; do
     command -v "$cmd" >/dev/null || { echo "Install $cmd first." >&2; exit 2; }
@@ -27,32 +28,25 @@ case "${1:-}" in
 esac
 # Fail if the repo variable query is not authorized; do not overwrite an existing identity blindly.
 CURRENT=$(gh variable list --repo "$REPO" --json name,value --jq '.[] | select(.name == "ANDROID_RELEASE_CERT_SHA256") | .value')
-if [[ ! -f "$KEY" && -n "$CURRENT" ]]; then
-    echo 'This repo already has a signing identity. Restore the original key before setup.' >&2
+if [[ -n "$CURRENT" && "$CURRENT" != "$CANONICAL" ]]; then
+    echo 'Repository fingerprint differs from the canonical Android identity; refusing to replace it.' >&2
+    exit 2
+fi
+if [[ ! -f "$KEY" ]]; then
+    echo 'Canonical signing key is required. Restore the existing private key; do not generate a replacement.' >&2
     exit 2
 fi
 if [[ "${1:-}" != --reuse-debug ]]; then
-    if [[ -f "$KEY" ]]; then
+    if [[ -n "${ACTWIRE_RELEASE_PASSWORD_FILE:-}" ]]; then
+        [[ -f "$ACTWIRE_RELEASE_PASSWORD_FILE" ]] || { echo 'Private password file not found.' >&2; exit 2; }
+        ACTWIRE_RELEASE_STORE_PASSWORD=$(cat "$ACTWIRE_RELEASE_PASSWORD_FILE")
+        ACTWIRE_RELEASE_KEY_PASSWORD="$ACTWIRE_RELEASE_STORE_PASSWORD"
+    else
         read -r -s -p "Keystore password: " ACTWIRE_RELEASE_STORE_PASSWORD; printf '\n'
         read -r -s -p "Key password (Enter if same): " ACTWIRE_RELEASE_KEY_PASSWORD; printf '\n'
         ACTWIRE_RELEASE_KEY_PASSWORD=${ACTWIRE_RELEASE_KEY_PASSWORD:-$ACTWIRE_RELEASE_STORE_PASSWORD}
-        export ACTWIRE_RELEASE_STORE_PASSWORD ACTWIRE_RELEASE_KEY_PASSWORD
-    else
-        echo "Creating a dedicated local signing key at $KEY"
-        read -r -s -p "Choose a strong keystore/key password: " ACTWIRE_RELEASE_STORE_PASSWORD; printf '\n'
-        read -r -s -p "Repeat password: " REPEAT; printf '\n'
-        [[ "$ACTWIRE_RELEASE_STORE_PASSWORD" == "$REPEAT" && "${#ACTWIRE_RELEASE_STORE_PASSWORD}" -ge 12 ]] || {
-            echo 'Passwords must match and contain at least 12 characters.' >&2; exit 2;
-        }
-        unset REPEAT
-        export ACTWIRE_RELEASE_STORE_PASSWORD
-        export ACTWIRE_RELEASE_KEY_PASSWORD="$ACTWIRE_RELEASE_STORE_PASSWORD"
-        mkdir -p "$(dirname "$KEY")"
-        keytool -genkeypair -keystore "$KEY" -storetype PKCS12 -alias "$ALIAS" \
-            -keyalg RSA -keysize 3072 -validity 10000 -dname 'CN=Actwire Android release' \
-            -storepass:env ACTWIRE_RELEASE_STORE_PASSWORD -keypass:env ACTWIRE_RELEASE_KEY_PASSWORD
-        chmod 600 "$KEY"
     fi
+    export ACTWIRE_RELEASE_STORE_PASSWORD ACTWIRE_RELEASE_KEY_PASSWORD
 fi
 # Hash the public signing certificate's DER bytes, not the private keystore.
 if command -v sha256sum >/dev/null; then
@@ -61,8 +55,8 @@ else
     CERT=$(keytool -exportcert -keystore "$KEY" -alias "$ALIAS" -storepass:env ACTWIRE_RELEASE_STORE_PASSWORD | shasum -a 256 | awk '{print $1}')
 fi
 [[ "$CERT" =~ ^[0-9a-f]{64}$ ]] || { echo 'Could not read signing certificate.' >&2; exit 2; }
-if [[ -n "$CURRENT" && "$CERT" != "$CURRENT" ]]; then
-    echo 'Certificate differs from existing repository signing identity. Nothing uploaded.' >&2
+if [[ "$CERT" != "$CANONICAL" ]]; then
+    echo 'Certificate differs from canonical Android signing identity. Nothing uploaded.' >&2
     exit 2
 fi
 # All secrets flow on stdin; no credentials or key bytes are printed or passed as command-line args.

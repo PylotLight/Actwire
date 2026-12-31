@@ -5,13 +5,16 @@ APP=$(cd "$(dirname "$0")" && pwd)
 VERSION=${1:?Usage: sign-release.sh VERSION OUTPUT_DIRECTORY}
 OUTPUT=${2:?Usage: sign-release.sh VERSION OUTPUT_DIRECTORY}
 CODE=$("$APP/version-code.sh" "$VERSION")
-(( CODE >= 5 )) || { echo 'Release versions must be >=0.0.5.' >&2; exit 2; }
+(( CODE >= 6 )) || { echo 'Release versions must be >=0.0.6.' >&2; exit 2; }
 for name in ACTWIRE_RELEASE_KEYSTORE ACTWIRE_RELEASE_KEY_ALIAS ACTWIRE_RELEASE_STORE_PASSWORD ACTWIRE_RELEASE_KEY_PASSWORD ACTWIRE_RELEASE_CERT_SHA256; do
     [[ -n "${!name:-}" ]] || { echo "Missing signing setting: $name" >&2; exit 2; }
 done
 [[ -f "$ACTWIRE_RELEASE_KEYSTORE" ]] || { echo 'Release keystore is missing.' >&2; exit 2; }
 EXPECTED=$(printf '%s' "$ACTWIRE_RELEASE_CERT_SHA256" | tr '[:upper:]' '[:lower:]')
-[[ "$EXPECTED" =~ ^[0-9a-f]{64}$ ]] || { echo 'Invalid expected signing certificate SHA256.' >&2; exit 2; }
+CANONICAL=$(cat "$APP/release-cert.sha256")
+[[ "$EXPECTED" =~ ^[0-9a-f]{64}$ && "$EXPECTED" == "$CANONICAL" ]] || {
+    echo 'Signing fingerprint must equal the pinned canonical Android certificate.' >&2; exit 2;
+}
 SDK=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
 TOOLS="$SDK/build-tools/36.1.0"
 for tool in aapt2 apksigner zipalign; do

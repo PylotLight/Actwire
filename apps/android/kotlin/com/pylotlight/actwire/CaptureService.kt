@@ -13,6 +13,9 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.graphics.PixelFormat
+import android.hardware.display.DisplayManager
+import android.util.Log
+import android.view.Display
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
@@ -60,6 +63,14 @@ class CaptureService : Service() {
     private var lastLevel = 0
     private var expanded = false
     private var activeFixture: CommandTestActivity? = null
+    private var stage = ListenerStage.REQUEST
+
+    internal fun isEnabled(): Boolean = foreground && handle != 0L && overlayRoot != null && !shuttingDown
+
+    private fun at(value: ListenerStage) {
+        stage = value
+        ListenerStartup.stage(value)
+    }
 
     private val screenOff = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -69,6 +80,7 @@ class CaptureService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == DISABLE) {
+            ListenerStartup.reset()
             stopSelf()
             return START_NOT_STICKY
         }
@@ -82,55 +94,93 @@ class CaptureService : Service() {
             stopSelf(startId)
             return START_NOT_STICKY
         }
-        if (foreground) {
-            if (fixture != null) {
-                if (activeFixture !== fixture) showFixture(fixture)
-                toggle()
-            }
+        if (isEnabled()) {
+            ListenerStartup.enabled()
+            if (fixture != null) toggleFixtureFromUi(fixture)
             return START_NOT_STICKY
         }
-        if (!Settings.canDrawOverlays(this) ||
-            checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED ||
-            (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
-        ) {
+        if (shuttingDown || foreground) {
+            ListenerStartup.failed(ListenerStage.REQUEST, "Stopping")
             stopSelf()
             return START_NOT_STICKY
         }
+        at(ListenerStage.PERMISSIONS)
+        if (!Settings.canDrawOverlays(this)) {
+            startupFailed("FloatingControlPermissionOff")
+            return START_NOT_STICKY
+        }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            startupFailed("MicrophonePermissionOff")
+            return START_NOT_STICKY
+        }
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            startupFailed("NotificationPermissionOff")
+            return START_NOT_STICKY
+        }
         try {
-            Native.ensureLoaded()
-            handle = Native.open()
-            check(handle != 0L) { "Blood listener unavailable" }
-            val manager = getSystemService(NotificationManager::class.java)!!
+            // Meet Android's prompt foreground-service promotion requirement before
+            // constructing the native engine or any UI.
+            at(ListenerStage.NOTIFICATION)
+            val manager = checkNotNull(getSystemService(NotificationManager::class.java))
             manager.createNotificationChannel(NotificationChannel(CHANNEL, "Actwire floating control", NotificationManager.IMPORTANCE_LOW))
             val n = notification(Native.IDLE)
+            at(ListenerStage.FOREGROUND)
             if (Build.VERSION.SDK_INT >= 29) startForeground(NOTIFICATION, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
             else startForeground(NOTIFICATION, n)
             foreground = true
-            current = this
+
+            at(ListenerStage.NATIVE)
+            Native.ensureLoaded()
+            handle = Native.open()
+            check(handle != 0L) { "Blood listener unavailable" }
+            at(ListenerStage.RECEIVER)
             val filter = IntentFilter(Intent.ACTION_SCREEN_OFF)
             if (Build.VERSION.SDK_INT >= 33) registerReceiver(screenOff, filter, Context.RECEIVER_NOT_EXPORTED)
             else registerReceiver(screenOff, filter)
             receiverRegistered = true
             showChip()
+            current = this
             CommandTestActivity.current?.let { showFixture(it) }
-            update(0)
-            if (fixtureToggle && activeFixture === fixture) toggle()
+            if (!shuttingDown) {
+                update(0)
+                ListenerStartup.enabled()
+                if (fixtureToggle && activeFixture === fixture) toggle()
+            }
         } catch (e: RuntimeException) {
-            startupFailed()
+            startupFailed(e)
         } catch (e: LinkageError) {
-            startupFailed()
+            startupFailed(e)
         }
         return START_NOT_STICKY
     }
-    private fun startupFailed() {
-        Toast.makeText(this, "Cannot start Actwire floating control", Toast.LENGTH_LONG).show()
+    private fun startupFailed(reason: String) {
+        shuttingDown = true
+        ListenerStartup.failed(stage, reason)
+        Log.e("ActwireListener", "${stage.name}: $reason")
+        Toast.makeText(this, ListenerStartup.status.line(), Toast.LENGTH_LONG).show()
+        stopSelf()
+    }
+    private fun startupFailed(error: Throwable) {
+        shuttingDown = true
+        ListenerStartup.failed(stage, error)
+        Log.e("ActwireListener", "${stage.name}: ${ListenerStartup.status.reason}")
+        Toast.makeText(this, ListenerStartup.status.line(), Toast.LENGTH_LONG).show()
         stopSelf()
     }
     private fun showChip() {
+        // A Service is not a visual/display Context. Android requires an associated
+        // Display before creating a window Context for TYPE_APPLICATION_OVERLAY.
+        at(ListenerStage.DISPLAY)
+        val displayManager = checkNotNull(getSystemService(DisplayManager::class.java))
+        val display = checkNotNull(displayManager.getDisplay(Display.DEFAULT_DISPLAY))
+        val displayContext = createDisplayContext(display)
+        at(ListenerStage.WINDOW_CONTEXT)
         val context = if (Build.VERSION.SDK_INT >= 30)
-            createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null) else this
-        val manager = checkNotNull(context.getSystemService(WindowManager::class.java)) { "Window manager unavailable" }
+            displayContext.createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null)
+            else displayContext
+        val manager = checkNotNull(context.getSystemService(WindowManager::class.java))
         windows = manager
+        at(ListenerStage.HUD)
         val view = StatusChip(context, ::toggle)
         chip = view
         val root = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
@@ -155,6 +205,7 @@ class CaptureService : Service() {
             y = dp(context, 12)
             title = "Actwire microphone control"
         }
+        at(ListenerStage.ATTACH)
         manager.addView(root, params)
     }
     private fun fixtureOverlayHidden(hidden: Boolean) {
@@ -164,8 +215,17 @@ class CaptureService : Service() {
             else params.flags = params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
             root.visibility = if (hidden) View.GONE else View.VISIBLE
             try { windows?.updateViewLayout(root, params) }
-            catch (_: RuntimeException) { stopSelf() }
+            catch (e: RuntimeException) {
+                stage = ListenerStage.FIXTURE
+                startupFailed(e)
+            }
         }
+    }
+    internal fun toggleFixtureFromUi(activity: CommandTestActivity): Boolean {
+        if (!isEnabled() || CommandTestActivity.current !== activity) return false
+        if (activeFixture !== activity) showFixture(activity)
+        if (!shuttingDown) toggle()
+        return true
     }
     internal fun showFixture(activity: CommandTestActivity) {
         if (CommandTestActivity.current !== activity || !foreground || shuttingDown) return
@@ -343,6 +403,7 @@ class CaptureService : Service() {
         }
         stopForeground(STOP_FOREGROUND_REMOVE)
         foreground = false
+        ListenerStartup.stopped()
         super.onDestroy()
     }
     private inner class Capture(private val epoch: Long) : Runnable {

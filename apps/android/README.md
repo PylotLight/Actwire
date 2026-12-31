@@ -28,6 +28,14 @@ Set `BLOOD=/path/to/blood` if it is not on PATH; `ANDROID_NDK_HOME` can override
 - Capture expires after 30 seconds; screen-off, service shutdown, or overlay removal stops capture and discards the session. No microphone data or transcript is written to disk, sent across a network, or supplied to a cloud model. PCM buffers are cleared after use. The transcript remains in memory only until the next session, disabling the service, or screen-off. Recognition may lag on a slow device; a full queue stops capture instead of silently dropping speech.
 - The chip is a normal application overlay, not a privileged system assistant. Secure/system windows, OEM restrictions, and Android Auto may prevent it from appearing. No general command execution, Android Auto integration, always-on wake word, or LLM are implemented. Speech-to-text and optional accessibility click proposals are implemented but remain unverified on a physical Android device.
 
+## Floating listener troubleshooting (0.0.6)
+
+The main page distinguishes **floating-control permission** from actual **Floating listener** service status. The in-app animated chip on the main page is explicitly only a visual preview; granting permission or toggling this preview does not start the real listener. Tap **Enable floating control** once from the visible Activity. When Android has successfully created the microphone foreground service and attached the overlay, the button becomes **Floating control enabled**. Duplicate taps no longer issue a new service start. On the command test page, Listen/Stop reuses the existing service directly, or explicitly starts it once if it is off.
+
+On Android 11+, a Service is not a visual context. The previous direct `Service.createWindowContext(TYPE_APPLICATION_OVERLAY, ...)` could raise `UnsupportedOperationException` on a device without a display associated with that context. The overlay now uses the default Display from DisplayManager, creates a display-associated context, then creates the appropriate overlay window context. Foreground-service promotion also happens promptly before initializing native rendering. The correction follows Android's [Context API](https://developer.android.com/reference/android/content/Context#createWindowContext(int,%20android.os.Bundle)) and [foreground-service launch guidance](https://developer.android.com/develop/background-work/services/fgs/launch). The precise exception on the user's phone has not been captured; device verification is still required.
+
+If startup fails, the page shows the specific failed stage, a safe class/category name, and suggested next step instead of a generic toast. Retry only after reading the status. The command test page shows the same status. For additional diagnosis, `adb logcat -s ActwireListener` exposes only stage and exception category, not raw exception messages, screen content, microphone audio, or transcripts.
+
 ## Command test page
 
 Open Actwire and tap **Open command test page** (at the top of the main screen).
@@ -53,9 +61,10 @@ This intentionally conservative POC excludes Actwire itself, system/updated-syst
 ## Verification
 
 - Blood 0.0.28 workspace check and two Android package VM tests (phase mapping / PCM meter): passed.
-- Official BloodView Java host compile-checked against Android 35 using ECJ (Java 8 target, host JRE LambdaMetafactory class supplied for lambda bytecode, AAPT2-generated R.java). All nine Actwire Kotlin host sources compile with Kotlin 2.2.21, target JVM 1.8, against SDK 35 and only the above upstream host/generated-R classes; three Android deprecation warnings.
+- Official BloodView Java host compile-checked against Android 35 using ECJ (Java 8 target, host JRE LambdaMetafactory class supplied for lambda bytecode, AAPT2-generated R.java). All ten Actwire Kotlin host sources compile with Kotlin 2.2.21, target JVM 1.8, against SDK 35 and only the above upstream host/generated-R classes; three Android deprecation warnings.
 - Blood native codegen for Android ARM64 (emit IR) passed; expected native exports and slice ABI verified in IR. C JNI syntax passed against official OpenJDK JNI headers and the actual generated BloodASR C header.
 - All eighteen `@JvmStatic external` methods have matching static JNI descriptors in the compiled JVM class file. D8 8.10.21 from Google Maven successfully dexed the clean Actwire and upstream host classes with Kotlin stdlib against SDK 35 (min API 28).
+- JVM listener startup model tests cover duplicate enable requests, stage-specific failure, failure retention, retry and stop.
 - JVM exact grant/connection state test in tests/AccessibilitySetupTest.kt checks off, pending, and connected (including a stale connection without a grant).
 - JVM transcript delta smoke tests in tests/TranscriptTest.kt passed, including open-suffix updates, committed-word replacement, final flush and invalid offset.
 - AAPT2 2.19-12782657 compiled and linked the manifest and resources (including AccessibilityService definition) against SDK 35.

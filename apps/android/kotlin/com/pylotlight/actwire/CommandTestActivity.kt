@@ -54,6 +54,9 @@ class CommandTestActivity : Activity() {
     private lateinit var setup: Button
     private lateinit var listen: Button
     private lateinit var speech: TextView
+    private lateinit var listenerStatus: TextView
+    private var capturePhase = Native.IDLE
+    private val listenerObserver: () -> Unit = { refreshListener() }
     private lateinit var panel: ProposalPanel
     private var observer: AccessibilitySetup.Observer? = null
 
@@ -75,6 +78,8 @@ class CommandTestActivity : Activity() {
         body.addView(text("Tap Listen, say “click Next”, tap Stop, then Confirm. Try “click Previous” or “click Show status”.", 15))
         listen = button("Listen") { trigger() }
         body.addView(listen)
+        listenerStatus = text("", 13)
+        body.addView(listenerStatus)
         speech = text("Microphone off · no transcript yet", 14).apply { maxLines = 4 }
         body.addView(speech)
 
@@ -109,12 +114,15 @@ class CommandTestActivity : Activity() {
     override fun onStart() {
         super.onStart()
         observer = AccessibilitySetup.Observer(this, ::refreshGrant).also { it.start() }
+        ListenerStartup.observe(listenerObserver)
+        refreshListener()
     }
     override fun onResume() {
         super.onResume()
         token = SystemClock.elapsedRealtimeNanos()
         current = this
         refreshGrant()
+        refreshListener()
         CaptureService.current?.showFixture(this)
     }
     override fun onPause() {
@@ -128,6 +136,7 @@ class CommandTestActivity : Activity() {
     override fun onStop() {
         observer?.stop()
         observer = null
+        ListenerStartup.forget(listenerObserver)
         super.onStop()
     }
     override fun onSaveInstanceState(out: Bundle) {
@@ -140,23 +149,36 @@ class CommandTestActivity : Activity() {
         grant.text = "Accessibility: ${status.title}"
         setup.visibility = if (status == AccessibilitySetup.State.CONNECTED) View.GONE else View.VISIBLE
     }
+    private fun refreshListener() {
+        if (!::listenerStatus.isInitialized) return
+        listenerStatus.text = ListenerStartup.status.line()
+        listen.isEnabled = ListenerStartup.status.run != ListenerRun.STARTING && capturePhase != Native.PROCESSING
+        if (ListenerStartup.status.run == ListenerRun.STARTING) listen.text = "Starting listener…"
+        else if (capturePhase == Native.IDLE && listen.text == "Starting listener…") listen.text = "Listen"
+    }
+
     private fun trigger() {
         if (current !== this) return
+        // A running listener receives the explicit test tap directly. Do not
+        // request a second foreground-service start from Android.
+        if (CaptureService.current?.toggleFixtureFromUi(this) == true) return
         val audio = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         val notification = Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
         if (!audio || !notification || !Settings.canDrawOverlays(this)) {
             speech.text = "Return to Actwire setup and grant microphone, notification and floating-control permissions."
             return
         }
+        if (!ListenerStartup.begin()) return
         try {
             // A real user tap in this visible Activity is the only fixture start/stop entry.
             startForegroundService(Intent(this, CaptureService::class.java).setAction(CaptureService.FIXTURE_TOGGLE))
-        } catch (_: RuntimeException) {
-            speech.text = "Android could not start the listener. Return to Actwire setup and retry."
+        } catch (e: RuntimeException) {
+            ListenerStartup.failed(ListenerStage.REQUEST, e)
         }
     }
 
     internal fun captureUpdate(phase: Int, transcript: String) {
+        capturePhase = phase
         val status = when (phase) {
             Native.REQUESTING -> "Preparing local speech model…"
             Native.LISTENING -> "Listening · speak now"
@@ -169,7 +191,7 @@ class CommandTestActivity : Activity() {
             Native.PROCESSING -> "Finalizing…"
             else -> "Listen"
         }
-        listen.isEnabled = phase != Native.PROCESSING
+        listen.isEnabled = phase != Native.PROCESSING && ListenerStartup.status.run != ListenerRun.STARTING
         speech.text = if (transcript.isBlank()) status else "$status\n$transcript"
     }
     internal fun showProposal(p: ClickProposal) { panel.proposal(p); listen.text = "Cancel proposal" }

@@ -29,6 +29,7 @@ class MainActivity : Activity() {
     private lateinit var restrictedHint: TextView
     private lateinit var appInfo: Button
     private var setupObserver: AccessibilitySetup.Observer? = null
+    private val listenerObserver: () -> Unit = { refresh() }
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -47,6 +48,7 @@ class MainActivity : Activity() {
             startActivity(Intent(this, CommandTestActivity::class.java))
         }
         body.addView(label("Local English speech recognition. The preview never records. Tap the floating chip to see live words while speaking; no audio or transcript is saved or sent off-device. Optional accessibility clicks require a separate physical confirmation.", 15))
+        body.addView(label("Local visual preview (not the floating listener)", 13))
         indicator = StatusChip(this, null)
         body.addView(indicator, LinearLayout.LayoutParams(dp(228), dp(64)).apply {
             topMargin = dp(20); bottomMargin = dp(8)
@@ -73,19 +75,24 @@ class MainActivity : Activity() {
         appInfo.setOnClickListener { AccessibilitySetup.openAppInfo(this) }
         start = button(body, "Enable floating control")
         start.setOnClickListener {
-            if (!ready()) {
-                Toast.makeText(this, "Grant both permissions first", Toast.LENGTH_SHORT).show()
+            if (CaptureService.current?.isEnabled() == true) {
+                ListenerStartup.enabled()
                 return@setOnClickListener
             }
+            if (!ready()) {
+                Toast.makeText(this, "Grant microphone, notification and floating-control permissions first", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            if (!ListenerStartup.begin()) return@setOnClickListener
             try {
                 startForegroundService(Intent(this, CaptureService::class.java).setAction(CaptureService.ENABLE))
-                Toast.makeText(this, "Tap the floating chip to start or stop listening", Toast.LENGTH_SHORT).show()
             } catch (e: RuntimeException) {
-                Toast.makeText(this, "Android blocked service start", Toast.LENGTH_LONG).show()
+                ListenerStartup.failed(ListenerStage.REQUEST, e)
+                Toast.makeText(this, ListenerStartup.status.line(), Toast.LENGTH_LONG).show()
             }
         }
         button(body, "Disable floating control / stop mic").setOnClickListener {
-            stopService(Intent(this, CaptureService::class.java))
+            if (!stopService(Intent(this, CaptureService::class.java))) ListenerStartup.reset()
         }
         status = label("", 14)
         body.addView(status)
@@ -95,11 +102,13 @@ class MainActivity : Activity() {
     override fun onStart() {
         super.onStart()
         setupObserver = AccessibilitySetup.Observer(this, ::refresh).also { it.start() }
+        ListenerStartup.observe(listenerObserver)
     }
     override fun onResume() { super.onResume(); refresh() }
     override fun onStop() {
         setupObserver?.stop()
         setupObserver = null
+        ListenerStartup.forget(listenerObserver)
         super.onStop()
     }
     override fun onPause() {
@@ -123,7 +132,7 @@ class MainActivity : Activity() {
     private fun refresh() {
         if (!::status.isInitialized) return
         fun word(granted: Boolean) = if (granted) "granted" else "not granted"
-        status.text = "Microphone: ${word(audioGranted())}\nNotifications: ${word(notificationGranted())}\nFloating control: ${word(Settings.canDrawOverlays(this))}"
+        status.text = "Microphone: ${word(audioGranted())}\nNotifications: ${word(notificationGranted())}\nFloating-control permission: ${word(Settings.canDrawOverlays(this))}\n${ListenerStartup.status.line()}"
         val setup = AccessibilitySetup.state(this)
         voiceStatus.text = "${AccessibilitySetup.SERVICE_NAME}: ${setup.title}"
         voiceSetup.text = when (setup) {
@@ -137,7 +146,14 @@ class MainActivity : Activity() {
         appInfo.visibility = restrictedHint.visibility
         permission.isEnabled = !audioGranted() || !notificationGranted()
         overlay.isEnabled = !Settings.canDrawOverlays(this)
-        start.isEnabled = ready()
+        val listener = ListenerStartup.status.run
+        start.text = when (listener) {
+            ListenerRun.STARTING -> "Starting floating control…"
+            ListenerRun.ENABLED -> "Floating control enabled"
+            ListenerRun.FAILED -> "Retry floating control"
+            ListenerRun.OFF -> "Enable floating control"
+        }
+        start.isEnabled = ready() && listener != ListenerRun.STARTING && listener != ListenerRun.ENABLED
     }
     private fun dp(value: Int) = Math.round(resources.displayMetrics.density * value)
     private fun label(text: String, size: Int) = TextView(this).apply {

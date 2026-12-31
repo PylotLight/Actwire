@@ -4,9 +4,11 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 VERSION=${1:?Usage: check-android-release.sh VERSION}
 CODE=$("$ROOT/apps/android/version-code.sh" "$VERSION")
-(( CODE >= 5 )) || { echo 'Release versions must be >=0.0.5.' >&2; exit 2; }
+(( CODE >= 6 )) || { echo 'Release versions must be >=0.0.6.' >&2; exit 2; }
 REPO=${GITHUB_REPOSITORY:-PylotLight/Actwire}
 EXPECTED=${ACTWIRE_RELEASE_CERT_SHA256:?Missing pinned certificate fingerprint}
+CANONICAL=$(cat "$ROOT/apps/android/release-cert.sha256")
+[[ "$EXPECTED" == "$CANONICAL" ]] || { echo 'Repository signing fingerprint differs from canonical identity.' >&2; exit 2; }
 history=$(mktemp)
 trap 'rm -f "$history"' EXIT
 gh api "repos/$REPO/releases" --paginate --slurp > "$history"
@@ -44,6 +46,12 @@ for page in json.load(open(history)):
             preview_assets=preview_manifests[tag]
             if (release.get("prerelease") is True and release.get("draft") is False
                     and len(asset_names)==len(preview_assets) and assets==preview_assets):
+                # 0.0.5 established the canonical signing identity and code 5.
+                # Verify its published fingerprint; only the superseded 0.0.4
+                # preview with the lost temporary key is exempt from key continuity.
+                if tag=="android-dev-0.0.5":
+                    if wanted<=5: sys.exit("Preview android-dev-0.0.5 has versionCode 5; choose >5")
+                    print(tag+"\tActwire-dev-0.0.5-signing-cert.sha256")
                 continue
             sys.exit(f"Preview release {tag} has unexpected status or assets; audit it first")
         if not any(asset.lower().startswith("actwire") and asset.lower().endswith(".apk") for asset in assets):
@@ -56,14 +64,15 @@ for page in json.load(open(history)):
         if "Actwire-signing-cert.sha256" not in assets:
             sys.exit(f"Prior Android release {tag} lacks a certificate fingerprint; audit signing identity first")
         if latest is None or code>latest[0]: latest=(code,tag)
-if latest: print(latest[1])
+if latest: print(latest[1]+"\tActwire-signing-cert.sha256")
 PY
 )
-if [[ -n "$PRIOR" ]]; then
-    actual=$(gh release download "$PRIOR" --repo "$REPO" --pattern Actwire-signing-cert.sha256 --output - | tr -d '\r\n')
+while IFS=$'\t' read -r tag asset; do
+    [[ -n "$tag" ]] || continue
+    actual=$(gh release download "$tag" --repo "$REPO" --pattern "$asset" --output - | tr -d '\r\n')
     if [[ "$actual" != "$EXPECTED" ]]; then
-        echo "Prior Android release $PRIOR uses a different signing certificate; refusing incompatible update." >&2
+        echo "Prior Android release $tag uses a different signing certificate; refusing incompatible update." >&2
         exit 2
     fi
-fi
+done <<< "$PRIOR"
 echo "Release v$VERSION (versionCode $CODE) is newer than existing Android releases."

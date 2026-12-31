@@ -2,50 +2,54 @@
 
 The manual release workflow produces one signed ARM64 APK (`com.pylotlight.actwire`, Android 9+, Vulkan 1.1). The [manual Android APK workflow](https://github.com/PylotLight/Actwire/actions/workflows/android-release.yml) has no push or pull-request trigger, so normal repository edits consume no build minutes. It is not a production release or Play Store distribution.
 
-## One-time signing setup
+## Canonical Android signing identity (one-time CI setup)
 
-On your own computer, with JDK 17+ and [GitHub CLI](https://cli.github.com/) authenticated to the Actwire repository (`gh auth login`, if needed), run:
+The existing 0.0.5 Android preview established the canonical Actwire signing certificate:
+
+```
+c3cb3afed49e41d0f22e5351dd1b422f4d6a3988d646a648b9afc887e8fd25fa
+```
+
+That public SHA-256 is pinned in `apps/android/release-cert.sha256`. Version 0.0.6 onward must use the same private key and a strictly increasing version code; the signing helper, release preflight, and setup script refuse a missing or mismatching identity. **Do not generate a new key for an existing installation.** Losing or replacing the key prevents Android and Komi from updating installed copies.
+
+The owner has preserved the unique existing private key and rewrapped it in a password-protected PKCS12 file with the same signing certificate. Keep an encrypted backup of that keystore and its password. Never paste a private key or password into chat, upload it as a release asset, or commit it to Git.
+
+With the canonical private file and JDK 17+, authenticate `gh` to the repository as its owner (e.g. `gh auth login`), then run on the authorized computer **without shell xtrace**:
 
 ```bash
-git pull
+ACTWIRE_RELEASE_KEYSTORE=/private/path/actwire-release.p12 \
+ACTWIRE_RELEASE_KEY_ALIAS=actwire-release \
+ACTWIRE_RELEASE_PASSWORD_FILE=/private/path/actwire-release-password \
 ./tools/setup-android-release.sh
 ```
 
-Choose a strong password when prompted. The script creates a private signing key at `~/.actwire/signing/actwire-release.p12` (or uses that existing key), displays only its public certificate fingerprint, and asks before configuring GitHub. Back up the key and password securely; losing or changing the key prevents Android and Komi from updating an existing install. **Never paste the keystore or passwords into chat or commit them to Git.**
+The password-file option reads the already protected local file into process memory only; neither password nor key is printed or used as a command-line parameter. For a manually managed existing key, omit the password-file option and the helper prompts with hidden input. If the canonical original local debug keystore still exists at `apps/android/build/actwire-debug.jks`, `--reuse-debug` accepts only that same certificate. A different local debug key will be rejected, not silently promoted.
 
-If you already installed a locally built Actwire APK and want seamless updates from that exact development key, run this instead:
+After the user explicitly approves, the setup script configures the repository's **android-release** GitHub Actions environment with the single deployment branch **main**, and stores these environment secrets via `gh secret set` stdin:
 
-```bash
-./tools/setup-android-release.sh --reuse-debug
-```
-
-This reuses your own existing, uniquely generated `apps/android/build/actwire-debug.jks` and its historical local-dev alias/password. It does not generate a common public key. Use the dedicated release key if there is no existing install; if switching from a different local signing key, Android will require uninstall/reinstall (which can remove app data). For another existing release key, set `ACTWIRE_RELEASE_KEYSTORE=/path/to/your-key.p12` and `ACTWIRE_RELEASE_KEY_ALIAS=your-alias` when running the setup script.
-
-The setup script configures the repository's **android-release** GitHub Actions environment with a deployment rule allowing **only the branch main**, and stores these environment secrets through `gh secret set` stdin:
-
-- `ANDROID_RELEASE_KEYSTORE_B64` — base64 of the private keystore file.
+- `ANDROID_RELEASE_KEYSTORE_B64` — base64 of the protected private keystore file.
 - `ANDROID_RELEASE_KEY_ALIAS`
 - `ANDROID_RELEASE_STORE_PASSWORD`
 - `ANDROID_RELEASE_KEY_PASSWORD`
 
-It sets the repository variable `ANDROID_RELEASE_CERT_SHA256` to the lowercase public certificate SHA-256 (not secret). This is deliberately a repository variable so the read-only version/history job can verify prior identity without credentials. The script refuses to replace a different pinned certificate or widen existing branch policies. If GitHub rejects the environment setup, configure **Settings → Environments → android-release → Deployment branches and tags → Selected branches and tags → Branch main** manually, then rerun setup. Environment-scoped secrets prevent a modified non-main workflow from reading the key. Public GitHub repositories support these protections without a paid plan; keep the environment branch restriction and trusted write access to main.
+The public repository variable `ANDROID_RELEASE_CERT_SHA256` is set to the exact canonical fingerprint. It must equal the checked-in pin before any build/signing or history check proceeds. The helper refuses other signing identities and does not widen existing environment policies. If GitHub rejects environment setup, configure **Settings → Environments → android-release → Deployment branches and tags → Selected branches and tags → Branch main** manually, then rerun setup. Environment-scoped secrets protect release keys from untrusted branch workflows; public GitHub repositories support these protections without a paid plan. Keep trusted write access to main.
 
 ## Publish or build only
 
 1. In GitHub, open **Actions → Android APK (manual) → Run workflow**.
 2. Leave branch on **main**.
-3. Enter a new stable numeric version such as **0.0.5**. Select **publish = true** for a normal release that Komi can discover, or **false** for a signed Actions artifact only.
+3. Enter a new stable numeric version such as **0.0.6**. Select **publish = true** for a normal release that Komi can discover, or **false** for a signed Actions artifact only.
 4. Wait for the run to finish. Fix any failed build gates; an unsigned artifact is never an official APK release.
 
 Or use the CLI:
 
 ```bash
-gh workflow run android-release.yml --repo PylotLight/Actwire --ref main -f version=0.0.5 -f publish=true
+gh workflow run android-release.yml --repo PylotLight/Actwire --ref main -f version=0.0.6 -f publish=true
 ```
 
-The APK is always named `Actwire-android-arm64.apk`; the version resides both in the tag `v0.0.5` and Android manifest. The release includes the APK, `Actwire-android-arm64.apk.sha256` (file digest) and `Actwire-signing-cert.sha256` (public signing-certificate digest). GitHub publishes the release with a development label only after the APK signature, expected certificate, package ID, exact version, ARM64 ABI and ZIP alignment have been checked. A regular, non-draft/non-prerelease release allows Komi to see it; no automatic publish occurs on code pushes.
+The APK is always named `Actwire-android-arm64.apk`; the version resides both in the tag `v0.0.6` and Android manifest. The release includes the APK, `Actwire-android-arm64.apk.sha256` (file digest) and `Actwire-signing-cert.sha256` (public signing-certificate digest). GitHub publishes the release with a development label only after the APK signature, expected certificate, package ID, exact version, ARM64 ABI and ZIP alignment have been checked. A regular, non-draft/non-prerelease release allows Komi to see it; no automatic publish occurs on code pushes.
 
-The version code is computed as `major * 1,000,000 + minor * 1,000 + patch`, with minor/patch limited to 0–999 and total limited to Android's 2,100,000,000 bound. The first release must be at least 0.0.5 (the previous local dev APK is code 4). Every published Android release must have a strictly higher version code, and tags are never reused. The workflow checks release history and the preceding signing certificate before building and again before publishing. If you install a higher-numbered signed Actions artifact, choose an even higher release version for a future update. If a previous release has no recorded certificate, the history check fails closed until its identity has been audited.
+The version code is computed as `major * 1,000,000 + minor * 1,000 + patch`, with minor/patch limited to 0–999 and total limited to Android's 2,100,000,000 bound. The first canonical normal release must be at least 0.0.6 (the 0.0.5 preview already uses code 5). Every published Android release must have a strictly higher version code, and tags are never reused. The workflow checks release history and the preceding signing certificate before building and again before publishing. If you install a higher-numbered signed Actions artifact, choose an even higher release version for a future update. If a previous release has no recorded certificate, the history check fails closed until its identity has been audited.
 
 ## Explicit debug previews
 
@@ -56,7 +60,7 @@ These development prereleases are not the stable release identity. Komi may requ
 | `android-dev-ff44fa4` | `Actwire-dev-ff44fa4-arm64.apk` | `Actwire-dev-ff44fa4-arm64.apk.sha256` | `Actwire-dev-ff44fa4-signing-cert.sha256` |
 | `android-dev-0.0.5` | `Actwire-dev-0.0.5-arm64.apk` | `Actwire-dev-0.0.5-arm64.apk.sha256` | `Actwire-dev-0.0.5-signing-cert.sha256` |
 
-Any changed status or asset manifest, other preview tag, or normal Android release remains subject to the fail-closed history and certificate checks. The 0.0.5 preview contains the in-app command test page. Its unique development key differs from the first ff44fa4 preview's lost temporary key, so **uninstall the first preview before installing 0.0.5**. The 0.0.5 preview key is not a stable release key; **uninstall any preview before installing the first stable-key APK**. Uninstallation removes app data, so preserve anything needed first. Reinstall and manually enable the required permissions again.
+Any changed status or asset manifest, other preview tag, or normal Android release remains subject to the fail-closed history and certificate checks. The 0.0.5 preview contains the in-app command test page. Its unique development key differs from the first ff44fa4 preview's lost temporary key, so **uninstall the first preview before installing 0.0.5**. The 0.0.5 preview key is now the canonical Android signing identity. Users updating from 0.0.5 to the same-certificate 0.0.6 normal release or later should update in place without uninstalling or regranting permissions. Only an old ff44fa4 installation or another differently signed local debug install must be uninstalled first (this removes app data). Stable preflight also checks the published 0.0.5 certificate fingerprint before accepting the next version.
 
 ## Install from Komi
 

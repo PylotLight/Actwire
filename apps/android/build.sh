@@ -3,14 +3,14 @@ set -euo pipefail
 APP=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$APP/../.." && pwd)
 BLOOD=${BLOOD:-blood}
-VERSION_NAME=${ACTWIRE_VERSION_NAME:-0.0.5}
+VERSION_NAME=${ACTWIRE_VERSION_NAME:-0.0.6}
 VERSION_CODE=$("$APP/version-code.sh" "$VERSION_NAME")
 SIGNING=${ACTWIRE_SIGNING:-debug}
 case "$SIGNING" in
     debug) ;;
     deferred)
         # Internal CI handoff only; never a user-distributable APK.
-        (( VERSION_CODE >= 5 )) || { echo 'Release versions must be >=0.0.5' >&2; exit 2; }
+        (( VERSION_CODE >= 6 )) || { echo 'Release versions must be >=0.0.6' >&2; exit 2; }
         ;;
     *) echo 'ACTWIRE_SIGNING must be debug or deferred.' >&2; exit 2 ;;
 esac
