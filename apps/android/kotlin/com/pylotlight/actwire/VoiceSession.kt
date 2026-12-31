@@ -113,3 +113,62 @@ internal class SequenceReceipts(private val labels: List<String>) {
     }
     fun cancel() { cancelled = true; before = null; expected = null }
 }
+
+/** Decision latency and saturation are recoverable audio boundaries, not ASR
+ * failures. Callers serialize queue operations with this gate under their lock. */
+internal class SpeechBufferGate {
+    enum class Mode { ACCEPTING, DECIDING, OVERFLOW, STOPPED }
+    var mode = Mode.ACCEPTING
+        private set
+    var dropped = 0
+        private set
+    var generation = 0L
+        private set
+    fun accepting() = mode == Mode.ACCEPTING
+    fun beginDecision(queued: Int): Boolean {
+        if (!accepting()) return false
+        mode = Mode.DECIDING
+        generation++
+        dropped = queued
+        return true
+    }
+    fun overflow(queued: Int): Boolean {
+        if (!accepting()) return false
+        mode = Mode.OVERFLOW
+        generation++
+        dropped = queued + 1
+        return true
+    }
+    fun discard(frames: Int = 1) {
+        if (mode == Mode.DECIDING || mode == Mode.OVERFLOW) dropped = (dropped + frames).coerceAtMost(100000)
+    }
+    fun resume(): Int? {
+        if (mode != Mode.DECIDING && mode != Mode.OVERFLOW) return null
+        val count = dropped
+        mode = Mode.ACCEPTING
+        generation++
+        dropped = 0
+        return count
+    }
+    fun stop() { mode = Mode.STOPPED; generation++ }
+}
+
+/** Pending UI work may expire before it starts. A claimed dispatch cannot be
+ * replayed or cancelled into a second action; the capture epoch still protects it. */
+internal class DecisionTicket {
+    private val state = java.util.concurrent.atomic.AtomicInteger(0)
+    fun claim() = state.compareAndSet(0, 1)
+    fun expire() = state.compareAndSet(0, 2)
+}
+
+/** After discarded audio, never treat the tail of a phrase as a command. */
+internal class QuietRearm {
+    private var remaining = 0
+    val waiting: Boolean get() = remaining > 0
+    fun requireSilence() { remaining = 12 }
+    fun frame(probability: Int): Boolean {
+        if (remaining == 0) return true
+        remaining = if (probability < 350) remaining - 1 else 12
+        return false
+    }
+}

@@ -1,0 +1,58 @@
+package com.pylotlight.actwire
+
+import java.util.Locale
+
+/** Direct dispatch is an affordance policy, entirely independent of label ranking.
+ * An exact label or unique ASR match alone is never authority for a click. */
+internal enum class NavigationKind { NONE, TAB, CHAT_ROW, LAUNCHER_TILE }
+internal object NavigationPolicy {
+    private val sideEffect = Regex("(^|[^a-z])(send|share|post|publish|reply|comment|like|follow|unfollow|vote|invite|report|submit|upload|download|buy|purchase|pay|payment|transfer|checkout|subscribe|donate|delete|erase|remove|reset|uninstall|install|allow|grant|approve|confirm|continue|done|finish|apply|ok|yes|save|agree|accept|authorize|authorise|password|pin|otp|passcode|login|sign in|sign-in|sign up|register|sign out|call|dial|emergency|record|join|leave|block|unblock|mute|unmute|reaction|react|attach|forward|connect|disconnect|enable|disable|unlock|lock|shutdown|reboot)([^a-z]|$)")
+    private val navIdentity = Regex("guild.?list|server.?list|channel.?list|conversation.?list|chat.?list|direct.?message.?list|inbox|guild.?item|server.?item|channel.?item|conversation.?item|chat.?item|dm.?item|dm.?row|channel.?row|server.?row|guild.?row|conversation.?row|chat.?row|guild.?icon|server.?icon|channel.?title|chat.?title|navigation.?bar|navigation.?rail|tab.?bar", RegexOption.IGNORE_CASE)
+    private val unsafeIdentity = Regex("message.?body|message.?content|message.?text|message.?list|message.?row|message.?item|bubble|chat.?preview|conversation.?preview|send|delete|purchase|payment|reaction|compose|attach|call.?button|permission|link", RegexOption.IGNORE_CASE)
+    private val listClass = Regex("RecyclerView|ListView|CollectionView", RegexOption.IGNORE_CASE)
+    private val tabClass = Regex("(^|[.$])Tab(View|Item)?$", RegexOption.IGNORE_CASE)
+    private val rowRole = Regex("Button|ImageView|TextView|ViewGroup", RegexOption.IGNORE_CASE)
+
+    fun consequential(label: String): Boolean {
+        val text = EverydayPolicy.normLabel(label)
+        return text.isEmpty() || text.contains("://") || text.startsWith("www.") ||
+            sideEffect.containsMatchIn(text) || EverydayPolicy.blockedTarget(text)
+    }
+
+    fun classify(pkg: String, label: String, klass: String, viewId: String,
+                 ancestry: List<String>, checkable: Boolean, longClickable: Boolean,
+                 collectionItem: Boolean, launcher: Boolean): NavigationKind {
+        if (EverydayPolicy.blockedPackage(pkg) || consequential(label) || checkable) return NavigationKind.NONE
+        val identity = (listOf(viewId) + ancestry).joinToString(" ")
+        if (unsafeIdentity.containsMatchIn(identity.replace(Regex("direct.?message.?list", RegexOption.IGNORE_CASE), "dm_list"))) return NavigationKind.NONE
+        if (tabClass.containsMatchIn(klass)) return NavigationKind.TAB
+        if (launcher && rowRole.containsMatchIn(klass) &&
+            Regex("app.?icon|application.?icon|app.?item|icon.?view|all.?apps", RegexOption.IGNORE_CASE).containsMatchIn(identity))
+            return NavigationKind.LAUNCHER_TILE
+        // Known messaging clients, including the user's Discord Phoenix clone.
+        // Require actual navigation identity or a real collection-row semantics
+        // triple (list ancestor + row item + long-click context affordance).
+        val chat = pkg == "com.discord" || pkg == "com.discord.phoenix" || pkg in setOf(
+            "org.telegram.messenger", "org.telegram.messenger.web", "com.whatsapp", "com.whatsapp.w4b", "org.thoughtcrime.securesms")
+        if (chat && rowRole.containsMatchIn(klass) &&
+            (navIdentity.containsMatchIn(identity) ||
+                (klass.endsWith("Button") && longClickable && collectionItem && ancestry.any { listClass.containsMatchIn(it) })))
+            return NavigationKind.CHAT_ROW
+        return NavigationKind.NONE
+    }
+
+    /** Unlike the broad option ranker, a partial direct request must be an
+     * exact normalized or strong word-prefix/token match, never substring/fuzzy. */
+    fun strongMatch(query: String, target: String): Boolean {
+        val q = EverydayPolicy.normLabel(query)
+        val t = EverydayPolicy.normLabel(target)
+        if (q == t) return true
+        if (q.length < 3 || consequential(q) || q.contains(',') || q.contains(';')) return false
+        return t.startsWith("$q ") || t.split(' ').any { it == q }
+    }
+
+    fun canDirect(snapshot: Snapshot, target: Control): Boolean =
+        target.navigation != NavigationKind.NONE && !consequential(target.label) &&
+            snapshot.controls.count { EverydayPolicy.normLabel(it.label) == EverydayPolicy.normLabel(target.label) } == 1 &&
+            snapshot.controls.singleOrNull { it.id == target.id } == target
+}

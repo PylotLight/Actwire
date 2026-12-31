@@ -98,7 +98,7 @@ class MainActivity : Activity() {
             indicator.update(if (preview) Native.PREVIEW else Native.IDLE, 0)
             previewButton.text = if (preview) "Stop visual preview" else "Preview ruby animation"
         }
-        RubyUi.add(hero, RubyUi.text(this, "Preview never records. Tap the floating ruby to listen or stop.", 12, RubyUi.muted), 8)
+        RubyUi.add(hero, RubyUi.text(this, "Preview never records. Tap the floating ruby to listen or stop. Hold it to open settings.", 12, RubyUi.muted), 8)
         RubyUi.add(body, hero, 24)
         val test = RubyUi.button(this, "Open command test page")
         RubyUi.add(body, test, 8)
@@ -126,7 +126,7 @@ class MainActivity : Activity() {
         voiceSetup = RubyUi.button(this, "Set up voice clicks")
         RubyUi.add(permissions, voiceSetup, 8)
         voiceSetup.setOnClickListener { AccessibilitySetup.openSettings(this) }
-        RubyUi.add(permissions, RubyUi.text(this, "Enable “${AccessibilitySetup.SERVICE_NAME}” in Android Accessibility. App clicks still require confirmation.", 12, RubyUi.muted), 8)
+        RubyUi.add(permissions, RubyUi.text(this, "Enable “${AccessibilitySetup.SERVICE_NAME}” in Android Accessibility. Ordinary navigation is direct; consequential or unknown actions require confirmation.", 12, RubyUi.muted), 8)
         restrictedHint = RubyUi.text(this, "If Android shows a restricted-settings notice, review Actwire’s App info. Only if Android offers it and you choose to allow it, return to Accessibility and enable the service manually.", 12, RubyUi.muted)
         RubyUi.add(permissions, restrictedHint, 8)
         appInfo = RubyUi.button(this, "App info (if Android blocks setup)")
@@ -214,7 +214,7 @@ class MainActivity : Activity() {
         status.text = when (ListenerStartup.status.run) {
             ListenerRun.OFF -> "Microphone off. Enable the floating ruby."
             ListenerRun.STARTING -> ListenerStartup.status.line().removePrefix("Floating listener: ")
-            ListenerRun.ENABLED -> "Tap the floating ruby to listen or stop."
+            ListenerRun.ENABLED -> "Tap the floating ruby to listen or stop. Hold it to open settings."
             ListenerRun.FAILED -> ListenerStartup.status.line().removePrefix("Floating listener: ")
         }
         val setup = AccessibilitySetup.state(this)

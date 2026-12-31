@@ -15,7 +15,8 @@ import android.view.accessibility.AccessibilityWindowInfo
 import java.util.Locale
 
 internal data class Control(
-    val id: Int, val path: List<Int>, val label: String, val viewId: String, val className: String
+    val id: Int, val path: List<Int>, val label: String, val viewId: String, val className: String,
+    val navigation: NavigationKind = NavigationKind.NONE
 )
 internal data class Snapshot(
     val connection: Long, val packageName: String, val windowId: Int, val appLabel: String,
@@ -170,7 +171,49 @@ class ActwireAccessibilityService : AccessibilityService() {
         if (!EverydayPolicy.controlRole(pkg, node.className?.toString().orEmpty(), node.viewIdResourceName.orEmpty())) return ""
         // In chats read actual semantic controls, never candidate message body text.
         val raw = node.contentDescription?.toString()?.takeIf { it.isNotBlank() } ?: node.text?.toString().orEmpty()
-        return clean(raw)
+        val own = clean(raw)
+        if (own.isNotBlank()) return own
+        // Chat/custom message trees retain their original role scope. No
+        // descendant chat text, editable values or password fields are read.
+        if (EverydayPolicy.chatApp(pkg) || node.childCount == 0) return ""
+        return derivedLabel(node, pkg)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun derivedLabel(root: AccessibilityNodeInfo, pkg: String): String {
+        val labels = mutableListOf<String>()
+        var visited = 0
+        var invalid = false
+        val window = root.windowId
+        fun visit(node: AccessibilityNodeInfo, depth: Int) {
+            if (invalid || !node.isVisibleToUser) return
+            if (++visited > ControlLabels.MAX_VISITS || node.packageName?.toString() != pkg || node.windowId != window) {
+                invalid = true; return
+            }
+            // An independently clickable child is a separate candidate, not
+            // part of its parent's derived action label.
+            if (node.isPassword || node.isEditable || node.isClickable) return
+            val raw = node.contentDescription?.toString()?.takeIf { it.isNotBlank() } ?: node.text?.toString().orEmpty()
+            val label = clean(raw)
+            if (label.isNotBlank() && label !in labels) labels.add(label)
+            if (labels.size > ControlLabels.MAX_PARTS) { invalid = true; return }
+            if (depth >= ControlLabels.MAX_DEPTH) {
+                if (node.childCount > 0) invalid = true
+                return
+            }
+            for (i in 0 until node.childCount) {
+                val child = node.getChild(i) ?: run { invalid = true; return }
+                try { visit(child, depth + 1) } finally { child.recycle() }
+                if (invalid) return
+            }
+        }
+        if (root.childCount > ControlLabels.MAX_VISITS) return ""
+        for (i in 0 until root.childCount) {
+            val child = root.getChild(i) ?: return ""
+            try { visit(child, 1) } finally { child.recycle() }
+            if (invalid) return ""
+        }
+        return ControlLabels.combine(labels)
     }
 
     private fun clean(raw: String): String {
@@ -181,6 +224,30 @@ class ActwireAccessibilityService : AccessibilityService() {
     }
 
     private fun protectedLabel(text: String): Boolean = EverydayPolicy.blockedTarget(text)
+
+    private fun isHomeApp(pkg: String): Boolean {
+        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        return packageManager.resolveActivity(home, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName == pkg
+    }
+
+    private fun structure(node: AccessibilityNodeInfo): String =
+        "${node.viewIdResourceName.orEmpty()} ${node.className?.toString().orEmpty()}"
+
+    private fun navigation(node: AccessibilityNodeInfo, pkg: String, text: String, ancestors: List<String>, launcher: Boolean): NavigationKind =
+        NavigationPolicy.classify(pkg, text, node.className?.toString().orEmpty(), node.viewIdResourceName.orEmpty(),
+            ancestors, node.isCheckable, node.isLongClickable, node.collectionItemInfo != null, launcher)
+
+    @Suppress("DEPRECATION")
+    private fun refreshedNavigation(node: AccessibilityNodeInfo, pkg: String, text: String): NavigationKind {
+        val ancestors = mutableListOf<String>()
+        var parent = node.parent
+        while (parent != null && ancestors.size < 12) {
+            val current = parent
+            try { ancestors.add(structure(current)); parent = current.parent } finally { current.recycle() }
+        }
+        parent?.recycle()
+        return navigation(node, pkg, text, ancestors, isHomeApp(pkg))
+    }
 
     private data class Scan(val snapshot: Snapshot, val selected: AccessibilityNodeInfo?)
     /** Retain no AccessibilityNodeInfo beyond the synchronous confirmed click. */
@@ -204,12 +271,13 @@ class ActwireAccessibilityService : AccessibilityService() {
                 val appLabel = try {
                     clean(packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString())
                 } catch (_: Exception) { "" }
+                val launcher = !fixture && isHomeApp(pkg)
                 val controls = mutableListOf<Control>()
                 var nodes = 0
                 var invalid = false
                 var fixtureRoots = 0
                 val fixtureIds = mutableSetOf<String>()
-                fun walk(node: AccessibilityNodeInfo, path: List<Int>, depth: Int, insideFixture: Boolean = false) {
+                fun walk(node: AccessibilityNodeInfo, path: List<Int>, depth: Int, insideFixture: Boolean = false, ancestors: List<String> = emptyList()) {
                     if (invalid) return
                     nodes++
                     if (nodes > MAX_NODES || depth > MAX_DEPTH) { invalid = true; return }
@@ -233,7 +301,8 @@ class ActwireAccessibilityService : AccessibilityService() {
                         // buttons. Send/post and unknown actions remain confirmation-only.
                         if (fixture || !protectedLabel(text)) {
                             if (controls.size >= MAX_CONTROLS) { invalid = true; return }
-                            val control = Control(controls.size + 1, path, text, viewId, node.className?.toString().orEmpty())
+                            val kind = if (fixture) NavigationKind.NONE else navigation(node, pkg, text, ancestors, launcher)
+                            val control = Control(controls.size + 1, path, text, viewId, node.className?.toString().orEmpty(), kind)
                             controls.add(control)
                             if (target == control) selected = AccessibilityNodeInfo.obtain(node)
                         }
@@ -242,7 +311,7 @@ class ActwireAccessibilityService : AccessibilityService() {
                     if (count > MAX_NODES - nodes || (depth >= MAX_DEPTH && count > 0)) { invalid = true; return }
                     for (i in 0 until count) {
                         val child = node.getChild(i) ?: run { invalid = true; return }
-                        try { walk(child, path + i, depth + 1, inFixture) } finally { child.recycle() }
+                        try { walk(child, path + i, depth + 1, inFixture, (listOf(structure(node)) + ancestors).take(12)) } finally { child.recycle() }
                         if (invalid) return
                     }
                 }
@@ -440,8 +509,15 @@ class ActwireAccessibilityService : AccessibilityService() {
             RankedChoice("number", target.id, 100, 0)), "")
     }
 
+    /** Direct navigation uses the same fresh snapshot and complete target
+     * revalidation as physical confirmation, plus a refreshed role gate. */
+    internal fun directNavigation(proposal: ClickProposal): String = dispatchClick(proposal, true)
+    internal fun confirm(proposal: ClickProposal): String = dispatchClick(proposal, false)
+
     @Suppress("DEPRECATION")
-    internal fun confirm(proposal: ClickProposal): String {
+    private fun dispatchClick(proposal: ClickProposal, direct: Boolean): String {
+        if (direct && !NavigationPolicy.canDirect(proposal.snapshot, proposal.control))
+            return "Navigation not eligible. Nothing clicked."
         if (SystemClock.elapsedRealtime() >= proposal.expiresAt) return "Proposal expired. Nothing clicked."
         val fresh = scan(proposal.control) ?: return "Screen unavailable or protected. Nothing clicked."
         try {
@@ -465,8 +541,13 @@ class ActwireAccessibilityService : AccessibilityService() {
                  else protectedLabel(proposal.control.label))) {
                 return "Target no longer available. Nothing clicked."
             }
+            if (direct && (!NavigationPolicy.canDirect(fresh.snapshot, proposal.control) ||
+                refreshedNavigation(node, fresh.snapshot.packageName, proposal.control.label) != proposal.control.navigation))
+                return "Navigation role changed. Nothing clicked."
             val accepted = node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-            return if (accepted) "Android accepted the click request." else "Android rejected the click request."
+            return if (accepted) {
+                if (direct) "Android accepted navigation." else "Android accepted the click request."
+            } else "Android rejected the click request."
         } catch (_: Exception) {
             return "Click request failed; outcome unverified."
         } finally { fresh.selected?.recycle() }

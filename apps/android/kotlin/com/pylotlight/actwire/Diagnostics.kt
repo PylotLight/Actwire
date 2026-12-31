@@ -34,7 +34,7 @@ internal object Diagnostics {
         val reason = when (val message = error.message) {
             "PCM stalled", "PCM read failed", "Mic unavailable", "Mic did not start", "No PCM capture buffer",
             "Local ASR cannot keep up", "Speech decision took too long", "Cannot reset ASR",
-            "Cannot reset neural VAD", "Cannot initialize neural VAD", "Cannot initialize local ASR",
+            "Cannot reset neural VAD", "Cannot read neural VAD probability", "Cannot initialize neural VAD", "Cannot initialize local ASR",
             "Cannot initialize local ASR runtime", "ASR returned no transcript packet",
             "ASR returned invalid word offset", "Bundled model checksum mismatch",
             "BloodASR model preparation failed", "BloodASR model open failed" -> message
