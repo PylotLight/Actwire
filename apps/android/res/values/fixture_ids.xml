@@ -1,0 +1,6 @@
+<resources>
+    <item type="id" name="command_test_controls" />
+    <item type="id" name="command_test_previous" />
+    <item type="id" name="command_test_next" />
+    <item type="id" name="command_test_status" />
+</resources>

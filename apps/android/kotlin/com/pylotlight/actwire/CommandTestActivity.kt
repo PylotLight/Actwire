@@ -1,0 +1,190 @@
+package com.pylotlight.actwire
+
+import android.Manifest
+import android.app.Activity
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.os.Build
+import android.os.Bundle
+import android.os.SystemClock
+import android.provider.Settings
+import android.view.View
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+
+/** Small, deterministic local fixture; receipts are produced by the actual button handlers. */
+internal data class FixtureState(val step: Int = 1, val receipts: Int = 0, val last: String = "Ready") {
+    fun action(label: String): FixtureState = when (label) {
+        "Next" -> copy(step = step + 1, receipts = receipts + 1, last = "Next received")
+        "Previous" -> copy(step = (step - 1).coerceAtLeast(1), receipts = receipts + 1, last = "Previous received")
+        "Show status" -> copy(receipts = receipts + 1, last = "Status received")
+        else -> this
+    }
+    fun receipt(): String = "Step $step · $last (#$receipts)"
+}
+
+internal object FixtureControls {
+    fun label(viewId: String): String? = when (viewId) {
+        "com.pylotlight.actwire:id/command_test_previous" -> "Previous"
+        "com.pylotlight.actwire:id/command_test_next" -> "Next"
+        "com.pylotlight.actwire:id/command_test_status" -> "Show status"
+        else -> null
+    }
+    const val ROOT_ID = "com.pylotlight.actwire:id/command_test_controls"
+}
+
+/**
+ * Only this live Activity's three identified local controls may be resolved by
+ * the accessibility adapter. It does not implement or bypass command matching.
+ */
+class CommandTestActivity : Activity() {
+    companion object {
+        internal var current: CommandTestActivity? = null
+            private set
+    }
+    internal var token: Long = 0L
+        private set
+    private var state = FixtureState()
+    private lateinit var receipt: TextView
+    private lateinit var grant: TextView
+    private lateinit var setup: Button
+    private lateinit var listen: Button
+    private lateinit var speech: TextView
+    private lateinit var panel: ProposalPanel
+    private var observer: AccessibilitySetup.Observer? = null
+
+    override fun onCreate(saved: Bundle?) {
+        super.onCreate(saved)
+        title = "Actwire command test"
+        if (saved != null) state = FixtureState(saved.getInt("step", 1), saved.getInt("receipts", 0), saved.getString("last", "Ready"))
+        val scroll = ScrollView(this).apply { setBackgroundColor(Color.rgb(22, 18, 26)); setFillViewport(true) }
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(12), dp(16), dp(16))
+        }
+        scroll.addView(body)
+        body.addView(text("Command test", 25))
+        grant = text("", 14)
+        body.addView(grant)
+        setup = button("Set up accessibility") { AccessibilitySetup.openSettings(this) }
+        body.addView(setup)
+        body.addView(text("Tap Listen, say “click Next”, tap Stop, then Confirm. Try “click Previous” or “click Show status”.", 15))
+        listen = button("Listen") { trigger() }
+        body.addView(listen)
+        speech = text("Microphone off · no transcript yet", 14).apply { maxLines = 4 }
+        body.addView(speech)
+
+        val controls = LinearLayout(this).apply {
+            id = R.id.command_test_controls
+            orientation = LinearLayout.VERTICAL
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+        }
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun target(label: String, idValue: Int): Button = button(label) {
+            state = state.action(label)
+            receipt.text = state.receipt()
+        }.apply { id = idValue; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES }
+        row.addView(target("Previous", R.id.command_test_previous), LinearLayout.LayoutParams(0, dp(48), 1f))
+        row.addView(target("Next", R.id.command_test_next), LinearLayout.LayoutParams(0, dp(48), 1f))
+        controls.addView(row)
+        controls.addView(target("Show status", R.id.command_test_status), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)))
+        body.addView(controls)
+        receipt = text(state.receipt(), 19)
+        receipt.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        body.addView(receipt)
+
+        panel = ProposalPanel(this,
+            { CaptureService.current?.confirmFixture(this) },
+            { CaptureService.current?.cancelFixture(this) },
+            { AccessibilitySetup.openSettings(this) })
+        body.addView(panel)
+        body.addView(text("The three test buttons only change this local receipt. Speech never clicks without your separate Confirm tap. You can tap the buttons manually to check the fixture.", 13))
+        setContentView(scroll)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        observer = AccessibilitySetup.Observer(this, ::refreshGrant).also { it.start() }
+    }
+    override fun onResume() {
+        super.onResume()
+        token = SystemClock.elapsedRealtimeNanos()
+        current = this
+        refreshGrant()
+        CaptureService.current?.showFixture(this)
+    }
+    override fun onPause() {
+        if (current === this) {
+            current = null
+            token = 0L
+            CaptureService.current?.hideFixture(this)
+        }
+        super.onPause()
+    }
+    override fun onStop() {
+        observer?.stop()
+        observer = null
+        super.onStop()
+    }
+    override fun onSaveInstanceState(out: Bundle) {
+        out.putInt("step", state.step); out.putInt("receipts", state.receipts); out.putString("last", state.last)
+        super.onSaveInstanceState(out)
+    }
+
+    private fun refreshGrant() {
+        val status = AccessibilitySetup.state(this)
+        grant.text = "Accessibility: ${status.title}"
+        setup.visibility = if (status == AccessibilitySetup.State.CONNECTED) View.GONE else View.VISIBLE
+    }
+    private fun trigger() {
+        if (current !== this) return
+        val audio = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        val notification = Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        if (!audio || !notification || !Settings.canDrawOverlays(this)) {
+            speech.text = "Return to Actwire setup and grant microphone, notification and floating-control permissions."
+            return
+        }
+        try {
+            // A real user tap in this visible Activity is the only fixture start/stop entry.
+            startForegroundService(Intent(this, CaptureService::class.java).setAction(CaptureService.FIXTURE_TOGGLE))
+        } catch (_: RuntimeException) {
+            speech.text = "Android could not start the listener. Return to Actwire setup and retry."
+        }
+    }
+
+    internal fun captureUpdate(phase: Int, transcript: String) {
+        val status = when (phase) {
+            Native.REQUESTING -> "Preparing local speech model…"
+            Native.LISTENING -> "Listening · speak now"
+            Native.PROCESSING -> "Finalizing · microphone off"
+            Native.FAILED -> "Speech or microphone unavailable"
+            else -> "Microphone off"
+        }
+        listen.text = when (phase) {
+            Native.REQUESTING, Native.LISTENING -> "Stop / finalize"
+            Native.PROCESSING -> "Finalizing…"
+            else -> "Listen"
+        }
+        listen.isEnabled = phase != Native.PROCESSING
+        speech.text = if (transcript.isBlank()) status else "$status\n$transcript"
+    }
+    internal fun showProposal(p: ClickProposal) { panel.proposal(p); listen.text = "Cancel proposal" }
+    internal fun showResult(message: String) { panel.result(message); listen.text = "Listen" }
+    internal fun showSetup(status: AccessibilitySetup.State) { panel.setupRequired(status) }
+    internal fun clearProposal() { panel.clear() }
+    internal fun serviceStopped() { captureUpdate(Native.IDLE, ""); clearProposal() }
+
+    private fun dp(value: Int) = Math.round(resources.displayMetrics.density * value)
+    private fun text(value: String, size: Int) = TextView(this).apply {
+        text = value; textSize = size.toFloat(); setTextColor(Color.rgb(237, 231, 241))
+        setPadding(0, dp(4), 0, dp(4))
+    }
+    private fun button(label: String, handler: () -> Unit) = Button(this).apply {
+        text = label; isAllCaps = false
+        setOnClickListener { handler() }
+    }
+}

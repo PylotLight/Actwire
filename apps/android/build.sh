@@ -3,7 +3,7 @@ set -euo pipefail
 APP=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$APP/../.." && pwd)
 BLOOD=${BLOOD:-blood}
-VERSION_NAME=${ACTWIRE_VERSION_NAME:-0.0.4}
+VERSION_NAME=${ACTWIRE_VERSION_NAME:-0.0.5}
 VERSION_CODE=$("$APP/version-code.sh" "$VERSION_NAME")
 SIGNING=${ACTWIRE_SIGNING:-debug}
 case "$SIGNING" in
@@ -59,6 +59,12 @@ ANDROID_UI=$("$BLOOD" pkg info ui.android | sed -n 's/^  cached: //p')
 [[ -f "$ANDROID_UI/AndroidApp.h" && -f "$UI/ui_host_abi.h" ]] || {
     echo 'Unable to locate locked ui and ui.android package sources' >&2; exit 1
 }
+# Cache files are integrity-protected/read-only; recreate the temporary staged host
+# on every build so a second build never tries to overwrite a read-only header.
+if [[ -d "$BUILD/native" ]]; then
+    chmod -R u+rwX "$BUILD/native"
+    rm -rf "$BUILD/native"
+fi
 mkdir -p "$BUILD/native/android" "$BUILD/native/mac"
 cp "$ANDROID_UI/AndroidApp.h" "$BUILD/native/android/"
 rm -rf "$BUILD/native/android/host"

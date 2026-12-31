@@ -47,11 +47,16 @@ The APK is always named `Actwire-android-arm64.apk`; the version resides both in
 
 The version code is computed as `major * 1,000,000 + minor * 1,000 + patch`, with minor/patch limited to 0–999 and total limited to Android's 2,100,000,000 bound. The first release must be at least 0.0.5 (the previous local dev APK is code 4). Every published Android release must have a strictly higher version code, and tags are never reused. The workflow checks release history and the preceding signing certificate before building and again before publishing. If you install a higher-numbered signed Actions artifact, choose an even higher release version for a future update. If a previous release has no recorded certificate, the history check fails closed until its identity has been audited.
 
-## One-time debug preview
+## Explicit debug previews
 
-The explicitly labelled GitHub prerelease `android-dev-ff44fa4` contains the debug-signed Actwire ARM64 test APK from commit `ff44fa4`, not the stable release identity. Komi may require enabling prereleases to discover it. It is intentionally exempted from the stable release history check **only** when it remains a published prerelease with exactly these three assets: `Actwire-dev-ff44fa4-arm64.apk`, `Actwire-dev-ff44fa4-arm64.apk.sha256`, and `Actwire-dev-ff44fa4-signing-cert.sha256`. Any changed status or asset manifest, other preview tag, or normal Android release remains subject to the fail-closed history and certificate checks.
+These development prereleases are not the stable release identity. Komi may require enabling prereleases to discover them. The stable history check exempts **only** published prereleases with one of the exact tag/asset manifests below (no missing or additional files):
 
-The preview and the future stable release use different signing keys. **Uninstall the preview before installing the first stable-key APK**; Android otherwise rejects the update. Uninstalling removes Actwire's app data, so preserve anything needed first. Reinstall and manually enable the required permissions again. Do not treat the preview's unique debug signing key as the production release key.
+| Tag | APK | APK checksum | Public signing certificate |
+| --- | --- | --- | --- |
+| `android-dev-ff44fa4` | `Actwire-dev-ff44fa4-arm64.apk` | `Actwire-dev-ff44fa4-arm64.apk.sha256` | `Actwire-dev-ff44fa4-signing-cert.sha256` |
+| `android-dev-0.0.5` | `Actwire-dev-0.0.5-arm64.apk` | `Actwire-dev-0.0.5-arm64.apk.sha256` | `Actwire-dev-0.0.5-signing-cert.sha256` |
+
+Any changed status or asset manifest, other preview tag, or normal Android release remains subject to the fail-closed history and certificate checks. The 0.0.5 preview contains the in-app command test page. Its unique development key differs from the first ff44fa4 preview's lost temporary key, so **uninstall the first preview before installing 0.0.5**. The 0.0.5 preview key is not a stable release key; **uninstall any preview before installing the first stable-key APK**. Uninstallation removes app data, so preserve anything needed first. Reinstall and manually enable the required permissions again.
 
 ## Install from Komi
 

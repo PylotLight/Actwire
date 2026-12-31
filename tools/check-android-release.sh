@@ -26,14 +26,22 @@ for page in json.load(open(history)):
         if tag=="v"+version: sys.exit(f"Release {tag} already exists; choose a new version")
         asset_names=[asset["name"] for asset in release.get("assets",[])]
         assets=set(asset_names)
-        # One explicitly documented, debug-signed test build. Never exempt a
+        # Only explicitly documented debug-signed previews. Never exempt a
         # stable release, a different preview tag, or a changed asset manifest.
-        if tag=="android-dev-ff44fa4":
-            preview_assets={
+        preview_manifests={
+            "android-dev-ff44fa4": {
                 "Actwire-dev-ff44fa4-arm64.apk",
                 "Actwire-dev-ff44fa4-arm64.apk.sha256",
                 "Actwire-dev-ff44fa4-signing-cert.sha256",
-            }
+            },
+            "android-dev-0.0.5": {
+                "Actwire-dev-0.0.5-arm64.apk",
+                "Actwire-dev-0.0.5-arm64.apk.sha256",
+                "Actwire-dev-0.0.5-signing-cert.sha256",
+            },
+        }
+        if tag in preview_manifests:
+            preview_assets=preview_manifests[tag]
             if (release.get("prerelease") is True and release.get("draft") is False
                     and len(asset_names)==len(preview_assets) and assets==preview_assets):
                 continue

@@ -43,6 +43,9 @@ class MainActivity : Activity() {
         body.setPadding(dp(24), dp(24), dp(24), dp(24))
         scroll.addView(body)
         body.addView(label("Actwire", 30))
+        button(body, "Open command test page").setOnClickListener {
+            startActivity(Intent(this, CommandTestActivity::class.java))
+        }
         body.addView(label("Local English speech recognition. The preview never records. Tap the floating chip to see live words while speaking; no audio or transcript is saved or sent off-device. Optional accessibility clicks require a separate physical confirmation.", 15))
         indicator = StatusChip(this, null)
         body.addView(indicator, LinearLayout.LayoutParams(dp(228), dp(64)).apply {

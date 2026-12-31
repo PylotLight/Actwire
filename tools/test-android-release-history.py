@@ -22,6 +22,12 @@ def release(tag, assets, prerelease=False, draft=False):
 
 preview = release(PREVIEW_TAG, PREVIEW_ASSETS, prerelease=True)
 stable = release("v0.0.5", STABLE_ASSETS)
+preview2_assets = [
+    "Actwire-dev-0.0.5-arm64.apk",
+    "Actwire-dev-0.0.5-arm64.apk.sha256",
+    "Actwire-dev-0.0.5-signing-cert.sha256",
+]
+preview2 = release("android-dev-0.0.5", preview2_assets, prerelease=True)
 
 with tempfile.TemporaryDirectory() as temp:
     mock = Path(temp) / "gh"
@@ -52,6 +58,13 @@ else:
         print(f"PASS {label}")
 
     check("exact published prerelease ignored", [preview])
+    check("both exact published previews ignored", [preview, preview2])
+    check("second preview wrong manifest rejected", [release("android-dev-0.0.5", PREVIEW_ASSETS, True)],
+          expect=False, message="unexpected status or assets")
+    check("second preview normal release rejected", [release("android-dev-0.0.5", preview2_assets)],
+          expect=False, message="unexpected status or assets")
+    check("second preview extra APK rejected", [release("android-dev-0.0.5", preview2_assets+["extra.apk"], True)],
+          expect=False, message="unexpected status or assets")
     check("preview does not bypass matching stable history", [preview, stable], "0.0.6")
     check("preview does not bypass different stable certificate", [preview, stable],
           "0.0.6", cert="b"*64, expect=False, message="different signing certificate")
@@ -76,4 +89,4 @@ else:
           "0.0.6", expect=False, message="lacks a certificate fingerprint")
     check("existing source tag rejected", [preview], refs="refs/tags/v0.0.5",
           expect=False, message="Tag v0.0.5 already exists")
-print("All 14 release history regression cases passed.")
+print("All 18 release history regression cases passed.")

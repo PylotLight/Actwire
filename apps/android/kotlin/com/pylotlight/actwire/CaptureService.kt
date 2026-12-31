@@ -36,6 +36,9 @@ class CaptureService : Service() {
     companion object {
         const val ENABLE = "com.pylotlight.actwire.ENABLE"
         const val DISABLE = "com.pylotlight.actwire.DISABLE"
+        internal const val FIXTURE_TOGGLE = "com.pylotlight.actwire.FIXTURE_TOGGLE"
+        internal var current: CaptureService? = null
+            private set
         private const val CHANNEL = "actwire_capture"
         private const val NOTIFICATION = 73
         private const val MAX_CAPTURE_MS = 30_000L
@@ -56,6 +59,7 @@ class CaptureService : Service() {
     private var transcript = ""
     private var lastLevel = 0
     private var expanded = false
+    private var activeFixture: CommandTestActivity? = null
 
     private val screenOff = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -68,11 +72,23 @@ class CaptureService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        if (intent?.action != ENABLE) {
+        val fixtureToggle = intent?.action == FIXTURE_TOGGLE
+        val fixture = if (fixtureToggle) CommandTestActivity.current else null
+        if (fixtureToggle && fixture == null) {
+            if (!foreground) stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        if (intent?.action != ENABLE && !fixtureToggle) {
             stopSelf(startId)
             return START_NOT_STICKY
         }
-        if (foreground) return START_NOT_STICKY
+        if (foreground) {
+            if (fixture != null) {
+                if (activeFixture !== fixture) showFixture(fixture)
+                toggle()
+            }
+            return START_NOT_STICKY
+        }
         if (!Settings.canDrawOverlays(this) ||
             checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED ||
             (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
@@ -90,12 +106,15 @@ class CaptureService : Service() {
             if (Build.VERSION.SDK_INT >= 29) startForeground(NOTIFICATION, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
             else startForeground(NOTIFICATION, n)
             foreground = true
+            current = this
             val filter = IntentFilter(Intent.ACTION_SCREEN_OFF)
             if (Build.VERSION.SDK_INT >= 33) registerReceiver(screenOff, filter, Context.RECEIVER_NOT_EXPORTED)
             else registerReceiver(screenOff, filter)
             receiverRegistered = true
             showChip()
+            CommandTestActivity.current?.let { showFixture(it) }
             update(0)
+            if (fixtureToggle && activeFixture === fixture) toggle()
         } catch (e: RuntimeException) {
             startupFailed()
         } catch (e: LinkageError) {
@@ -138,6 +157,43 @@ class CaptureService : Service() {
         }
         manager.addView(root, params)
     }
+    private fun fixtureOverlayHidden(hidden: Boolean) {
+        overlayRoot?.let { root ->
+            val params = root.layoutParams as? WindowManager.LayoutParams ?: return@let
+            if (hidden) params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+            else params.flags = params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+            root.visibility = if (hidden) View.GONE else View.VISIBLE
+            try { windows?.updateViewLayout(root, params) }
+            catch (_: RuntimeException) { stopSelf() }
+        }
+    }
+    internal fun showFixture(activity: CommandTestActivity) {
+        if (CommandTestActivity.current !== activity || !foreground || shuttingDown) return
+        if (activeFixture !== activity) {
+            // Never carry a pending capture or action from a different foreground screen into the test.
+            capture?.requestStop(discardSpeech = true)
+            clearProposal()
+            transcript = ""
+            activeFixture = activity
+        }
+        fixtureOverlayHidden(true)
+        update(lastLevel)
+    }
+    internal fun hideFixture(activity: CommandTestActivity) {
+        if (activeFixture !== activity) return
+        capture?.requestStop(discardSpeech = true)
+        clearProposal()
+        activeFixture = null
+        transcript = ""
+        if (!shuttingDown) fixtureOverlayHidden(false)
+        update(0)
+    }
+    internal fun confirmFixture(activity: CommandTestActivity) {
+        if (activeFixture === activity && CommandTestActivity.current === activity) confirmProposal()
+    }
+    internal fun cancelFixture(activity: CommandTestActivity) {
+        if (activeFixture === activity && CommandTestActivity.current === activity) cancelProposal()
+    }
     private fun dp(context: Context, value: Int) = Math.round(context.resources.displayMetrics.density * value)
     private fun notification(phase: Int): Notification {
         val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
@@ -167,6 +223,10 @@ class CaptureService : Service() {
                 }
             }
             view.update(phase, level, transcript)
+        }
+        activeFixture?.let { fixture ->
+            fixture.captureUpdate(phase, transcript)
+            pending?.let { fixture.showProposal(it) }
         }
     }
     private fun updatePhase() {
@@ -199,11 +259,13 @@ class CaptureService : Service() {
         hideResult = null
         pending = null
         proposalPanel?.clear()
+        activeFixture?.clearProposal()
     }
     private fun reportProposal(message: String) {
         clearProposal()
         proposalPanel?.result(message)
-        val task = Runnable { proposalPanel?.clear(); hideResult = null }
+        activeFixture?.showResult(message)
+        val task = Runnable { proposalPanel?.clear(); activeFixture?.clearProposal(); hideResult = null }
         hideResult = task
         main.postDelayed(task, 6_000L)
     }
@@ -224,6 +286,7 @@ class CaptureService : Service() {
         clearProposal()
         pending = proposal
         proposalPanel?.proposal(proposal)
+        activeFixture?.showProposal(proposal)
         val task = Runnable {
             if (pending === proposal) reportProposal("Proposal expired. Nothing clicked.")
         }
@@ -233,7 +296,8 @@ class CaptureService : Service() {
     private fun showVoiceSetup(state: AccessibilitySetup.State) {
         clearProposal()
         proposalPanel?.setupRequired(state)
-        val task = Runnable { proposalPanel?.clear(); hideResult = null }
+        activeFixture?.showSetup(state)
+        val task = Runnable { proposalPanel?.clear(); activeFixture?.clearProposal(); hideResult = null }
         hideResult = task
         main.postDelayed(task, 20_000L)
     }
@@ -258,6 +322,9 @@ class CaptureService : Service() {
     override fun onDestroy() {
         shuttingDown = true
         clearProposal()
+        activeFixture?.serviceStopped()
+        activeFixture = null
+        if (current === this) current = null
         capture?.requestStop(discardSpeech = true)
         capture = null
         transcript = ""

@@ -15,7 +15,7 @@ internal data class Control(
 )
 internal data class Snapshot(
     val connection: Long, val packageName: String, val windowId: Int, val appLabel: String,
-    val controls: List<Control>
+    val controls: List<Control>, val fixtureToken: Long = 0L
 ) {
     fun packet(): ByteArray = controls.joinToString("\n") { "${it.id}\t${it.label}" }.toByteArray(Charsets.UTF_8)
 }
@@ -126,14 +126,20 @@ class ActwireAccessibilityService : AccessibilityService() {
             val root = window.root ?: return null
             try {
                 val pkg = root.packageName?.toString() ?: return null
-                if (protectedPackage(pkg)) return null
+                // The only exception to the own-package prohibition is the live,
+                // identified fixture Activity. Its three local button IDs are immutable.
+                val fixtureToken = if (pkg == packageName) CommandTestActivity.current?.token ?: 0L else 0L
+                val fixture = fixtureToken != 0L
+                if (!fixture && protectedPackage(pkg)) return null
                 val appLabel = try {
                     clean(packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString())
                 } catch (_: Exception) { "" }
                 val controls = mutableListOf<Control>()
                 var nodes = 0
                 var invalid = false
-                fun walk(node: AccessibilityNodeInfo, path: List<Int>, depth: Int) {
+                var fixtureRoots = 0
+                val fixtureIds = mutableSetOf<String>()
+                fun walk(node: AccessibilityNodeInfo, path: List<Int>, depth: Int, insideFixture: Boolean = false) {
                     if (invalid) return
                     nodes++
                     if (nodes > MAX_NODES || depth > MAX_DEPTH) { invalid = true; return }
@@ -142,11 +148,21 @@ class ActwireAccessibilityService : AccessibilityService() {
                     // A visible password/credential surface blocks the entire snapshot. No values are read.
                     if (node.isPassword) { invalid = true; return }
                     if (node.isEditable) return
-                    val text = label(node)
+                    val viewId = node.viewIdResourceName.orEmpty()
+                    val rootMarker = fixture && viewId == FixtureControls.ROOT_ID
+                    if (rootMarker) fixtureRoots++
+                    val inFixture = insideFixture || rootMarker
+                    // Never read labels from the fixture's microphone, setup, confirm or other controls.
+                    val expected = if (fixture && inFixture) FixtureControls.label(viewId) else null
+                    val text = if (!fixture || expected != null) label(node) else ""
+                    if (fixture && expected != null && text.isNotEmpty() && (text != expected || !fixtureIds.add(viewId))) {
+                        invalid = true; return
+                    }
                     if (text.isNotEmpty()) {
                         // Sensitive action surface: fail closed, not just a label omission.
-                        if (protectedLabel(text) || controls.size >= MAX_CONTROLS) { invalid = true; return }
-                        val control = Control(controls.size + 1, path, text, node.viewIdResourceName.orEmpty(), node.className?.toString().orEmpty())
+                        // "Next" is safe only for the exact fixture button above.
+                        if ((!fixture && protectedLabel(text)) || controls.size >= MAX_CONTROLS) { invalid = true; return }
+                        val control = Control(controls.size + 1, path, text, viewId, node.className?.toString().orEmpty())
                         controls.add(control)
                         if (target == control) selected = AccessibilityNodeInfo.obtain(node)
                     }
@@ -154,13 +170,13 @@ class ActwireAccessibilityService : AccessibilityService() {
                     if (count > MAX_NODES - nodes || (depth >= MAX_DEPTH && count > 0)) { invalid = true; return }
                     for (i in 0 until count) {
                         val child = node.getChild(i) ?: run { invalid = true; return }
-                        try { walk(child, path + i, depth + 1) } finally { child.recycle() }
+                        try { walk(child, path + i, depth + 1, inFixture) } finally { child.recycle() }
                         if (invalid) return
                     }
                 }
                 walk(root, emptyList(), 0)
-                if (invalid) return null
-                val snap = Snapshot(connection, pkg, window.id, appLabel.ifBlank { pkg }, controls.toList())
+                if (invalid || (fixture && (fixtureRoots != 1 || CommandTestActivity.current?.token != fixtureToken))) return null
+                val snap = Snapshot(connection, pkg, window.id, if (fixture) "Actwire command test" else appLabel.ifBlank { pkg }, controls.toList(), fixtureToken)
                 success = true
                 return Scan(snap, selected)
             } finally { root.recycle() }
@@ -196,7 +212,11 @@ class ActwireAccessibilityService : AccessibilityService() {
             if (!node.refresh() || node.packageName?.toString() != fresh.snapshot.packageName ||
                 node.windowId != fresh.snapshot.windowId || label(node) != proposal.control.label ||
                 node.className?.toString().orEmpty() != proposal.control.className ||
-                node.viewIdResourceName.orEmpty() != proposal.control.viewId || protectedLabel(proposal.control.label)) {
+                node.viewIdResourceName.orEmpty() != proposal.control.viewId ||
+                (if (fresh.snapshot.fixtureToken != 0L)
+                    CommandTestActivity.current?.token != fresh.snapshot.fixtureToken ||
+                        FixtureControls.label(proposal.control.viewId) != proposal.control.label
+                 else protectedLabel(proposal.control.label))) {
                 return "Target no longer available. Nothing clicked."
             }
             val accepted = node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
