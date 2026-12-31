@@ -20,9 +20,11 @@ internal class HudPresentation {
     private var until = 0L
     fun update(phase: Int, transcript: String, now: Long): HudLayout {
         this.phase = phase
-        if (transcript != latest) {
-            latest = transcript
-            until = if (transcript.isBlank()) 0L else now + BRIEF_MS
+        val ephemeral = transcript in setOf("Working · pause", "Working done · wait for quiet", "Ready · speak now", "Speech busy · wait for quiet")
+        val visible = if (phase != Native.LISTENING && ephemeral) "" else transcript
+        if (visible != latest) {
+            latest = visible
+            until = if (visible.isBlank()) 0L else now + BRIEF_MS
         }
         return layout(now)
     }

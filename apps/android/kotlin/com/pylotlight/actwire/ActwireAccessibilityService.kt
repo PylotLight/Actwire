@@ -40,6 +40,7 @@ internal sealed interface LocalPlan {
     data class Maps(val place: String) : LocalPlan
     data object Home : LocalPlan
     data object Back : LocalPlan
+    data object Undo : LocalPlan
     data object ScrollDown : LocalPlan
     data object ScrollUp : LocalPlan
     data object Send : LocalPlan
@@ -57,6 +58,7 @@ internal sealed interface LocalPlan {
             packet == "page_previous" -> PagePrevious
             packet == "home" -> Home
             packet == "back" -> Back
+            packet == "undo" -> Undo
             packet == "scroll_down" -> ScrollDown
             packet == "scroll_up" -> ScrollUp
             packet == "send" -> Send
@@ -129,6 +131,11 @@ class ActwireAccessibilityService : AccessibilityService() {
         private const val EXPIRE_MS = 15_000L
     }
     private var connection = 0L
+    @Volatile private var textUndo: TextUndo? = null
+    private val undoHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val undoExpiry = Runnable { textUndo = null }
+    internal fun clearUndo() { textUndo = null; undoHandler.removeCallbacks(undoExpiry) }
+    internal fun hasTextUndo(): Boolean = textUndo != null
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -136,13 +143,25 @@ class ActwireAccessibilityService : AccessibilityService() {
         current = this
         notifyConnection()
     }
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
-    override fun onInterrupt() { connection = SystemClock.elapsedRealtimeNanos() }
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        val receipt = textUndo ?: return
+        val e = event ?: return
+        // Only event metadata, never event text/source. Overlay resize is not
+        // a focus transfer. Any app window/focus change invalidates text undo.
+        if ((e.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || e.eventType == AccessibilityEvent.TYPE_VIEW_FOCUSED) &&
+            e.packageName?.toString() != packageName) clearUndo()
+        else if (e.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED && e.windowId == receipt.field.window &&
+            e.windowChanges and (AccessibilityEvent.WINDOWS_CHANGE_REMOVED or AccessibilityEvent.WINDOWS_CHANGE_FOCUSED) != 0)
+            clearUndo()
+    }
+    override fun onInterrupt() { clearUndo(); connection = SystemClock.elapsedRealtimeNanos() }
     override fun onUnbind(intent: Intent?): Boolean {
+        clearUndo()
         if (current === this) { current = null; notifyConnection() }
         return super.onUnbind(intent)
     }
     override fun onDestroy() {
+        clearUndo()
         if (current === this) { current = null; notifyConnection() }
         super.onDestroy()
     }
@@ -164,11 +183,28 @@ class ActwireAccessibilityService : AccessibilityService() {
         return null
     }
 
+    private fun telegramRow(node: AccessibilityNodeInfo, pkg: String): Boolean =
+        TelegramLabels.row(pkg, node.className?.toString().orEmpty(),
+            node.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK },
+            node.actionList.any { it.id == AccessibilityNodeInfo.ACTION_LONG_CLICK },
+            node.actionList.any { it.label?.toString() == "Chat Preview" },
+            node.collectionItemInfo != null, node.viewIdResourceName.orEmpty())
+
     private fun label(node: AccessibilityNodeInfo): String {
-        if (!node.isVisibleToUser || !node.isEnabled || node.isPassword || node.isEditable || !node.isClickable) return ""
+        if (!node.isVisibleToUser || !node.isEnabled || node.isPassword || node.isEditable) return ""
         if (node.actionList.none { it.id == AccessibilityNodeInfo.ACTION_CLICK }) return ""
         val pkg = node.packageName?.toString().orEmpty()
-        if (!EverydayPolicy.controlRole(pkg, node.className?.toString().orEmpty(), node.viewIdResourceName.orEmpty())) return ""
+        // Telegram's custom list rows advertise ACTION_CLICK even when the
+        // underlying view's clickable flag is false. Use actual verified role.
+        if (telegramRow(node, pkg)) return clean(TelegramLabels.title(node.contentDescription))
+        if (!node.isClickable) return ""
+        if (!EverydayPolicy.controlRole(pkg, node.className?.toString().orEmpty(), node.viewIdResourceName.orEmpty())) {
+            if (TelegramLabels.supported(pkg) && node.className?.toString() == "android.widget.TextView") {
+                val value = node.contentDescription ?: node.text ?: return ""
+                if (value.length <= 32) return TelegramLabels.navigationLabel(clean(value.toString()))
+            }
+            return ""
+        }
         // In chats read actual semantic controls, never candidate message body text.
         val raw = node.contentDescription?.toString()?.takeIf { it.isNotBlank() } ?: node.text?.toString().orEmpty()
         val own = clean(raw)
@@ -252,7 +288,7 @@ class ActwireAccessibilityService : AccessibilityService() {
     private data class Scan(val snapshot: Snapshot, val selected: AccessibilityNodeInfo?)
     /** Retain no AccessibilityNodeInfo beyond the synchronous confirmed click. */
     @Suppress("DEPRECATION")
-    private fun scan(target: Control? = null): Scan? {
+    private fun scan(target: Control? = null, discovery: Boolean = false): Scan? {
         if (current !== this || connection == 0L) return null
         if (getSystemService(KeyguardManager::class.java)?.isKeyguardLocked != false) return null
         val allWindows = windows ?: return null
@@ -276,6 +312,8 @@ class ActwireAccessibilityService : AccessibilityService() {
                 var nodes = 0
                 var invalid = false
                 var fixtureRoots = 0
+                var telegramRows = 0
+                var telegramLabeled = 0
                 val fixtureIds = mutableSetOf<String>()
                 fun walk(node: AccessibilityNodeInfo, path: List<Int>, depth: Int, insideFixture: Boolean = false, ancestors: List<String> = emptyList()) {
                     if (invalid) return
@@ -293,6 +331,10 @@ class ActwireAccessibilityService : AccessibilityService() {
                     // Never read labels from the fixture's microphone, setup, confirm or other controls.
                     val expected = if (fixture && inFixture) FixtureControls.label(viewId) else null
                     val text = if (!fixture || expected != null) label(node) else ""
+                    if (discovery && TelegramLabels.supported(pkg) && telegramRow(node, pkg)) {
+                        telegramRows++
+                        if (text.isNotBlank()) telegramLabeled++
+                    }
                     if (fixture && expected != null && text.isNotEmpty() && (text != expected || !fixtureIds.add(viewId))) {
                         invalid = true; return
                     }
@@ -316,6 +358,8 @@ class ActwireAccessibilityService : AccessibilityService() {
                     }
                 }
                 walk(root, emptyList(), 0)
+                if (discovery && TelegramLabels.supported(pkg))
+                    Diagnostics.record(this, "Telegram discovery • nodes=$nodes rows=$telegramRows labeled=$telegramLabeled eligible=${controls.size} complete=${!invalid}")
                 if (invalid || (fixture && (fixtureRoots != 1 || CommandTestActivity.current?.token != fixtureToken))) return null
                 val snap = Snapshot(connection, pkg, window.id, if (fixture) "Actwire command test" else appLabel.ifBlank { pkg }, controls.toList(), fixtureToken)
                 success = true
@@ -330,11 +374,17 @@ class ActwireAccessibilityService : AccessibilityService() {
     /** No text is read until an explicit type/say endpoint, and only one
      * focused native plain-text EditText is accepted. No clipboard or IME action. */
     @Suppress("DEPRECATION")
-    internal fun type(payload: String): String {
-        if (payload.isBlank() || payload.length > 512 || current !== this ||
+    internal fun type(payload: String): String = editFocused(payload, false)
+    internal fun undoText(): String = editFocused("", true)
+    private fun editFocused(payload: String, undo: Boolean): String {
+        val receipt = textUndo
+        clearUndo() // a receipt is single-use, even when revalidation rejects
+        if (undo && receipt == null) return "No recent verified insertion to undo."
+        if ((!undo && (payload.isBlank() || payload.length > 512)) || current !== this ||
             getSystemService(KeyguardManager::class.java)?.isKeyguardLocked != false) return "No eligible text field. Nothing typed."
         val all = windows ?: return "No eligible text field. Nothing typed."
         var selected: AccessibilityNodeInfo? = null
+        var fieldPath = emptyList<Int>()
         try {
             val window = applicationWindow(all) ?: return "No eligible text field. Nothing typed."
             val root = window.root ?: return "No eligible text field. Nothing typed."
@@ -358,7 +408,7 @@ class ActwireAccessibilityService : AccessibilityService() {
                         !EverydayPolicy.sensitiveField(identity(node)) &&
                         (!fixture || node.viewIdResourceName == FixtureControls.TEXT_ID)
                 }
-                fun walk(node: AccessibilityNodeInfo, depth: Int) {
+                fun walk(node: AccessibilityNodeInfo, depth: Int, path: List<Int> = emptyList()) {
                     if (invalid || !node.isVisibleToUser) return
                     if (++count > MAX_NODES || depth > MAX_DEPTH || node.packageName?.toString() != pkg || node.windowId != window.id || node.isPassword) {
                         invalid = true; return
@@ -367,6 +417,7 @@ class ActwireAccessibilityService : AccessibilityService() {
                         if (node.isFocused) {
                             if (!plainField(node) || selected != null) { invalid = true; return }
                             selected = AccessibilityNodeInfo.obtain(node)
+                            fieldPath = path
                         }
                         return
                     }
@@ -374,7 +425,7 @@ class ActwireAccessibilityService : AccessibilityService() {
                     if (children > MAX_NODES - count || (depth >= MAX_DEPTH && children > 0)) { invalid = true; return }
                     for (i in 0 until children) {
                         val child = node.getChild(i) ?: run { invalid = true; return }
-                        try { walk(child, depth + 1) } finally { child.recycle() }
+                        try { walk(child, depth + 1, path + i) } finally { child.recycle() }
                     }
                 }
                 walk(root, 0)
@@ -389,16 +440,42 @@ class ActwireAccessibilityService : AccessibilityService() {
                 val currentText = if (node.isShowingHintText) "" else node.text?.toString().orEmpty()
                 val start = node.textSelectionStart
                 val end = node.textSelectionEnd
+                val field = FieldIdentity(connection, pkg, window.id, node.viewIdResourceName.orEmpty(),
+                    node.className?.toString().orEmpty(), fieldPath,
+                    if (android.os.Build.VERSION.SDK_INT >= 33) node.uniqueId.orEmpty() else "",
+                    if (fixture) token ?: 0L else 0L)
+                if (undo) {
+                    val prior = receipt ?: return "No recent verified insertion to undo."
+                    if (!prior.accepts(SystemClock.elapsedRealtime(), field, currentText, start, end))
+                        return "Text field or insertion changed. Nothing undone."
+                    val restore = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, prior.before) }
+                    if (!node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, restore)) return "Android rejected text undo."
+                    val selection = Bundle().apply {
+                        putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, prior.start)
+                        putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, prior.end)
+                    }
+                    node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, selection)
+                    return if (node.refresh() && (if (node.isShowingHintText) "" else node.text?.toString().orEmpty()) == prior.before)
+                        "Actwire insertion undone." else "Android accepted text undo; restoration not yet verified."
+                }
                 val next = insertText(currentText, start, end, payload)
                     ?: return "Text selection unavailable. Nothing typed."
                 val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, next.content) }
                 if (!node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return "Android rejected text insertion."
-                // Cursor move is best effort; content mutation is never retried.
                 val cursor = Bundle().apply {
                     putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, next.cursor)
                     putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, next.cursor)
                 }
-                node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, cursor)
+                val selectedCursor = node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, cursor)
+                // Require stable field identity and bounded text. Actual content
+                // and cursor must match exactly when undo is requested.
+                if (selectedCursor && (field.viewId.isNotBlank() || field.unique.isNotBlank()) &&
+                    currentText.length <= 8192 && next.content.length <= 8192) {
+                    textUndo = TextUndo(field, currentText, start, end, next.content, next.cursor,
+                        SystemClock.elapsedRealtime() + 30_000L)
+                    undoHandler.postDelayed(undoExpiry, 30_000L)
+                    return "Android accepted text insertion. Say undo to restore the draft."
+                }
                 return "Android accepted text insertion. Nothing submitted."
             } finally { root.recycle() }
         } finally { selected?.recycle(); all.forEach { it.recycle() } }
@@ -498,7 +575,7 @@ class ActwireAccessibilityService : AccessibilityService() {
         return ProposalResult(ClickProposal(snapshot, target, transcript, SystemClock.elapsedRealtime() + EXPIRE_MS, choice), "")
     }
 
-    internal fun discover(): Snapshot? = scan()?.snapshot?.takeIf { it.controls.isNotEmpty() }
+    internal fun discover(): Snapshot? = scan(discovery = true)?.snapshot?.takeIf { it.controls.isNotEmpty() }
     internal fun stillCurrent(snapshot: Snapshot): Boolean = scan()?.snapshot == snapshot
     internal fun numbered(snapshot: Snapshot, number: Int): ProposalResult {
         val fresh = scan()?.snapshot ?: return ProposalResult(null, "Screen unavailable or protected. Nothing clicked.")
@@ -516,8 +593,8 @@ class ActwireAccessibilityService : AccessibilityService() {
 
     @Suppress("DEPRECATION")
     private fun dispatchClick(proposal: ClickProposal, direct: Boolean): String {
-        if (direct && !NavigationPolicy.canDirect(proposal.snapshot, proposal.control))
-            return "Navigation not eligible. Nothing clicked."
+        if (direct && !NavigationPolicy.canDirect(proposal.snapshot, proposal.control, proposal.choice.status == "number"))
+            return "Target not eligible for direct click. Nothing clicked."
         if (SystemClock.elapsedRealtime() >= proposal.expiresAt) return "Proposal expired. Nothing clicked."
         val fresh = scan(proposal.control) ?: return "Screen unavailable or protected. Nothing clicked."
         try {
@@ -541,12 +618,12 @@ class ActwireAccessibilityService : AccessibilityService() {
                  else protectedLabel(proposal.control.label))) {
                 return "Target no longer available. Nothing clicked."
             }
-            if (direct && (!NavigationPolicy.canDirect(fresh.snapshot, proposal.control) ||
+            if (direct && (!NavigationPolicy.canDirect(fresh.snapshot, proposal.control, proposal.choice.status == "number") ||
                 refreshedNavigation(node, fresh.snapshot.packageName, proposal.control.label) != proposal.control.navigation))
-                return "Navigation role changed. Nothing clicked."
+                return "Target eligibility changed. Nothing clicked."
             val accepted = node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
             return if (accepted) {
-                if (direct) "Android accepted navigation." else "Android accepted the click request."
+                "Android accepted the click request."
             } else "Android rejected the click request."
         } catch (_: Exception) {
             return "Click request failed; outcome unverified."

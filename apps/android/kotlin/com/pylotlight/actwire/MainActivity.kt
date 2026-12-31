@@ -126,7 +126,7 @@ class MainActivity : Activity() {
         voiceSetup = RubyUi.button(this, "Set up voice clicks")
         RubyUi.add(permissions, voiceSetup, 8)
         voiceSetup.setOnClickListener { AccessibilitySetup.openSettings(this) }
-        RubyUi.add(permissions, RubyUi.text(this, "Enable “${AccessibilitySetup.SERVICE_NAME}” in Android Accessibility. Ordinary navigation is direct; consequential or unknown actions require confirmation.", 12, RubyUi.muted), 8)
+        RubyUi.add(permissions, RubyUi.text(this, "Enable “${AccessibilitySetup.SERVICE_NAME}” in Android Accessibility. Exact ordinary clicks are direct; consequential actions still require confirmation.", 12, RubyUi.muted), 8)
         restrictedHint = RubyUi.text(this, "If Android shows a restricted-settings notice, review Actwire’s App info. Only if Android offers it and you choose to allow it, return to Accessibility and enable the service manually.", 12, RubyUi.muted)
         RubyUi.add(permissions, restrictedHint, 8)
         appInfo = RubyUi.button(this, "App info (if Android blocks setup)")
@@ -136,7 +136,7 @@ class MainActivity : Activity() {
 
         RubyUi.section(body, "Try it")
         val practice = RubyUi.card(this)
-        RubyUi.add(practice, RubyUi.text(this, "“Open Telegram”   ·   “Go home”\n“Show controls”   ·   “Type hello”", 14, RubyUi.secondary))
+        RubyUi.add(practice, RubyUi.text(this, "“Open Telegram”   ·   “Go home”\n“Show controls”   ·   “Type hello”   ·   “Undo”", 14, RubyUi.secondary))
         RubyUi.add(body, practice, 8)
         val diagnostic = RubyUi.button(this, "View diagnostic log")
         RubyUi.add(body, diagnostic, 12)

@@ -16,7 +16,7 @@ fun main() {
         check(NavigationPolicy.classify(pkg, action, "android.widget.Button", "channel_row",
             listOf("channel_list"), false, false, false, false) == NavigationKind.NONE)
     }
-    check(NavigationPolicy.classify(pkg, label, "android.widget.Button", "", emptyList(), false, false, false, false) == NavigationKind.NONE)
+    check(NavigationPolicy.classify(pkg, label, "android.widget.Button", "", emptyList(), false, false, false, false) == NavigationKind.ORDINARY)
     check(NavigationPolicy.classify(pkg, label, "android.widget.Button", "", listOf("androidx.recyclerview.widget.RecyclerView"), false, true, true, false) == NavigationKind.CHAT_ROW)
     check(NavigationPolicy.classify(pkg, label, "android.widget.Button", "channel_row", listOf("message_body"), false, true, true, false) == NavigationKind.NONE)
     check(NavigationPolicy.classify("com.android.settings", "Wi-Fi", "android.app.ActionBar\$Tab", "", emptyList(), false, false, false, false) == NavigationKind.NONE)

@@ -61,6 +61,13 @@ class CaptureService : Service() {
     private var hintExpires = 0L
     private var hintPage = 0
     private var sequenceCancel: (() -> Unit)? = null
+    private var recentNavigation: NavigationUndo? = null
+    private val undoExpiry = Runnable { recentNavigation = null }
+    private fun clearUndo() {
+        recentNavigation = null
+        main.removeCallbacks(undoExpiry)
+        ActwireAccessibilityService.current?.clearUndo()
+    }
     private var expiry: Runnable? = null
     private var hideResult: Runnable? = null
     private var capture: Capture? = null
@@ -448,7 +455,7 @@ class CaptureService : Service() {
     /** Explicit OS actions may change the window. Discard buffered speech
      * during the short settle interval and then resume the existing listener.
      * The Stop button still cancels; never replay a phrase on a new screen. */
-    private fun runRoute(done: () -> Unit, action: () -> String): Boolean {
+    private fun runRoute(done: () -> Unit, afterSettle: (() -> Unit)? = null, action: () -> String): Boolean {
         val session = capture ?: return false
         session.executingSequence = true
         var finished = false
@@ -461,7 +468,12 @@ class CaptureService : Service() {
         sequenceCancel = { finish() }
         try { reportProposal(action()) }
         catch (_: Exception) { reportProposal("Android action unavailable; outcome unverified.") }
-        main.postDelayed({ finish() }, 450L)
+        main.postDelayed({
+            if (!finished && capture === session && session.isRunning() && !shuttingDown) {
+                try { afterSettle?.invoke() } catch (_: Exception) { reportProposal("Outcome not verified.") }
+            }
+            finish()
+        }, 450L)
         return true
     }
 
@@ -470,9 +482,25 @@ class CaptureService : Service() {
         if (proposal.snapshot.fixtureToken != 0L && proposal.choice.isExact) {
             reportProposal(service.confirm(proposal)); return true
         }
-        if (explicitNavigation && !proposal.choice.isSuggestion && NavigationPolicy.canDirect(proposal.snapshot, proposal.control)) {
-            Diagnostics.record(this, "Direct navigation • ${proposal.control.navigation.name}")
-            return runRoute(done) { service.directNavigation(proposal) }
+        if (explicitNavigation && !proposal.choice.isSuggestion && NavigationPolicy.canDirect(proposal.snapshot, proposal.control, proposal.choice.status == "number")) {
+            Diagnostics.record(this, "Direct eligible click • ${proposal.control.navigation.name}")
+            var accepted = false
+            return runRoute(done, afterSettle = {
+                // Only roles with positive navigation evidence are eligible for a
+                // verified Back receipt. Ordinary generic clicks never imply undo.
+                if (accepted && proposal.control.navigation in setOf(NavigationKind.TAB, NavigationKind.CHAT_ROW)) {
+                    val destination = service.discover()
+                    if (destination != null && destination.packageName == proposal.snapshot.packageName && destination != proposal.snapshot) {
+                        recentNavigation = NavigationUndo(proposal.snapshot, destination, SystemClock.elapsedRealtime() + 30_000L)
+                        main.removeCallbacks(undoExpiry)
+                        main.postDelayed(undoExpiry, 30_000L)
+                    }
+                }
+            }) {
+                val answer = service.directNavigation(proposal)
+                accepted = answer == "Android accepted the click request."
+                answer
+            }
         }
         offer(proposal)
         return false
@@ -501,6 +529,35 @@ class CaptureService : Service() {
 
     /** Called only for a complete neural VAD endpoint on the main thread.
      * Return true to keep listening; a pending confirmation stops capture first. */
+    private fun undoRecent(service: ActwireAccessibilityService, done: () -> Unit): Boolean {
+        if (service.hasTextUndo()) return runRoute(done) { service.undoText() }
+        val navigation = recentNavigation
+        recentNavigation = null
+        main.removeCallbacks(undoExpiry)
+        if (navigation != null) {
+            if (!navigation.accepts(SystemClock.elapsedRealtime(), service.discover())) {
+                reportProposal("Screen changed; no verified navigation to undo."); return true
+            }
+            var accepted = false
+            return runRoute(done, afterSettle = {
+                if (accepted) {
+                    reportProposal(if (service.stillCurrent(navigation.before)) "Returned to previous navigation controls."
+                        else "Back requested; previous screen not verified.")
+                }
+            }) {
+                val result = service.goBack()
+                accepted = result == "Android accepted Back."
+                result
+            }
+        }
+        // Only a real visible explicit Undo action can be proposed, never
+        // guess Back will reverse a message, purchase, or deletion.
+        val result = service.propose("click Undo", allowSuggestion = false)
+        if (result.proposal != null) { offer(result.proposal); return false }
+        reportProposal("No verified recent action to undo. Say go back to return a screen.")
+        return true
+    }
+
     private fun dispatchFinal(finalText: String, sequenceDone: () -> Unit): Boolean {
         if (shuttingDown || handle == 0L) return false
         val command = VoiceCommand.parse(finalText)
@@ -510,6 +567,7 @@ class CaptureService : Service() {
         }
         // A type/say payload remains literal; never parse it as a sequence or hint.
         val plan = if (command is VoiceCommand.Type) LocalPlan.None else ClickDecision.plan(finalText)
+        if (plan != LocalPlan.Undo) clearUndo()
         Diagnostics.record(this, "Command • " + if (plan == LocalPlan.None) command.javaClass.simpleName else plan.javaClass.simpleName)
         if (options == null && command == VoiceCommand.Unknown && plan == LocalPlan.None) {
             reportProposal("Try open <app>, show controls, type <words>, go home, scroll down, or stop listening.")
@@ -573,14 +631,15 @@ class CaptureService : Service() {
                     val screen = service.discover()
                     val matches = screen?.let { EverydayPolicy.best(plan.app, it.controls) { c -> c.label } }.orEmpty()
                     if (screen == null || matches.isEmpty()) { reportProposal("No matching app or control."); return true }
-                    val choices = controls(service, screen, matches, matches.size == 1 && NavigationPolicy.strongMatch(plan.app, matches.single().label))
-                    if (matches.size == 1) return choices.select(0, sequenceDone)
+                    val choices = controls(service, screen, matches, explicitNavigation = true)
+                    if (matches.size == 1 && NavigationPolicy.strongMatch(plan.app, matches.single().label)) return choices.select(0, sequenceDone)
                     showHintPage(choices)
                     return true
                 }
                 is LocalPlan.Maps -> return runRoute(sequenceDone) { service.searchMaps(plan.place) }
                 LocalPlan.Home -> return runRoute(sequenceDone) { service.goHome() }
                 LocalPlan.Back -> return runRoute(sequenceDone) { service.goBack() }
+                LocalPlan.Undo -> return undoRecent(service, sequenceDone)
                 LocalPlan.ScrollDown -> return runRoute(sequenceDone) { service.scroll(true) }
                 LocalPlan.ScrollUp -> return runRoute(sequenceDone) { service.scroll(false) }
                 LocalPlan.Send -> {
@@ -615,13 +674,18 @@ class CaptureService : Service() {
                         val screen = service.discover()
                         if (screen != null) {
                             val hits = EverydayPolicy.best(reply, screen.controls) { it.label }
-                            val choices = controls(service, screen, hits, hits.size == 1 && NavigationPolicy.strongMatch(reply, hits.single().label))
-                            if (hits.size == 1) return choices.select(0, sequenceDone)
+                            val choices = controls(service, screen, hits, explicitNavigation = true)
+                            if (hits.size == 1 && NavigationPolicy.strongMatch(reply, hits.single().label)) return choices.select(0, sequenceDone)
                             if (hits.isNotEmpty()) { showHintPage(choices); return true }
                         }
                     }
                     if (proposal == null) { reportProposal(result.message); true }
-                    else chooseProposal(service, proposal, sequenceDone, proposal.choice.isExact)
+                    else if (proposal.choice.isSuggestion) {
+                        // Clarify a fuzzy suggestion by name or number; don't
+                        // treat a suggestion as an already selected target.
+                        showHintPage(controls(service, proposal.snapshot, listOf(proposal.control), explicitNavigation = true))
+                        true
+                    } else chooseProposal(service, proposal, sequenceDone, proposal.choice.isExact)
                 }
                 else -> true
             }
@@ -679,6 +743,7 @@ class CaptureService : Service() {
     override fun onDestroy() {
         Diagnostics.record(this, "Listener service stopped")
         shuttingDown = true
+        clearUndo()
         sequenceCancel?.invoke()
         clearProposal()
         activeFixture?.serviceStopped()
@@ -734,6 +799,7 @@ class CaptureService : Service() {
         private var record: AudioRecord? = null
 
         fun requestStop(discardSpeech: Boolean = true) {
+            main.post { if (capture === this) clearUndo() }
             stopRequested = true
             stopWorkers(discardSpeech)
         }
@@ -1033,6 +1099,7 @@ class CaptureService : Service() {
                 main.post {
                     if (capture !== this || handle == 0L) return@post
                     sequenceCancel?.invoke()
+                    clearUndo()
                     capture = null
                     if (failed && !stopRequested && pending == null && attempt < 2 &&
                         SystemClock.elapsedRealtime() < deadline && !shuttingDown) {

@@ -102,6 +102,7 @@ pub fn plan_packet(transcript: [u8], mut out: [u8]) -> u32 {
         else if normalized == "previous controls" || normalized == "previous page" { "page_previous" }
         else if normalized == "home" || normalized == "go home" { "home" }
         else if normalized == "back" || normalized == "go back" { "back" }
+        else if normalized == "undo" || normalized == "undo last action" { "undo" }
         else if normalized == "scroll down" { "scroll_down" }
         else if normalized == "scroll up" { "scroll_up" }
         else if normalized == "send message" || normalized == "send it" { "send" }
