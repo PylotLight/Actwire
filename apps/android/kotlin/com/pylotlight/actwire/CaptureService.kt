@@ -117,7 +117,7 @@ class CaptureService : Service() {
         val root = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         overlayRoot = root
         root.addView(view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 64)))
-        val panel = ProposalPanel(context, ::confirmProposal, ::cancelProposal)
+        val panel = ProposalPanel(context, ::confirmProposal, ::cancelProposal, ::openVoiceSetup)
         proposalPanel = panel
         root.addView(panel, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         root.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
@@ -212,7 +212,11 @@ class CaptureService : Service() {
         if (shuttingDown || capture != null || handle == 0L) return
         if (!ClickDecision.preflight(finalText)) return
         val service = ActwireAccessibilityService.current
-        if (service == null) { reportProposal("Voice clicks are off. Enable Actwire in Android Accessibility settings."); return }
+        val setupState = AccessibilitySetup.state(this)
+        if (service == null || setupState != AccessibilitySetup.State.CONNECTED) {
+            showVoiceSetup(setupState)
+            return
+        }
         val result = try { service.propose(finalText) }
             catch (_: Exception) { ProposalResult(null, "Cannot read an eligible control. Nothing clicked.") }
         val proposal = result.proposal
@@ -226,6 +230,18 @@ class CaptureService : Service() {
         expiry = task
         main.postDelayed(task, (proposal.expiresAt - SystemClock.elapsedRealtime()).coerceAtLeast(0L))
     }
+    private fun showVoiceSetup(state: AccessibilitySetup.State) {
+        clearProposal()
+        proposalPanel?.setupRequired(state)
+        val task = Runnable { proposalPanel?.clear(); hideResult = null }
+        hideResult = task
+        main.postDelayed(task, 20_000L)
+    }
+    private fun openVoiceSetup() {
+        // An explicit user tap opens the public system Settings screen. The command is not queued.
+        clearProposal()
+        if (!AccessibilitySetup.openSettings(this)) reportProposal("Open Android Accessibility settings manually. No command was queued.")
+    }
     private fun cancelProposal() { reportProposal("Cancelled. Nothing clicked.") }
     private fun confirmProposal() {
         val proposal = pending ?: return
@@ -234,7 +250,7 @@ class CaptureService : Service() {
         expiry?.let { main.removeCallbacks(it) }
         expiry = null
         val service = ActwireAccessibilityService.current
-        val answer = if (service == null || shuttingDown || capture != null) "Accessibility unavailable. Nothing clicked."
+        val answer = if (service == null || shuttingDown || capture != null || AccessibilitySetup.state(this) != AccessibilitySetup.State.CONNECTED) "Accessibility unavailable. Nothing clicked."
             else try { service.confirm(proposal) }
                 catch (_: Exception) { "Click request failed; outcome unverified." }
         reportProposal(answer)

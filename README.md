@@ -46,7 +46,7 @@ sh apps/macos/build.sh
 open dist/macos/Actwire.app
 ```
 
-A drop appears in the menu bar. Use **Control+Option+Space** or **Start Listening** to open the floating HUD, and allow microphone access. Use the same shortcut to stop and finalize the transcript. Enable Accessibility from the menu for command proposals; **Quit Actwire** is always in the menu. Launch the .app rather than `blood run` so the bundled model and microphone permission metadata are available. [Full Mac guide](apps/macos/README.md).
+A drop appears in the menu bar. Use **Control+Option+Space** or **Start Listening** to open the floating HUD, and allow microphone access. Use the same shortcut to stop and finalize the transcript. Choose **Set Up Voice Control** from the optional setup cue or menu for command proposals; Actwire opens the normal system permission screen and reports when access is enabled. **Quit Actwire** is always in the menu. Launch the .app rather than `blood run` so the bundled model and microphone permission metadata are available. [Full Mac guide](apps/macos/README.md).
 
 ### Android
 
@@ -59,7 +59,7 @@ cd Actwire
 adb install -r apps/android/build/Actwire-dev.apk
 ```
 
-Open Actwire, grant the requested microphone/notification/overlay permissions and enable the floating control. Tap it to start and stop a take. Accessibility is **optional** and must be enabled separately in Android Settings. Actwire is a personal sideloaded app, not a Google Play release.
+Open Actwire, grant the requested microphone/notification/overlay permissions and enable the floating control. Tap it to start and stop a take. Accessibility is **optional**. Use **Set up voice clicks** to open Android Settings and enable `Actwire voice clicks`; the app shows its grant/connection status. Actwire is a personal sideloaded app, not a Google Play release.
 
 The build fetches and verifies the ~30 MB English TinyASR model once. Recognition runs on-device without a network connection after installation.
 
@@ -175,6 +175,7 @@ blood test apps/android --engine vm
 
 To reproduce actual native ASR and command matching on Linux, see [ASR integration](docs/ASR.md) and [M2 command pipeline](docs/COMMANDS.md). These tests do not exercise OS accessibility; the platform guides include device test checklists.
 
+- [Accessibility setup, permissions and local signing](docs/PERMISSIONS.md)
 - [Architecture and staged implementation](docs/ARCHITECTURE.md)
 - [Streaming ASR](docs/ASR.md) · [Voice commands and accessibility](docs/COMMANDS.md)
 - [Native models and Hematite training](docs/MODELS.md) · [Donor projects](docs/DONORS.md)

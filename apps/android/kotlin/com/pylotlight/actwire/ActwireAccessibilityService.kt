@@ -46,6 +46,10 @@ class ActwireAccessibilityService : AccessibilityService() {
     companion object {
         internal var current: ActwireAccessibilityService? = null
             private set
+        private val connectionObservers = mutableSetOf<() -> Unit>()
+        internal fun observeConnection(listener: () -> Unit) { connectionObservers.add(listener) }
+        internal fun forgetConnection(listener: () -> Unit) { connectionObservers.remove(listener) }
+        private fun notifyConnection() { connectionObservers.toList().forEach { it() } }
         private const val MAX_NODES = 1024
         private const val MAX_CONTROLS = 96
         private const val MAX_DEPTH = 32
@@ -57,15 +61,16 @@ class ActwireAccessibilityService : AccessibilityService() {
         super.onServiceConnected()
         connection = SystemClock.elapsedRealtimeNanos()
         current = this
+        notifyConnection()
     }
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
     override fun onInterrupt() { connection = SystemClock.elapsedRealtimeNanos() }
     override fun onUnbind(intent: Intent?): Boolean {
-        if (current === this) current = null
+        if (current === this) { current = null; notifyConnection() }
         return super.onUnbind(intent)
     }
     override fun onDestroy() {
-        if (current === this) current = null
+        if (current === this) { current = null; notifyConnection() }
         super.onDestroy()
     }
 

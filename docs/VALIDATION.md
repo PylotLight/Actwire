@@ -56,3 +56,9 @@ The recognition library processes PCM16 in RAM, and UI previews are not an actio
 | Physical devices / full packages | Pending; no NDK link or Apple SDK link, actual AX action acceptance, permission and UI runtime unverified |
 
 These are actual native Linux inference/selection results, not OS accessibility execution tests. The M2 UI requires explicit separate confirmation and fresh target identity. The platform must report request acceptance separately from observing the outcome. See [M2 commands](COMMANDS.md) for exact test steps.
+
+## Accessibility setup UX follow-up (31 December 2026)
+
+- Mac first-run cue and a contextual setup offer are non-modal and require explicit user action before invoking the standard Apple Accessibility prompt. Trust checks are bounded to the visible setup flow (up to 90 seconds, 500 ms interval), then stop; menu-open status is refreshed. The app cannot tell a denial apart from an unfinished grant, so it says not enabled rather than falsely reporting rejection. Settings opening is best effort.
+- Android setup reads the exact enabled service and live connection status, refreshes while the setup Activity is visible and after returning from Settings, and offers a user-clicked setup button after a final command without a grant. Four permission-state assertions passed, SDK35 Kotlin compilation, AAPT2 manifest/resources link and D8 output passed.
+- Workspace check, core VM tests (11/11), Android VM tests (2/2), Mac VM tests (7/7), Mac lint (zero findings), Mac ARM64 release LLVM IR (74 shards), and Mac and Android shell script syntax passed. Mac build supports an optional existing signing identity; the native signing behavior and privacy retention require Apple Silicon verification. No TCC modifications, permission automation, new broad Android permission, or queued command replay.

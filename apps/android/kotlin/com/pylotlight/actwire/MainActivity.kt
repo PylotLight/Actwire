@@ -24,6 +24,11 @@ class MainActivity : Activity() {
     private lateinit var start: Button
     private lateinit var permission: Button
     private lateinit var overlay: Button
+    private lateinit var voiceSetup: Button
+    private lateinit var voiceStatus: TextView
+    private lateinit var restrictedHint: TextView
+    private lateinit var appInfo: Button
+    private var setupObserver: AccessibilitySetup.Observer? = null
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -53,10 +58,16 @@ class MainActivity : Activity() {
         overlay.setOnClickListener {
             startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + packageName)))
         }
-        button(body, "Open Android accessibility settings (optional)").setOnClickListener {
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-        }
-        body.addView(label("To enable voice clicks, manually turn on Actwire voice clicks in Android Accessibility settings. Speech alone never clicks; use the Confirm button after checking the app and exact control. This POC excludes system and sensitive screens.", 14))
+        body.addView(label("Voice clicks (optional)", 20))
+        voiceStatus = label("", 15)
+        body.addView(voiceStatus)
+        voiceSetup = button(body, "Set up voice clicks")
+        voiceSetup.setOnClickListener { AccessibilitySetup.openSettings(this) }
+        body.addView(label("In Android Accessibility, choose “${AccessibilitySetup.SERVICE_NAME}” and turn it on. Speech never clicks automatically; check the proposed control and tap Confirm.", 14))
+        restrictedHint = label("If Android blocks accessibility for this sideloaded app, review Actwire’s App info and Android’s restricted-settings notice. Only if Android offers it and you choose to allow it, return to Accessibility and enable the service manually.", 13)
+        body.addView(restrictedHint)
+        appInfo = button(body, "App info (if Android blocks setup)")
+        appInfo.setOnClickListener { AccessibilitySetup.openAppInfo(this) }
         start = button(body, "Enable floating control")
         start.setOnClickListener {
             if (!ready()) {
@@ -78,7 +89,16 @@ class MainActivity : Activity() {
         body.addView(label("Tap the floating chip to start listening (maximum 30 seconds), tap again to stop. First use prepares the bundled offline model. The final transcript remains in the chip until the next session or disable. Say click, tap or press followed by an exact visible label to propose a click. The persistent notification can disable it. Locking your phone stops it. No service auto-starts on boot.", 14))
         setContentView(scroll)
     }
+    override fun onStart() {
+        super.onStart()
+        setupObserver = AccessibilitySetup.Observer(this, ::refresh).also { it.start() }
+    }
     override fun onResume() { super.onResume(); refresh() }
+    override fun onStop() {
+        setupObserver?.stop()
+        setupObserver = null
+        super.onStop()
+    }
     override fun onPause() {
         preview = false
         if (::indicator.isInitialized) indicator.update(Native.IDLE, 0)
@@ -100,7 +120,18 @@ class MainActivity : Activity() {
     private fun refresh() {
         if (!::status.isInitialized) return
         fun word(granted: Boolean) = if (granted) "granted" else "not granted"
-        status.text = "Microphone: ${word(audioGranted())}\nNotifications: ${word(notificationGranted())}\nFloating control: ${word(Settings.canDrawOverlays(this))}\nVoice clicks: ${if (ActwireAccessibilityService.current != null) "connected" else "off"}"
+        status.text = "Microphone: ${word(audioGranted())}\nNotifications: ${word(notificationGranted())}\nFloating control: ${word(Settings.canDrawOverlays(this))}"
+        val setup = AccessibilitySetup.state(this)
+        voiceStatus.text = "${AccessibilitySetup.SERVICE_NAME}: ${setup.title}"
+        voiceSetup.text = when (setup) {
+            AccessibilitySetup.State.OFF -> "Set up voice clicks"
+            AccessibilitySetup.State.PENDING -> "Review accessibility settings"
+            AccessibilitySetup.State.CONNECTED -> "Manage voice clicks"
+            AccessibilitySetup.State.UNKNOWN -> "Open accessibility settings"
+        }
+        val showRestricted = setup == AccessibilitySetup.State.OFF || setup == AccessibilitySetup.State.UNKNOWN
+        restrictedHint.visibility = if (showRestricted) android.view.View.VISIBLE else android.view.View.GONE
+        appInfo.visibility = restrictedHint.visibility
         permission.isEnabled = !audioGranted() || !notificationGranted()
         overlay.isEnabled = !Settings.canDrawOverlays(this)
         start.isEnabled = ready()

@@ -23,10 +23,13 @@ extern service Capture {
 
 extern service Control {
     fn menu_open(host: u64) -> u32 = "actwire_mac_menu_open"
-    fn menu_update(state: u32, proposal: u32, text: [u8]) = "actwire_mac_menu_update"
+    fn menu_update(state: u32, proposal: u32, setup: u32, text: [u8]) = "actwire_mac_menu_update"
     fn menu_close() = "actwire_mac_menu_close"
     fn event_time() -> u64 = "actwire_mac_event_time"
     fn ax_request() -> u32 = "actwire_mac_ax_request"
+    fn ax_trusted() -> u32 = "actwire_mac_ax_trusted"
+    fn ax_setup_hint() -> u32 = "actwire_mac_ax_setup_hint"
+    fn ax_open_settings() -> u32 = "actwire_mac_ax_open_settings"
     fn ax_arm() = "actwire_mac_ax_arm"
     fn ax_clear() = "actwire_mac_ax_clear"
     fn ax_snapshot(mut out: [u8], mut length: u32) -> u32 = "actwire_mac_ax_snapshot"
@@ -43,6 +46,30 @@ const RESULT_NS: u64 = 12000000000
 const PROPOSAL: u32 = 6
 const ACTION: u32 = 7
 const PROPOSAL_NS: u64 = 20000000000
+const SETUP_OFFER: u32 = 8
+const SETUP_WAIT: u32 = 9
+const SETUP_READY: u32 = 10
+const SETUP_NOT_ENABLED: u32 = 11
+const SETUP_HINT_NS: u64 = 15000000000
+const SETUP_WAIT_NS: u64 = 90000000000
+const SETUP_CHECK_NS: u64 = 500000000
+
+fn setup_check_due(setup: u32, now: u64, next_check: u64, until: u64) -> bool {
+    (setup == SETUP_OFFER || setup == SETUP_WAIT || setup == SETUP_NOT_ENABLED) && now >= next_check && now < until
+}
+
+fn setup_prompt_needed(setup: u32) -> bool { setup == 0u32 || setup == SETUP_OFFER }
+
+fn setup_text(setup: u32, route: u32) -> str {
+    match setup {
+        SETUP_OFFER => "Allow Accessibility to use voice commands. Dictation works without it."
+        SETUP_WAIT => if route == 4u32 { "Open System Settings → Privacy & Security → Accessibility, add/enable Actwire." }
+            else { "In Privacy & Security → Accessibility, enable Actwire. Waiting for permission…" }
+        SETUP_READY => "Permission granted. Return to your app and repeat your command."
+        SETUP_NOT_ENABLED => "Not enabled yet. If you already enabled Actwire, quit and reopen it. Dictation still works."
+        _ => ""
+    }
+}
 
 struct Indicator {
     state: u32
@@ -63,6 +90,10 @@ fn state_title(state: u32) -> str {
         FAILED => "Actwire needs attention"
         PROPOSAL => "Confirm action · nothing pressed yet"
         ACTION => "Actwire · command result"
+        SETUP_OFFER => "Set up voice control"
+        SETUP_WAIT => "Waiting for Accessibility permission"
+        SETUP_READY => "Voice control ready"
+        SETUP_NOT_ENABLED => "Voice control not enabled"
         _ => "Actwire ready"
     }
 }
@@ -125,6 +156,11 @@ fn draw(s: Indicator, mut v: ui.View<u8>) {
         if s.state == PROPOSAL {
             v.text_box("confirm", "Confirm", .Fixed(72.0), .Fixed(32.0), confirm_style)
             v.text_box("cancel", "Cancel", .Fixed(64.0), .Fixed(32.0), cancel_style)
+        } else if s.state == SETUP_OFFER || s.state == SETUP_WAIT || s.state == SETUP_NOT_ENABLED {
+            v.text_box("setup", if s.state == SETUP_WAIT || s.state == SETUP_NOT_ENABLED { "Settings" } else { "Enable" }, .Fixed(72.0), .Fixed(32.0), confirm_style)
+            v.text_box("later", "Later", .Fixed(64.0), .Fixed(32.0), cancel_style)
+        } else if s.state == SETUP_READY {
+            v.text_box("done", "Done", .Fixed(64.0), .Fixed(32.0), confirm_style)
         } else {
             v.text("action", if s.state == LISTENING { "Stop" } else if busy(s.state) { "Cancel" } else if s.state == FINAL || s.state == FAILED { "New" } else { "Start" }, stop)
         }
@@ -254,13 +290,23 @@ fn run() -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Env, std.sys.Stdio,
     let bytes = Vec.filled(136, 0u8)
     let utterance = Vec.filled(1024, 0u8)
     let utterance_n: u32 = 0
+    let final_handled = false
+    let dismiss_final = false
     let proposal = false
     let proposal_until: u64 = 0
     let proposal_shown_at: u64 = 0
     let menu_state: u32 = 99
     let menu_proposal = false
+    let menu_setup: u32 = 99
+    let setup = if Control.ax_setup_hint() == 1u32 { SETUP_OFFER } else { 0u32 }
+    let setup_until = if setup != 0u32 { first + SETUP_HINT_NS } else { 0u64 }
+    let setup_check_at = first
+    let setup_route: u32 = 0
+    let setup_render_mode: u32 = 0
+    let setup_shown_at: u64 = 0
     let command_result = ""
     let down_action: u32 = 0
+    let down_mode: u32 = 0
     position(mut sh)
     sh.set_visible(true)
 
@@ -278,7 +324,8 @@ fn run() -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Env, std.sys.Stdio,
         if state != previous {
             if state == LISTENING && listener.phase == .Requesting { let _ = listener.capture_started(epoch) }
             if state == FINISHING && listener.phase == .Listening { let _ = listener.capture_stopped(epoch) }
-            if state == FINAL {
+            if state == FINAL && !final_handled {
+                final_handled = true
                 if listener.phase == .Listening { let _ = listener.capture_stopped(epoch) }
                 let _ = listener.complete(epoch)
                 result_until = now + RESULT_NS
@@ -298,16 +345,26 @@ fn run() -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Env, std.sys.Stdio,
                                 proposal_until = std.sys.Clock.now() + PROPOSAL_NS
                                 if proposal { result_until = 0u64; proposal_shown_at = 0u64 }
                             } else { command_result = "Unable to retain the exact control. Nothing pressed." }
+                        } else if choice.status == "permission" {
+                            // The final utterance is NOT held for replay after a grant.
+                            // Offer setup without prompting. Dictation remains usable.
+                            setup = SETUP_OFFER
+                            setup_until = std.sys.Clock.now() + SETUP_HINT_NS
+                            setup_check_at = std.sys.Clock.now()
+                            setup_route = 0u32
+                            result_until = 0u64
+                            utterance_n = 0u32
+                            command_result = ""
                         } else { command_result = decision_error(choice.status) }
                     }
                 }
                 if !proposal { Control.ax_clear() }
             }
-            if state == FAILED {
+            if state == FAILED && !dismiss_final {
                 let _ = listener.fail(epoch)
                 result_until = now + RESULT_NS
             }
-            if state == 0u32 { listener.cancel(); if !proposal { Control.ax_clear() } }
+            if state == 0u32 { listener.cancel(); dismiss_final = false; if !proposal { Control.ax_clear() } }
         }
         if ready_until != 0u64 && now >= ready_until { ready_until = 0u64 }
         if proposal && now >= proposal_until {
@@ -320,14 +377,49 @@ fn run() -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Env, std.sys.Stdio,
         if result_until != 0u64 && now >= result_until {
             Capture.stop()
             result_until = 0u64
-            if state == FINAL || state == FAILED { state = 0u32 }
+            if state == FINAL || state == FAILED { dismiss_final = true }
             command_result = ""
             utterance_n = 0u32
             Control.ax_clear()
         }
-        let shown_state = if proposal { PROPOSAL } else if command_result.len() > 0 { ACTION } else { state }
-        let shown_text = if command_result.len() > 0 { command_result.clone() } else { description.clone() }
-        let should_show = busy(state) || state == FINAL || state == FAILED || ready_until != 0u64 || proposal || command_result.len() > 0
+        // Only query trust when a bounded setup HUD is visible; no prompt here.
+        if setup_check_due(setup, now, setup_check_at, setup_until) {
+            setup_check_at = now + SETUP_CHECK_NS
+            if Control.ax_trusted() == 1u32 {
+                setup = SETUP_READY
+                setup_until = now + READY_NS * 3u64
+                utterance_n = 0u32
+                Control.ax_clear()
+                dirty = true
+            }
+        }
+        if setup != 0u32 && now >= setup_until {
+            if setup == SETUP_WAIT {
+                setup = SETUP_NOT_ENABLED
+                setup_until = now + RESULT_NS
+                setup_check_at = now
+            } else {
+                setup = 0u32
+                setup_until = 0u64
+                if state == FINAL || state == FAILED { Capture.stop(); dismiss_final = true }
+                utterance_n = 0u32
+                command_result = ""
+            }
+            dirty = true
+        }
+        if dismiss_final && (state == FINAL || state == FAILED) {
+            // The native worker may still be finishing cleanup. Dismissed final
+            // text must never be parsed again, even if clearing it takes a tick.
+            Capture.stop()
+        }
+        if setup != setup_render_mode {
+            setup_shown_at = 0u64
+            setup_render_mode = setup
+            dirty = true
+        }
+        let shown_state = if proposal { PROPOSAL } else if setup != 0u32 { setup } else if command_result.len() > 0 { ACTION } else { state }
+        let shown_text = if setup == SETUP_OFFER && state == FINAL { "Command not run. Enable Accessibility, then repeat your command." } else if setup != 0u32 { setup_text(setup, setup_route) } else if command_result.len() > 0 { command_result.clone() } else { description.clone() }
+        let should_show = busy(state) || (!dismiss_final && (state == FINAL || state == FAILED)) || ready_until != 0u64 || proposal || setup != 0u32 || command_result.len() > 0
         if should_show != visible {
             if should_show { position(mut sh) }
             sh.set_visible(should_show)
@@ -341,19 +433,21 @@ fn run() -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Env, std.sys.Stdio,
             if !(kind is ui.engine.FrameKind.Idle) || sh.has_pending_submit() {
                 let _ = sh.present(mut scene, kind, false)
                 if proposal && proposal_shown_at == 0u64 && !sh.has_pending_submit() { proposal_shown_at = Control.event_time() }
+                if setup != 0u32 && setup_shown_at == 0u64 && !sh.has_pending_submit() { setup_shown_at = Control.event_time() }
 
             }
             dirty = false
             drew_at = now
         }
         let menu_ready = proposal && proposal_shown_at != 0u64
-        if state != menu_state || menu_ready != menu_proposal {
+        if state != menu_state || menu_ready != menu_proposal || setup != menu_setup {
             let label = [command_result.byte(i) for i in 0..command_result.len()]
-            Control.menu_update(state, if menu_ready { 1u32 } else { 0u32 }, label.view_of())
+            Control.menu_update(state, if menu_ready { 1u32 } else { 0u32 }, setup, label.view_of())
             menu_state = state
             menu_proposal = menu_ready
+            menu_setup = setup
         }
-        let wait_ms = if busy(state) { 33u64 } else if visible { 100u64 } else { 86400000u64 }
+        let wait_ms = if busy(state) { 33u64 } else if visible || dismiss_final { 100u64 } else { 86400000u64 }
         let n = sh.poll(wait_ms, mut ev)
         let quit = for i in 0..n {
             let e = ev[i]
@@ -365,12 +459,14 @@ fn run() -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Env, std.sys.Stdio,
             let click = e.kind == ui.engine.EV_UP && ui.engine.button_from_mods(e.mods) == .Left && left_down && inside(e)
             if e.kind == ui.engine.EV_DOWN && ui.engine.button_from_mods(e.mods) == .Left {
                 left_down = visible && inside(e)
-                down_action = if proposal && fresh_confirm_event(e.t_ns, proposal_shown_at) { proposal_click(e) } else { 0u32 }
+                down_mode = if proposal { PROPOSAL } else { setup }
+                down_action = if proposal && fresh_confirm_event(e.t_ns, proposal_shown_at) { proposal_click(e) } else if setup != 0u32 && setup_shown_at != 0u64 && e.t_ns > setup_shown_at { proposal_click(e) } else { 0u32 }
             }
-            let clicked_action = if click && proposal && proposal_click(e) == down_action { down_action } else { 0u32 }
-            if e.kind == ui.engine.EV_UP && ui.engine.button_from_mods(e.mods) == .Left { left_down = false; down_action = 0u32 }
-            let confirm = (e.kind == ui.engine.EV_HOTKEY && e.a == CONFIRM.to_i32()) || (menu && e.a == MENU_CONFIRM) || clicked_action == 1u32
-            let cancel = (menu && e.a == MENU_CANCEL) || clicked_action == 2u32 || trigger
+            let current_mode = if proposal { PROPOSAL } else { setup }
+            let clicked_action = if click && (proposal || setup != 0u32) && down_mode == current_mode && proposal_click(e) == down_action { down_action } else { 0u32 }
+            if e.kind == ui.engine.EV_UP && ui.engine.button_from_mods(e.mods) == .Left { left_down = false; down_action = 0u32; down_mode = 0u32 }
+            let confirm = (e.kind == ui.engine.EV_HOTKEY && e.a == CONFIRM.to_i32()) || (menu && e.a == MENU_CONFIRM) || (proposal && clicked_action == 1u32)
+            let cancel = (menu && e.a == MENU_CANCEL) || (proposal && clicked_action == 2u32) || trigger
             if proposal && (confirm || cancel) {
                 let current = std.sys.Clock.now()
                 if confirm && fresh_confirm_event(e.t_ns, proposal_shown_at) && current < proposal_until && utterance_n > 0u32 {
@@ -390,12 +486,35 @@ fn run() -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Env, std.sys.Stdio,
                 utterance_n = 0u32
                 result_until = std.sys.Clock.now() + RESULT_NS
                 dirty = true
-            } else if !proposal && menu && e.a == MENU_ACCESS && !busy(state) {
-                let permission = Control.ax_request()
-                command_result = if permission == 1u32 { "Accessibility is enabled." } else { "Enable Actwire in Privacy & Security → Accessibility, then retry your command." }
-                result_until = std.sys.Clock.now() + RESULT_NS
+            } else if !proposal && !busy(state) && ((menu && e.a == MENU_ACCESS) || (setup != 0u32 && setup != SETUP_READY && clicked_action == 1u32)) {
+                // A labelled, explicit user action. A pending setup's Settings button
+                // only opens Settings again; it never issues a second OS prompt.
+                let permission = if setup_prompt_needed(setup) { Control.ax_request() } else if Control.ax_trusted() == 1u32 { 1u32 } else { Control.ax_open_settings() }
+                setup_route = permission
+                setup = if permission == 1u32 { SETUP_READY } else { SETUP_WAIT }
+                let at = std.sys.Clock.now()
+                setup_until = at + (if setup == SETUP_READY { READY_NS * 3u64 } else { SETUP_WAIT_NS })
+                setup_check_at = at
+                result_until = 0u64
+                ready_until = 0u64
+                utterance_n = 0u32
+                command_result = ""
+                Control.ax_clear()
                 dirty = true
-            } else if !proposal && (trigger || click) && !confirm && !(menu && e.a == MENU_CANCEL) {
+            } else if !proposal && setup != 0u32 && clicked_action == 2u32 {
+                setup = 0u32
+                setup_until = 0u64
+                ready_until = 0u64
+                utterance_n = 0u32
+                command_result = ""
+                Control.ax_clear()
+                if state == FINAL || state == FAILED { Capture.stop(); dismiss_final = true }
+                dirty = true
+            } else if !proposal && (trigger || (click && setup == 0u32)) && !confirm && !(menu && e.a == MENU_CANCEL) {
+                // The listening shortcut/menu always dismisses setup and starts
+                // a new dictation. Granting permission never starts a command.
+                setup = 0u32
+                setup_until = 0u64
                 if busy(state) {
                     Capture.stop()
                 } else {
@@ -403,6 +522,8 @@ fn run() -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Env, std.sys.Stdio,
                     if Capture.start() == 1u32 {
                         command_result = ""
                         utterance_n = 0u32
+                        final_handled = false
+                        dismiss_final = false
                         epoch = listener.request()
                         result_until = 0u64
                     }

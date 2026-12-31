@@ -36,3 +36,21 @@ test "integration parses an exact shared decision packet" {
     let c = choose([99u8, 108u8, 105u8, 99u8, 107u8, 32u8, 79u8, 75u8], [49u8, 9u8, 79u8, 75u8])
     assert c.id == 1u64 && c.status == "ready"
 }
+
+test "setup permission checks are visible, throttled and bounded" {
+    assert setup_check_due(SETUP_OFFER, 200, 100, 300)
+    assert setup_check_due(SETUP_WAIT, 200, 200, 300)
+    assert setup_check_due(SETUP_NOT_ENABLED, 200, 200, 300)
+    assert !setup_check_due(SETUP_WAIT, 100, 200, 300)
+    assert !setup_check_due(SETUP_WAIT, 300, 200, 300)
+    assert !setup_check_due(SETUP_READY, 200, 100, 300)
+    assert !setup_check_due(0, 200, 100, 300)
+    assert !setup_check_due(LISTENING, 200, 100, 300)
+}
+test "only explicit first setup actions can prompt; pending reopens Settings" {
+    assert setup_prompt_needed(0)
+    assert setup_prompt_needed(SETUP_OFFER)
+    assert !setup_prompt_needed(SETUP_WAIT)
+    assert !setup_prompt_needed(SETUP_READY)
+    assert !setup_prompt_needed(SETUP_NOT_ENABLED)
+}

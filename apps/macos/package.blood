@@ -10,7 +10,7 @@ Package {
     ffi: Ffi {
         symbols: ["actwire_mac_start", "actwire_mac_stop", "actwire_mac_shutdown", "actwire_mac_snapshot", "actwire_mac_final",
             "actwire_mac_menu_open", "actwire_mac_menu_update", "actwire_mac_menu_close",
-            "actwire_mac_ax_request", "actwire_mac_ax_arm", "actwire_mac_ax_clear",
+            "actwire_mac_ax_request", "actwire_mac_ax_trusted", "actwire_mac_ax_setup_hint", "actwire_mac_ax_open_settings", "actwire_mac_ax_arm", "actwire_mac_ax_clear",
             "actwire_mac_ax_snapshot", "actwire_mac_ax_propose", "actwire_mac_ax_press", "actwire_mac_event_time"]
         macos: Link {
             c_sources: ["host/capture.m", "host/controls.m"]

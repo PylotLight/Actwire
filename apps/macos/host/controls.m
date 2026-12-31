@@ -18,6 +18,7 @@ enum { MENU_EVENT = 1002, MENU_TOGGLE = 1, MENU_ACCESS = 2, MENU_QUIT = 3, MENU_
 @property(nonatomic,strong) NSMenuItem *confirm;
 @property(nonatomic,strong) NSMenuItem *cancel;
 @property(nonatomic,strong) NSMenuItem *access;
+@property(nonatomic,assign) BOOL setupPending;
 @end
 @implementation ActwireMenu
 - (void)post:(NSMenuItem *)sender {
@@ -25,8 +26,9 @@ enum { MENU_EVENT = 1002, MENU_TOGGLE = 1, MENU_ACCESS = 2, MENU_QUIT = 3, MENU_
 }
 - (void)menuNeedsUpdate:(NSMenu *)menu {
     (void)menu;
-    self.access.title = AXIsProcessTrusted() ? @"Accessibility Enabled" : @"Enable Accessibility…";
-    self.access.enabled = !AXIsProcessTrusted();
+    BOOL trusted = AXIsProcessTrusted();
+    self.access.title = trusted ? @"Voice Control Ready" : self.setupPending ? @"Open Accessibility Settings…" : @"Set Up Voice Control…";
+    self.access.enabled = !trusted;
 }
 @end
 static ActwireMenu *menu;
@@ -52,14 +54,14 @@ uint32_t actwire_mac_menu_open(uint64_t host) {
         menu.cancel = menu_entry(m, @"Cancel Proposal", MENU_CANCEL, menu);
         menu.confirm.hidden = YES; menu.cancel.hidden = YES;
         [m addItem:NSMenuItem.separatorItem];
-        menu.access = menu_entry(m, @"Enable Accessibility…", MENU_ACCESS, menu);
+        menu.access = menu_entry(m, @"Set Up Voice Control…", MENU_ACCESS, menu);
         [m addItem:NSMenuItem.separatorItem];
         menu_entry(m, @"Quit Actwire", MENU_QUIT, menu);
         menu.item.menu = m;
         return 1;
     }
 }
-void actwire_mac_menu_update(uint32_t state, uint32_t proposal, const uint8_t *text, size_t textLen) {
+void actwire_mac_menu_update(uint32_t state, uint32_t proposal, uint32_t setup, const uint8_t *text, size_t textLen) {
     @autoreleasepool {
         if (!menu) return;
         menu.toggle.title = state == 2 ? @"Stop Listening" : (state == 1 || state == 3) ? @"Cancel Listening" : @"Start Listening";
@@ -70,7 +72,9 @@ void actwire_mac_menu_update(uint32_t state, uint32_t proposal, const uint8_t *t
             menu.confirm.title = title ? [NSString stringWithFormat:@"Confirm — %@",title] : @"Confirm Proposal";
             menu.confirm.enabled = title != nil;
         }
+        menu.setupPending = setup == 9 || setup == 11;
         menu.access.hidden = proposal != 0 || state == 1 || state == 2 || state == 3;
+        [menu menuNeedsUpdate:menu.item.menu];
     }
 }
 void actwire_mac_menu_close(void) {
@@ -80,11 +84,46 @@ void actwire_mac_menu_close(void) {
     menu = nil;
 }
 
+uint32_t actwire_mac_ax_trusted(void) {
+    // Query only; never calls the prompting API.
+    return AXIsProcessTrusted() ? 1 : 0;
+}
+
+uint32_t actwire_mac_ax_setup_hint(void) {
+    @autoreleasepool {
+        // One non-modal cue per install/profile. Not a permission request.
+        if (AXIsProcessTrusted()) return 0;
+        NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
+        NSString *key = @"ActwireVoiceControlSetupCueSeen";
+        if ([prefs boolForKey:key]) return 0;
+        [prefs setBool:YES forKey:key];
+        return 1;
+    }
+}
+
+uint32_t actwire_mac_ax_open_settings(void) {
+    @autoreleasepool {
+        // Apple documents NSWorkspace URL opening, not a stable pane URL.
+        // Attempt this commonly supported deep link, then launch System Settings
+        // itself if the OS rejects it. The HUD always includes manual navigation.
+        NSWorkspace *workspace = NSWorkspace.sharedWorkspace;
+        NSURL *pane = [NSURL URLWithString:@"x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"];
+        if (pane && [workspace openURL:pane]) return 2;
+        NSURL *settings = [workspace URLForApplicationWithBundleIdentifier:@"com.apple.systempreferences"];
+        if (settings && [workspace openURL:settings]) return 3;
+        return 4;
+    }
+}
+
 uint32_t actwire_mac_ax_request(void) {
     @autoreleasepool {
-        // Called ONLY by an explicit menu choice. Never prompt during capture/recognition.
+        // Exactly one prompt attempt per deliberate Enable action. Apple says the
+        // request is asynchronous; its return value is the current trust status,
+        // not the user's decision. Never auto-retry or prompt while listening.
+        if (AXIsProcessTrusted()) return 1;
         NSDictionary *opts = @{(__bridge NSString *)kAXTrustedCheckOptionPrompt:@YES};
-        return AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)opts) ? 1 : 0;
+        if (AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)opts)) return 1;
+        return actwire_mac_ax_open_settings();
     }
 }
 

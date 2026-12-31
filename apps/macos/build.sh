@@ -10,6 +10,9 @@ if ! xcode-select -p >/dev/null 2>&1; then
     exit 2
 fi
 BLOOD=${BLOOD:-blood}
+# Ad-hoc by default, or reuse a development identity already in the user’s Keychain.
+# Never create/import keys or modify trust/TCC settings in the build.
+SIGN_IDENTITY=${ACTWIRE_SIGN_IDENTITY:--}
 HERE=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 ROOT=$(CDPATH='' cd -- "$HERE/../.." && pwd)
 APP="$ROOT/dist/macos/Actwire.app"
@@ -25,7 +28,10 @@ cp "$ASR/LICENSE" "$ASR/NOTICE" "$ASR/THIRD-PARTY.md" "$APP/Contents/Resources/B
 "$BLOOD" build actwire.macos.main --release -o "$APP/Contents/MacOS/Actwire"
 cp "$HERE/Info.plist" "$APP/Contents/Info.plist"
 plutil -lint "$APP/Contents/Info.plist"
-codesign --force --sign - "$APP/Contents/Frameworks/libactwire_asr.dylib"
-codesign --force --sign - "$APP"
+codesign --force --sign "$SIGN_IDENTITY" "$APP/Contents/Frameworks/libactwire_asr.dylib"
+codesign --force --sign "$SIGN_IDENTITY" "$APP"
 codesign --verify --deep --strict "$APP"
+if [ "$SIGN_IDENTITY" = - ]; then
+    echo "Local ad-hoc signature; macOS may ask for permissions again after rebuilds."
+fi
 printf '%s\n' "Built $APP" "Start with: open \"$APP\""

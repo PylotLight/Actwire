@@ -27,7 +27,7 @@ If Control+Option+Space conflicts with VoiceOver or another app, select the alte
 ACTWIRE_HOTKEY=f8 ./dist/macos/Actwire.app/Contents/MacOS/Actwire
 ```
 
-The Carbon shortcut is explicit OS registration, not keyboard monitoring. No Accessibility or Screen Recording permissions are needed for the current POC.
+The Carbon shortcut is explicit OS registration, not keyboard monitoring. Dictation needs microphone access only; Accessibility is optional for confirmed voice clicks. No Screen Recording permission is required.
 
 ## Pipeline
 
@@ -72,11 +72,22 @@ Actual Apple SDK linking, consent flow, microphone capture and live inference in
 4. Repeat after rebuilding and on another monitor/Space. Confirm macOS's microphone indicator extinguishes after stopping or quitting.
 5. Disable networking and start another take: recognition should still work. Check idle CPU/GPU after hiding.
 
-## Menu bar and accessibility commands (M2)
+## Menu bar and Accessibility setup (M2)
 
-The droplet menu bar item provides Start/Stop Listening, Enable Accessibility, Confirm/Cancel Proposal, and Quit Actwire. It posts menu events to the existing native Blood event queue; idle does not need a new polling timer. The global shortcuts still work. If the main shortcut cannot register, the menu is a usable fallback.
+The droplet menu bar item provides Start/Stop Listening, Set Up Voice Control, Confirm/Cancel Proposal, and Quit Actwire. It posts menu events to the existing native Blood event queue; idle does not need a new polling timer. The global shortcuts still work. If the main shortcut cannot register, the menu is a usable fallback.
 
-1. Choose **Enable Accessibility…** in the droplet menu; grant the macOS permission manually in System Settings. Actwire does not grant permissions or click system dialogs.
+**One-click setup:** The first launch without Accessibility permission shows a short, optional HUD cue. Click **Enable** in that HUD, or select **Set Up Voice Control…** from the droplet menu whenever convenient. Actwire makes exactly one standard macOS permission request and attempts to open the appropriate Accessibility settings pane. If macOS rejects the pane link, it opens System Settings instead. The user's permission grant is still required:
+
+1. In **System Settings → Privacy & Security → Accessibility**, enable Actwire. If it is not listed, use the add (+) button and select the packaged `dist/macos/Actwire.app`. Authenticate if macOS requests it. Return to your intended app once enabled.
+
+The HUD shows “Waiting for Accessibility permission” and checks the trust status twice per second for up to 90 seconds. **Settings** opens the pane again without asking for permission again; **Later** dismisses setup. A positive status shows “Voice control ready”; if the check expires, Actwire says “Voice control not enabled” rather than assuming you denied it. If you already enabled it but the running app is still untrusted, quit and reopen Actwire. Opening the menu also refreshes status.
+
+You can always dictate without Accessibility. A recognised final command while not authorised offers the same setup HUD; it does not prompt by itself, retain a command for later, or replay it after granting access. Only a new command spoken after setup can propose an action. No TCC edits, automatic grants, or automatic permission prompts are used.
+
+For permissions that are requested again after a rebuild, see [stable signing and permission troubleshooting](../../docs/PERMISSIONS.md).
+
+Apple documents the [asynchronous Accessibility trust request](https://developer.apple.com/documentation/applicationservices/1459186-axisprocesstrustedwithoptions) and the [manual Accessibility permission flow](https://support.apple.com/guide/mac-help/allow-accessibility-apps-to-access-your-mac-mh43185/mac). The deep-link URL is best-effort, not a guaranteed Apple API.
+
 2. Foreground a simple ordinary app such as Calculator. Before speaking, identify an accessible control's exact name (e.g. “7”).
 3. Start listening, say **click 7**, and stop. The shared deterministic Blood matcher only understands `click / tap / press <exact control label>`. Partials never create a proposal or trigger actions.
 4. If exactly one eligible control matches, the HUD displays the exact action and app, with separate Confirm and Cancel buttons. Confirm using the labelled HUD button, the menu's full-labelled Confirm item, or **Control+Option+Return**. The usual listening shortcut cancels a pending proposal. A proposal expires after 20 seconds. Confirmation must be a fresh event after the HUD was shown.
@@ -84,6 +95,6 @@ The droplet menu bar item provides Start/Stop Listening, Enable Accessibility, C
 
 The first implementation is deliberately narrow. It does not use screen coordinates to click; geometry is only a conservative visibility filter for the focused standard window. It does not read values, type text, inspect other apps, issue keyboard events, open URLs, run commands, or interact with dialogs or secure fields. Protected/system apps, browser/communication/financial/commerce/terminal apps, risky action labels, modal/secure windows, changed foreground identity and incomplete/oversized trees are rejected. AX implementations differ: unavailable or incomplete trees abstain, and obscure/occluded custom controls may not be detectable. No UI action or external communication is performed without a separate confirmation.
 
-**Mac smoke checklist:** verify the menu opens even with the HUD hidden; start/stop/quit from it; verify permission refusal/denial; test a simple Calculator command and cancel/expiry; test same-label duplicates, disabled and offscreen controls, foreground/window switch, a secure/system dialog, and a control removed between proposal and confirmation. Confirm no AXPress is sent for partial speech, stale commands, or mismatches. Finally confirm the normal app action manually after AXPress reports delivered. Apple SDK compilation and all real AX behavior remain on-device test gates; the portable tests do not assert Mac runtime success.
+**Mac smoke checklist:** verify the menu opens even with the HUD hidden; start/stop/quit from it; first-launch cue must not show a system prompt before Enable; test accepted, denied, deferred, expired and previously granted setup (including Settings reopening without a second prompt); try a blocked command, enable Accessibility, and confirm nothing replays; test a simple Calculator command and cancel/expiry; test same-label duplicates, disabled and offscreen controls, foreground/window switch, a secure/system dialog, and a control removed between proposal and confirmation. Confirm no AXPress is sent for partial speech, stale commands, or mismatches. Finally confirm the normal app action manually after AXPress reports delivered. Apple SDK compilation and all real AX behavior remain on-device test gates; the portable tests do not assert Mac runtime success.
 
 No screenshots, generative planner or multi-command agent yet.

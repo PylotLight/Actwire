@@ -51,6 +51,8 @@ sequenceDiagram
 
 ## Operating rules
 
+See [guided permission setup](PERMISSIONS.md) for the native request flow and local signing guidance.
+
 - Mic activation remains explicit. Audio, transcript and normalized accessibility observation exist only in process memory. Partial transcripts never reach a command runner. The full final text, not the trimmed HUD preview, is the matcher input.
 - macOS: explicit Accessibility authorization via System Settings; call public AXUIElement APIs on the foreground application, not private WindowServer/event-injection APIs. Menu-bar controls remain available even while the HUD is hidden, including Quit.
 - Android: manually enable Actwire's AccessibilityService in system Settings; it is off by default. Use active foreground application nodes and semantic `ACTION_CLICK`, not coordinate gestures or ADB. No service when not deliberately enabled; no hidden listener or monitoring of third-party screen contents.
