@@ -387,3 +387,16 @@ uint32_t actwire_mac_snapshot(uint8_t *out, size_t cap, uint32_t *phase, float *
     if (n > from) memcpy(out, bytes + from, n - from);
     return (uint32_t)(n - from);
 }
+
+// Full final string only; never reinterpret the HUD's rolling suffix as a command.
+uint32_t actwire_mac_final(uint8_t *out, size_t cap) {
+    @autoreleasepool {
+        pthread_mutex_lock(&mu);
+        NSString *text = state == AW_FINAL ? message : nil;
+        pthread_mutex_unlock(&mu);
+        NSData *utf = [text dataUsingEncoding:NSUTF8StringEncoding];
+        if (!utf.length || utf.length > cap) return 0;
+        memcpy(out,utf.bytes,utf.length);
+        return (uint32_t)utf.length;
+    }
+}

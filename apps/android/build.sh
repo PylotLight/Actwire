@@ -71,7 +71,7 @@ done
 # D8 packages the Kotlin stdlib with the host; never load it dynamically.
 "$TOOLS/aapt2" compile --dir "$APP/res" -o "$BUILD/apk/res.zip"
 "$TOOLS/aapt2" link -I "$JAR" --manifest "$APP/AndroidManifest.xml" --min-sdk-version 28 --target-sdk-version 35 \
-    --version-code 2 --version-name 0.0.2 -A "$BUILD/apk/assets" --java "$BUILD/apk/gen" -o "$BUILD/apk/unsigned.apk" "$BUILD/apk/res.zip"
+    --version-code 3 --version-name 0.0.3 -A "$BUILD/apk/assets" --java "$BUILD/apk/gen" -o "$BUILD/apk/unsigned.apk" "$BUILD/apk/res.zip"
 sources=()
 while IFS= read -r -d '' source; do sources+=("$source"); done < <(find "$ANDROID_UI/java" "$BUILD/apk/gen" -name '*.java' -print0)
 javac -source 8 -target 8 -classpath "$JAR" -d "$BUILD/apk/classes" "${sources[@]}"

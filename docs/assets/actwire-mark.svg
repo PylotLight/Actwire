@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-labelledby="title">
+  <title id="title">Actwire — ruby drop and signal</title>
+  <defs><linearGradient id="drop" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#FF718D"/><stop offset="1" stop-color="#C91A49"/></linearGradient></defs>
+  <rect x="4" y="4" width="120" height="120" rx="32" fill="#17141D" stroke="#57303F" stroke-width="2"/>
+  <path d="M53 22C48 22 20 57 20 76a33 33 0 0 0 66 0c0-19-28-54-33-54Z" fill="url(#drop)"/>
+  <path d="M28 75c0 12 6 21 14 24" fill="none" stroke="#FFB1C2" stroke-width="4" stroke-linecap="round" opacity=".55"/>
+  <path d="M90 55v18M101 44v40M112 58v12" stroke="#F9819A" stroke-width="5" stroke-linecap="round"/>
+</svg>

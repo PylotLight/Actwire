@@ -26,6 +26,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.widget.Toast
+import android.widget.LinearLayout
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -43,6 +44,11 @@ class CaptureService : Service() {
     private var handle = 0L
     private var windows: WindowManager? = null
     private var chip: StatusChip? = null
+    private var overlayRoot: LinearLayout? = null
+    private var proposalPanel: ProposalPanel? = null
+    private var pending: ClickProposal? = null
+    private var expiry: Runnable? = null
+    private var hideResult: Runnable? = null
     private var capture: Capture? = null
     private var foreground = false
     private var receiverRegistered = false
@@ -108,7 +114,13 @@ class CaptureService : Service() {
         windows = manager
         val view = StatusChip(context, ::toggle)
         chip = view
-        view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+        val root = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        overlayRoot = root
+        root.addView(view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 64)))
+        val panel = ProposalPanel(context, ::confirmProposal, ::cancelProposal)
+        proposalPanel = panel
+        root.addView(panel, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        root.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(view: View) = Unit
             override fun onViewDetachedFromWindow(view: View) {
                 // A visible stop control is mandatory while recording.
@@ -116,7 +128,7 @@ class CaptureService : Service() {
             }
         })
         val params = WindowManager.LayoutParams(
-            minOf(dp(context, 336), context.resources.displayMetrics.widthPixels - dp(context, 32)).coerceAtLeast(dp(context, 228)), dp(context, 64), WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            minOf(dp(context, 336), context.resources.displayMetrics.widthPixels - dp(context, 32)).coerceAtLeast(dp(context, 228)), WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT
         ).apply {
@@ -124,7 +136,7 @@ class CaptureService : Service() {
             y = dp(context, 12)
             title = "Actwire microphone control"
         }
-        manager.addView(view, params)
+        manager.addView(root, params)
     }
     private fun dp(context: Context, value: Int) = Math.round(context.resources.displayMetrics.density * value)
     private fun notification(phase: Int): Notification {
@@ -150,10 +162,8 @@ class CaptureService : Service() {
             val shouldExpand = transcript.isNotEmpty() || phase == Native.LISTENING || phase == Native.PROCESSING || phase == Native.REQUESTING
             if (expanded != shouldExpand) {
                 expanded = shouldExpand
-                val params = view.layoutParams as? WindowManager.LayoutParams
-                if (params != null) {
-                    params.height = dp(view.context, if (expanded) 128 else 64)
-                    windows?.updateViewLayout(view, params)
+                view.layoutParams = (view.layoutParams as LinearLayout.LayoutParams).apply {
+                    height = dp(view.context, if (expanded) 128 else 64)
                 }
             }
             view.update(phase, level, transcript)
@@ -167,6 +177,9 @@ class CaptureService : Service() {
     private fun toggle() {
         if (shuttingDown || handle == 0L) return
         capture?.let { it.requestStop(); return }
+        // Tapping the listening chip while a proposal is pending never confirms it.
+        if (pending != null) { cancelProposal(); return }
+        clearProposal()
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             stopSelf()
             return
@@ -179,8 +192,56 @@ class CaptureService : Service() {
         updatePhase()
         Thread(session, "actwire-pcm").start()
     }
+    private fun clearProposal() {
+        expiry?.let { main.removeCallbacks(it) }
+        hideResult?.let { main.removeCallbacks(it) }
+        expiry = null
+        hideResult = null
+        pending = null
+        proposalPanel?.clear()
+    }
+    private fun reportProposal(message: String) {
+        clearProposal()
+        proposalPanel?.result(message)
+        val task = Runnable { proposalPanel?.clear(); hideResult = null }
+        hideResult = task
+        main.postDelayed(task, 6_000L)
+    }
+    private fun maybePropose(finalText: String) {
+        // Only a valid command/no_match from Blood with no candidates can read the tree.
+        if (shuttingDown || capture != null || handle == 0L) return
+        if (!ClickDecision.preflight(finalText)) return
+        val service = ActwireAccessibilityService.current
+        if (service == null) { reportProposal("Voice clicks are off. Enable Actwire in Android Accessibility settings."); return }
+        val result = try { service.propose(finalText) }
+            catch (_: Exception) { ProposalResult(null, "Cannot read an eligible control. Nothing clicked.") }
+        val proposal = result.proposal
+        if (proposal == null) { reportProposal(result.message); return }
+        clearProposal()
+        pending = proposal
+        proposalPanel?.proposal(proposal)
+        val task = Runnable {
+            if (pending === proposal) reportProposal("Proposal expired. Nothing clicked.")
+        }
+        expiry = task
+        main.postDelayed(task, (proposal.expiresAt - SystemClock.elapsedRealtime()).coerceAtLeast(0L))
+    }
+    private fun cancelProposal() { reportProposal("Cancelled. Nothing clicked.") }
+    private fun confirmProposal() {
+        val proposal = pending ?: return
+        // Consume the proposal before dispatch; the panel is still visible during re-resolution.
+        pending = null
+        expiry?.let { main.removeCallbacks(it) }
+        expiry = null
+        val service = ActwireAccessibilityService.current
+        val answer = if (service == null || shuttingDown || capture != null) "Accessibility unavailable. Nothing clicked."
+            else try { service.confirm(proposal) }
+                catch (_: Exception) { "Click request failed; outcome unverified." }
+        reportProposal(answer)
+    }
     override fun onDestroy() {
         shuttingDown = true
+        clearProposal()
         capture?.requestStop(discardSpeech = true)
         capture = null
         transcript = ""
@@ -189,7 +250,9 @@ class CaptureService : Service() {
             Native.close(handle)
             handle = 0L
         }
-        chip?.let { try { windows?.removeViewImmediate(it) } catch (_: RuntimeException) {} }
+        overlayRoot?.let { try { windows?.removeViewImmediate(it) } catch (_: RuntimeException) {} }
+        overlayRoot = null
+        proposalPanel = null
         chip = null
         if (receiverRegistered) {
             unregisterReceiver(screenOff)
@@ -206,6 +269,7 @@ class CaptureService : Service() {
         @Volatile private var captureDone = false
         @Volatile private var asrFailed = false
         @Volatile private var asrReady = false
+        private var finalText: String? = null
         private val initialized = CountDownLatch(1)
         // 4,000 samples = 250 ms. Capacity limits transient backlog to the 30-second session.
         private val queue = ArrayBlockingQueue<ShortArray>(120)
@@ -257,7 +321,10 @@ class CaptureService : Service() {
                         } else if (captureDone) {
                             val count = Native.asrHear(desk, ShortArray(0), 0, 2, out)
                             val result = assembler.update(out, count)
-                            if (!discard) publish(result)
+                            if (!discard) {
+                                finalText = result
+                                publish(result)
+                            }
                             break
                         }
                     }
@@ -375,8 +442,11 @@ class CaptureService : Service() {
                     if (failed) {
                         transcript = ""
                         Native.fail(handle, epoch)
-                    } else if (hadCapture) Native.complete(handle, epoch)
-                    else Native.cancel(handle)
+                    } else if (hadCapture) {
+                        val complete = Native.complete(handle, epoch)
+                        // Only the successful final flush after the microphone has stopped can propose.
+                        if (complete && !discard) finalText?.let { maybePropose(it) }
+                    } else Native.cancel(handle)
                     updatePhase()
                 }
             }

@@ -139,3 +139,11 @@ test "meter detects quiet and full-scale sound without i16 overflow" {
     assert pcm_peak([819i16, -819i16]) == 9u32
     assert pcm_peak([-32768i16, 32767i16]) == 100u32
 }
+
+
+// An explicitly confirmed final transcript can use the shared, deterministic matcher.
+// No action is taken by Blood; Android must re-resolve and confirm the target.
+@export("actwire_decide")
+pub fn decide(transcript: [u8], candidates: [u8], mut out: [u8]) -> u32 {
+    actwire.core.decide_packet(transcript, candidates, mut out)
+}

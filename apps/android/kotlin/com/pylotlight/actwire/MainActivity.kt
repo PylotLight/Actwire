@@ -38,7 +38,7 @@ class MainActivity : Activity() {
         body.setPadding(dp(24), dp(24), dp(24), dp(24))
         scroll.addView(body)
         body.addView(label("Actwire", 30))
-        body.addView(label("Local English speech recognition. The preview never records. Tap the floating chip to see live words while speaking; no audio or transcript is saved or sent off-device. Phone actions are not integrated.", 15))
+        body.addView(label("Local English speech recognition. The preview never records. Tap the floating chip to see live words while speaking; no audio or transcript is saved or sent off-device. Optional accessibility clicks require a separate physical confirmation.", 15))
         indicator = StatusChip(this, null)
         body.addView(indicator, LinearLayout.LayoutParams(dp(228), dp(64)).apply {
             topMargin = dp(20); bottomMargin = dp(8)
@@ -53,6 +53,10 @@ class MainActivity : Activity() {
         overlay.setOnClickListener {
             startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + packageName)))
         }
+        button(body, "Open Android accessibility settings (optional)").setOnClickListener {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        }
+        body.addView(label("To enable voice clicks, manually turn on Actwire voice clicks in Android Accessibility settings. Speech alone never clicks; use the Confirm button after checking the app and exact control. This POC excludes system and sensitive screens.", 14))
         start = button(body, "Enable floating control")
         start.setOnClickListener {
             if (!ready()) {
@@ -71,7 +75,7 @@ class MainActivity : Activity() {
         }
         status = label("", 14)
         body.addView(status)
-        body.addView(label("Tap the floating chip to start listening (maximum 30 seconds), tap again to stop. First use prepares the bundled offline model. The final transcript remains in the chip until the next session or disable. The persistent notification can disable it. Locking your phone stops it. No service auto-starts on boot.", 14))
+        body.addView(label("Tap the floating chip to start listening (maximum 30 seconds), tap again to stop. First use prepares the bundled offline model. The final transcript remains in the chip until the next session or disable. Say click, tap or press followed by an exact visible label to propose a click. The persistent notification can disable it. Locking your phone stops it. No service auto-starts on boot.", 14))
         setContentView(scroll)
     }
     override fun onResume() { super.onResume(); refresh() }
@@ -96,7 +100,7 @@ class MainActivity : Activity() {
     private fun refresh() {
         if (!::status.isInitialized) return
         fun word(granted: Boolean) = if (granted) "granted" else "not granted"
-        status.text = "Microphone: ${word(audioGranted())}\nNotifications: ${word(notificationGranted())}\nFloating control: ${word(Settings.canDrawOverlays(this))}"
+        status.text = "Microphone: ${word(audioGranted())}\nNotifications: ${word(notificationGranted())}\nFloating control: ${word(Settings.canDrawOverlays(this))}\nVoice clicks: ${if (ActwireAccessibilityService.current != null) "connected" else "off"}"
         permission.isEnabled = !audioGranted() || !notificationGranted()
         overlay.isEnabled = !Settings.canDrawOverlays(this)
         start.isEnabled = ready()

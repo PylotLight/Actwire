@@ -1,6 +1,6 @@
 # Actwire: platform-neutral voice and action engine
 
-Status: architecture and M0/M1 proof of concept, 31 December 2026. Pin Blood **0.0.28**. Personal sideloaded app and native Mac utility, not a store release. M1 adds real local ASR adapters to the Mac and Android capture shells. Action execution, LLMs and arbitrary cross-app automation remain future milestones. Neither device runtime is certified until its manual smoke test.
+Status: architecture and M0–M2 proof of concept, 31 December 2026. Pin Blood **0.0.28**. Personal sideloaded app and native Mac utility, not a store release. M1 adds real local ASR adapters to the Mac and Android capture shells. M2 adds one explicitly confirmed, unique exact-label semantic activation; arbitrary cross-app automation and LLMs remain future milestones. Neither device runtime is certified until its manual smoke test.
 
 ## Product
 
@@ -25,7 +25,7 @@ flowchart TB
   OBSERVE --> CORE
 ```
 
-Solid layer separation is the goal; diagram includes future work only. The actual shared core is `pkg/core`, platform shells own OS lifecycle and capture, and the common BloodASR engine is built by `tools/build-asr.sh`. No generic action tool or decision/LLM backend is enabled.
+The diagram includes both implemented M0–M2 layers and future milestones. The actual shared core is `pkg/core`, platform shells own OS lifecycle and capture, and the common BloodASR engine is built by `tools/build-asr.sh`. M2 uses the pure Blood exact-label command matcher; no generative/learned decision backend or generic action tool is enabled.
 
 ### Session contract
 
@@ -34,10 +34,10 @@ Solid layer separation is the goal; diagram includes future work only. The actua
 ### Shared repository boundaries
 
 - `pkg/core/` : deterministic state, session epochs, animation phase; no OS or FFI.
-- `apps/macos/` : Apple ARM64 shell, window and global shortcut, native capture. Future AppKit + AXUIElement / NSWorkspace / ScreenCaptureKit adapter. Prefer direct AX actions, only use CGEvent fallback with foreground/user approval as needed. Avoid relying on undocumented private APIs.
-- `apps/android/` : ARM64 APK, Blood native surface with Vulkan where practical; narrow Kotlin Android host for Activity, Service, notification and overlay lifecycle, microphone, and later AccessibilityService. Native C/JNI binds the ABI; use Blood for state/ui/inference. Upstream BloodView has its own Java/C host code. Avoid new handwritten Java; generated DEX adapters (Bone Native) may be evaluated after parity, not required for the POC. System permissions are never bypassed. The NDK and Java runtime are platform plumbing, not an excuse for non-Blood application logic.
+- `apps/macos/` : Apple ARM64 shell, window and global shortcut, native capture. AppKit menu-bar and public AXUIElement / NSWorkspace adapter; ScreenCaptureKit remains future. Prefer direct AX actions, only use CGEvent fallback with foreground/user approval as needed. Avoid relying on undocumented private APIs.
+- `apps/android/` : ARM64 APK, Blood native surface with Vulkan where practical; narrow Kotlin Android host for Activity, Service, notification and overlay lifecycle, microphone, and AccessibilityService. Native C/JNI binds the ABI; use Blood for state/ui/inference. Upstream BloodView has its own Java/C host code. Avoid new handwritten Java; generated DEX adapters (Bone Native) may be evaluated after parity, not required for the POC. System permissions are never bypassed. The NDK and Java runtime are platform plumbing, not an excuse for non-Blood application logic.
 - Future `pkg/screen/` : normalized app/window/node observations, semantic labels, roles, bounds, enabled state and generational references. Sensitive/protected fields redacted. No full-screen polling.
-- Future `pkg/actions/` : finite action proposals, observe/act/verify with explicit postconditions, cancel and timeout. Use native intents before GUI steps when permitted.
+- `pkg/core/decision.blood`: typed single-click grammar and exact unique-candidate selection with abstention; host confirmation and fresh accessibility re-resolution. See [M2 commands](COMMANDS.md). Future `pkg/actions/` expands typed proposals, postconditions and verification.
 - `tools/build-asr.sh` and platform capture adapters: 16k mono capture -> VAD -> BloodASR, partial and final transcripts. Future `pkg/speech/` owns the portable text/command handoff (no actions from partials).
 - Future `pkg/decision/` and `experiments/training/` : rank live candidates, calibrated abstain, optional larger decision/LLM. See [models](MODELS.md).
 - Future `pkg/skills/` and `pkg/mcp/` : bounded user-authored workflows and opt-in local external agent API. No remote listener by default.
@@ -50,7 +50,7 @@ Foreground/visible user trigger first. Capture stops on cancel, permission revok
 
 1. **M0 native shell:** both apps build, install/start, trigger, stop and report truthful capture states. Shared 0.0.28 core tests. Actual Mac and ARM Android device smoke check required before declaring support.
 2. **M1 speech:** implemented shared BloodASR build and streaming adapter paths, English offline weights with digest/licence. Linux native streaming smoke passes; ARM64 platform link, actual microphone/route checks and release-to-final latency still need device verification. Then multilingual.
-3. **M2 action surface:** Apple AX + Android AccessibilityService weakly coupled adapters, direct app intents, normalized snapshot and one-step verification. No passwords, protected surfaces, auto-permission changes or lock-screen actions. Secure screen data is unavailable, not an invitation to bypass.
+3. **M2 action surface:** Apple AX + Android AccessibilityService adapters, explicit exact-label `click/tap/press` proposal, cancel, expiration and re-observation before semantic dispatch. Actual native OS acceptance on device is a gate. Typed postcondition verification and direct app intents remain next. No passwords, protected surfaces, auto-permission changes or lock-screen actions. Secure screen data is unavailable, not an invitation to bypass.
 4. **M3 fast decision:** rule matcher first, supervised feature ranker next, abstain if uncertain, app/OS held-out evaluation. Add a "show numbers" escape hatch. Mode-specific vocabulary and user correction.
 5. **M4 skills/assistant:** typed user-initiated task loop, retry budgets, explicit review for consequential actions (communications, deletion, payment, sensitive settings). Optional d1-2B, Blood LLM, local TTS. No auto-start on third-party screen instructions. Prefer public API integrations (Inkfish notes, Wallfish home controls).
 6. **M5 car companion:** separate constrained hands-free use case; see [Android Auto feasibility](ANDROID_AUTO.md). Parked testing only until supported car UX and microphone route are verified.

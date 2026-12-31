@@ -1,0 +1,53 @@
+namespace actwire.core
+
+fn bytes(text: str) -> Vec<u8> { [text.byte(i) for i in 0..text.len()] }
+fn packet(transcript: str, rows: str) -> str {
+    let t = bytes(transcript)
+    let r = bytes(rows)
+    let out = Vec.filled(1024, 0u8)
+    let n = decide_packet(t.view_of(), r.view_of(), mut out)
+    (try std.text.from_utf8_slice(out.view_of()[0..n.to_u64()])).ok() ?? ""
+}
+
+test "final command packet matches exactly normalized enabled candidate" {
+    assert packet("Click  Refresh.", "1\tCancel\n2\tRefresh\n") == "ready\t2\trefresh"
+    assert packet("TAP PLAY!", "9\tPlay") == "ready\t9\tplay"
+    assert packet("press Edit profile?", "3\tEdit Profile") == "ready\t3\tedit profile"
+}
+
+test "unrecognized requests and partial wording do not select" {
+    assert packet("", "1\tCancel") == "unknown\t0\t"
+    assert packet("Please do something", "1\tDo something") == "unknown\t0\t"
+    assert packet("click", "1\tClick") == "unknown\t0\t"
+    assert packet("open a browser", "1\tBrowser") == "unknown\t0\t"
+}
+
+test "no fuzzy match and collisions abstain" {
+    assert packet("click Save", "1\tSave as\n2\tSaved") == "no_match\t0\tsave"
+    assert packet("click Save", "1\tSAVE\n2\tSave.") == "ambiguous\t0\tsave"
+    assert packet("click Save", "") == "no_match\t0\tsave"
+}
+
+test "malformed IDs and packet structure fail closed" {
+    assert packet("click Save", "0\tSave") == "invalid\t0\t"
+    assert packet("click Save", "x\tSave") == "invalid\t0\t"
+    assert packet("click Save", "1\tSave\tExtra") == "invalid\t0\t"
+    assert packet("click Save", "1\tSave\n1\tOther") == "invalid\t0\tsave"
+}
+
+test "UTF8 preserved and invalid data rejected" {
+    assert packet("click Café", "6\tCafé") == "ready\t6\tcafé"
+    let input = bytes("click Save")
+    let bad = [255u8]
+    let out = Vec.filled(64, 0u8)
+    let n = decide_packet(input.view_of(), bad, mut out)
+    assert (try std.text.from_utf8_slice(out.view_of()[0..n.to_u64()])).ok() == .Some("invalid\t0\t")
+}
+
+test "bounded output refuses instead of truncating a proposal" {
+    let input = bytes("click Save")
+    let rows = bytes("1\tSave")
+    let small = Vec.filled(3, 0u8)
+    assert decide_packet(input.view_of(), rows.view_of(), mut small) == 0u32
+    assert small[0] == 0u8
+}

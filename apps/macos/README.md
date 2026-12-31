@@ -1,4 +1,4 @@
-# Actwire macOS — local speech POC
+# Actwire macOS — local speech and command POC
 
 Actwire uses Blood 0.0.28 and the native Blood UI package (AppKit, Carbon and Metal), with a thin Objective-C bridge for AVFoundation microphone capture and thread-safe delivery of PCM to the shared, **pure-Blood BloodASR** engine. The bundled English TinyASR model is checksum verified by the build; no Apple Speech recognition service, web API or cloud inference is required.
 
@@ -13,7 +13,7 @@ open dist/macos/Actwire.app
 
 The first build fetches the pinned BloodASR source and approximately 29 MiB English model. The script compiles and packages the BloodASR dylib/model and ad-hoc signs the local agent app. No paid Apple Developer membership is required. **Launch the packaged .app** rather than running an unbundled `blood run`: the bundle supplies the microphone consent description and model assets.
 
-A brief “Actwire ready” indicator appears at the top of the pointer's display.
+A brief “Actwire ready” indicator appears at the top of the pointer’s display, and a droplet appears in the menu bar.
 
 - **Control+Option+Space** starts a session; allow macOS microphone access on first use. The first session prepares the local model before opening the mic.
 - Once capture starts, the HUD says **Listening · BloodASR**. Its waveform reacts to actual input peak and the latest recognised speech appears beneath. Interim wording can change as the recognizer revises hypotheses.
@@ -72,4 +72,18 @@ Actual Apple SDK linking, consent flow, microphone capture and live inference in
 4. Repeat after rebuilding and on another monitor/Space. Confirm macOS's microphone indicator extinguishes after stopping or quitting.
 5. Disable networking and start another take: recognition should still work. Check idle CPU/GPU after hiding.
 
-No AX actions, screenshots, LLM or computer-use agent yet. Those remain separate later stages; prefer public Apple platform APIs rather than undocumented click mechanisms.
+## Menu bar and accessibility commands (M2)
+
+The droplet menu bar item provides Start/Stop Listening, Enable Accessibility, Confirm/Cancel Proposal, and Quit Actwire. It posts menu events to the existing native Blood event queue; idle does not need a new polling timer. The global shortcuts still work. If the main shortcut cannot register, the menu is a usable fallback.
+
+1. Choose **Enable Accessibility…** in the droplet menu; grant the macOS permission manually in System Settings. Actwire does not grant permissions or click system dialogs.
+2. Foreground a simple ordinary app such as Calculator. Before speaking, identify an accessible control's exact name (e.g. “7”).
+3. Start listening, say **click 7**, and stop. The shared deterministic Blood matcher only understands `click / tap / press <exact control label>`. Partials never create a proposal or trigger actions.
+4. If exactly one eligible control matches, the HUD displays the exact action and app, with separate Confirm and Cancel buttons. Confirm using the labelled HUD button, the menu's full-labelled Confirm item, or **Control+Option+Return**. The usual listening shortcut cancels a pending proposal. A proposal expires after 20 seconds. Confirmation must be a fresh event after the HUD was shown.
+5. On confirmation the app snapshots the same foreground app and window again, reruns the exact matcher, verifies the retained original AX element is still the same identity with the same role/name, checks it is still enabled and geometrically visible, then invokes public `AXUIElementPerformAction(..., kAXPressAction)`. It reports the AXPress delivery result only, not whether the app accomplished the user's goal.
+
+The first implementation is deliberately narrow. It does not use screen coordinates to click; geometry is only a conservative visibility filter for the focused standard window. It does not read values, type text, inspect other apps, issue keyboard events, open URLs, run commands, or interact with dialogs or secure fields. Protected/system apps, browser/communication/financial/commerce/terminal apps, risky action labels, modal/secure windows, changed foreground identity and incomplete/oversized trees are rejected. AX implementations differ: unavailable or incomplete trees abstain, and obscure/occluded custom controls may not be detectable. No UI action or external communication is performed without a separate confirmation.
+
+**Mac smoke checklist:** verify the menu opens even with the HUD hidden; start/stop/quit from it; verify permission refusal/denial; test a simple Calculator command and cancel/expiry; test same-label duplicates, disabled and offscreen controls, foreground/window switch, a secure/system dialog, and a control removed between proposal and confirmation. Confirm no AXPress is sent for partial speech, stale commands, or mismatches. Finally confirm the normal app action manually after AXPress reports delivered. Apple SDK compilation and all real AX behavior remain on-device test gates; the portable tests do not assert Mac runtime success.
+
+No screenshots, generative planner or multi-command agent yet.

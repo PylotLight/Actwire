@@ -1,0 +1,3 @@
+<resources>
+    <string name="accessibility_description">Optional on-device voice click proposals. Actwire reads visible control labels only after a final spoken command and when confirming it. Nothing is clicked until you physically confirm the named control.</string>
+</resources>

@@ -16,3 +16,23 @@ test "only active microphone lifecycle states animate" {
     assert !busy(FAILED)
     assert !busy(0)
 }
+
+test "proposal clicks have distinct regions" {
+    let middle = 44 * 16
+    assert proposal_click(ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 436 * 16, b: middle, t_ns: 0u64 }) == 1u32
+    assert proposal_click(ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 516 * 16, b: middle, t_ns: 0u64 }) == 2u32
+    assert proposal_click(ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 478 * 16, b: middle, t_ns: 0u64 }) == 0u32
+    assert proposal_click(ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 436 * 16, b: 0, t_ns: 0u64 }) == 0u32
+}
+
+test "queued or pre-proposal confirmation is rejected" {
+    assert !fresh_confirm_event(1000000000, 0)
+    assert !fresh_confirm_event(100, 200)
+    assert !fresh_confirm_event(250000000, 100)
+    assert fresh_confirm_event(300000000, 100)
+}
+
+test "integration parses an exact shared decision packet" {
+    let c = choose([99u8, 108u8, 105u8, 99u8, 107u8, 32u8, 79u8, 75u8], [49u8, 9u8, 79u8, 75u8])
+    assert c.id == 1u64 && c.status == "ready"
+}

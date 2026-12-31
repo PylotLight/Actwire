@@ -4,13 +4,34 @@ const W: f32 = 560.0
 const H: f32 = 88.0
 const TOGGLE: u32 = 1
 const QUIT: u32 = 2
+const CONFIRM: u32 = 3
+const MENU_EVENT: u32 = 1002
+const MENU_TOGGLE: i32 = 1
+const MENU_ACCESS: i32 = 2
+const MENU_QUIT: i32 = 3
+const MENU_CONFIRM: i32 = 4
+const MENU_CANCEL: i32 = 5
 const READY_NS: u64 = 1600000000
 
 extern service Capture {
     fn start() -> u32 = "actwire_mac_start"
     fn stop() = "actwire_mac_stop"
     fn shutdown() = "actwire_mac_shutdown"
+    fn final_text(mut out: [u8]) -> u32 = "actwire_mac_final"
     fn snapshot(mut out: [u8], mut state: u32, mut peak: f32) -> u32 = "actwire_mac_snapshot"
+}
+
+extern service Control {
+    fn menu_open(host: u64) -> u32 = "actwire_mac_menu_open"
+    fn menu_update(state: u32, proposal: u32, text: [u8]) = "actwire_mac_menu_update"
+    fn menu_close() = "actwire_mac_menu_close"
+    fn event_time() -> u64 = "actwire_mac_event_time"
+    fn ax_request() -> u32 = "actwire_mac_ax_request"
+    fn ax_arm() = "actwire_mac_ax_arm"
+    fn ax_clear() = "actwire_mac_ax_clear"
+    fn ax_snapshot(mut out: [u8], mut length: u32) -> u32 = "actwire_mac_ax_snapshot"
+    fn ax_propose(id: u64, mut out: [u8]) -> u32 = "actwire_mac_ax_propose"
+    fn ax_press(id: u64) -> u32 = "actwire_mac_ax_press"
 }
 
 const STARTING: u32 = 1
@@ -19,6 +40,9 @@ const FINISHING: u32 = 3
 const FINAL: u32 = 4
 const FAILED: u32 = 5
 const RESULT_NS: u64 = 12000000000
+const PROPOSAL: u32 = 6
+const ACTION: u32 = 7
+const PROPOSAL_NS: u64 = 20000000000
 
 struct Indicator {
     state: u32
@@ -37,6 +61,8 @@ fn state_title(state: u32) -> str {
         FINISHING => "Finishing transcription"
         FINAL => "Transcript · local"
         FAILED => "Actwire needs attention"
+        PROPOSAL => "Confirm action · nothing pressed yet"
+        ACTION => "Actwire · command result"
         _ => "Actwire ready"
     }
 }
@@ -62,6 +88,21 @@ fn draw(s: Indicator, mut v: ui.View<u8>) {
         color: .Some(ui.Color.srgb(252, 176, 189, 1.0)),
         font: ui.Font.sized(12.0, ui.FACE_SEMIBOLD),
     })
+    let confirm_style = v.style(ui.Style {
+        bg: .Some(ui.Color.srgb(126, 35, 57, 1.0)),
+        color: .Some(ui.Color.srgb(255, 248, 251, 1.0)),
+        radius: 8.0, border_w: 1.0,
+        border: .Some(ui.Color.srgb(240, 98, 123, 1.0)),
+        font: ui.Font.sized(12.0, ui.FACE_SEMIBOLD),
+        text_align: .Some(.Center),
+    })
+    let cancel_style = v.style(ui.Style {
+        color: .Some(ui.Color.srgb(249, 245, 247, 1.0)),
+        radius: 8.0, border_w: 1.0,
+        border: .Some(ui.Color.srgb(145, 141, 153, 1.0)),
+        font: ui.Font.sized(12.0, ui.FACE_REGULAR),
+        text_align: .Some(.Center),
+    })
     v.row("indicator", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 12.0, style: body }) { mut v =>
         v.system_symbol("drop", "drop.fill", 36.0, 25.0, 2u8, ui.IconTint.Color {
             color: ui.Color.srgb(240, 55, 84, 0.70 + 0.30 * s.pulse)
@@ -81,7 +122,12 @@ fn draw(s: Indicator, mut v: ui.View<u8>) {
             let description = if s.state != 0u32 { s.text.clone() } else if s.alt { "Ctrl+Shift+F8 · local speech recognition" } else { "Ctrl+Option+Space · local speech recognition" }
             v.text_box("description", description, .Fill, .Fixed(40.0), sub)
         }
-        v.text("action", if s.state == LISTENING { "Stop" } else if busy(s.state) { "Cancel" } else if s.state == FINAL || s.state == FAILED { "New" } else { "Start" }, stop)
+        if s.state == PROPOSAL {
+            v.text_box("confirm", "Confirm", .Fixed(72.0), .Fixed(32.0), confirm_style)
+            v.text_box("cancel", "Cancel", .Fixed(64.0), .Fixed(32.0), cancel_style)
+        } else {
+            v.text("action", if s.state == LISTENING { "Stop" } else if busy(s.state) { "Cancel" } else if s.state == FINAL || s.state == FAILED { "New" } else { "Start" }, stop)
+        }
     }
 }
 
@@ -101,7 +147,60 @@ fn inside(e: ui.engine.HostEvent) -> bool {
     e.a >= 0 && e.b >= 0 && e.a.to_f32() < W * 16.0 && e.b.to_f32() < H * 16.0
 }
 
-fn run() -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Env, std.sys.Stdio, Capture } {
+// In proposal mode only the labelled, separately bounded right-side controls are
+// clickable; a click elsewhere must never dispatch a command.
+fn proposal_click(e: ui.engine.HostEvent) -> u32 {
+    if !inside(e) { return 0u32 }
+    let x = e.a.to_f32() / 16.0
+    let y = e.b.to_f32() / 16.0
+    if y < 28.0 || y >= 60.0 { return 0u32 }
+    if x >= 400.0 && x < 472.0 { return 1u32 }
+    if x >= 484.0 && x < 548.0 { return 2u32 }
+    0u32
+}
+
+fn fresh_confirm_event(event_ns: u64, shown_at: u64) -> bool {
+    shown_at != 0u64 && event_ns > shown_at && event_ns - shown_at >= 250000000u64
+}
+struct Choice { id: u64, status: str }
+fn choose(transcript: [u8], candidates: [u8]) -> Choice {
+    let result = Vec.filled(512, 0u8)
+    let n = actwire.core.decide_packet(transcript, candidates, mut result)
+    let text = (try std.text.from_utf8_slice(result.view_of()[0..n.to_u64()])).ok() ?? ""
+    let fields = text.split("\t")
+    if fields.len() != 3 { return Choice { id: 0, status: "invalid" } }
+    let id = std.num.parse_u64(fields[1]) ?? 0u64
+    Choice { id, status: fields[0].clone() }
+}
+
+fn resolve(transcript: [u8]) -> Choice needs { Control } {
+    let rows = Vec.filled(65536, 0u8)
+    let n: u32 = 0
+    let status = Control.ax_snapshot(mut rows, mut n)
+    if status != 1u32 || n.to_u64() > rows.len() {
+        return Choice { id: 0, status: match status {
+            2u32 => "permission"
+            3u32 => "foreground"
+            4u32 => "window"
+            _ => "incomplete"
+        } }
+    }
+    choose(transcript, rows.view_of()[0..n.to_u64()])
+}
+
+fn decision_error(status: str) -> str {
+    match status {
+        "permission" => "Enable Accessibility from Actwire’s menu bar item, then try again."
+        "foreground" => "Foreground app changed or is protected. Nothing pressed."
+        "window" => "No eligible standard foreground window. Nothing pressed."
+        "incomplete" => "Accessibility tree incomplete, too large or protected. Nothing pressed."
+        "no_match" => "No exact enabled, visible control matched. Nothing pressed."
+        "ambiguous" => "More than one exact control matched. Nothing pressed."
+        _ => "No valid command proposal. Nothing pressed."
+    }
+}
+
+fn run() -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Env, std.sys.Stdio, Capture, Control } {
     let listener = actwire.core.Listener.new()
     let alt = std.sys.Env.var("ACTWIRE_HOTKEY") == .Some("f8")
     let main_vk = if alt { 100u32 } else { 49u32 }
@@ -114,20 +213,28 @@ fn run() -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Env, std.sys.Stdio,
     }
     defer sh.close()
     let _ = sh.set_window_level(.Status)
-    if !sh.register_hotkey(TOGGLE, main_vk, main_mods) {
-        std.sys.Stdio.eprintln("Actwire: shortcut unavailable; try ACTWIRE_HOTKEY=f8")
-        return 3u8
+    let menu_ok = Control.menu_open(sh.host_handle()) == 1u32
+    if !menu_ok { std.sys.Stdio.eprintln("Actwire: menu bar unavailable") }
+    defer { if menu_ok { Control.menu_close() } }
+    let toggle_ok = sh.register_hotkey(TOGGLE, main_vk, main_mods)
+    if !toggle_ok {
+        std.sys.Stdio.eprintln("Actwire: shortcut unavailable; use menu bar or ACTWIRE_HOTKEY=f8")
+        if !menu_ok { return 3u8 }
     }
-    defer { let _ = sh.unregister_hotkey(TOGGLE) }
+    defer { if toggle_ok { let _ = sh.unregister_hotkey(TOGGLE) } }
+    let confirm_ok = sh.register_hotkey(CONFIRM, 36u32, ui.Mods { ctrl: true, opt: true })
+    defer { if confirm_ok { let _ = sh.unregister_hotkey(CONFIRM) } }
     let quit_ok = sh.register_hotkey(QUIT, 49u32, ui.Mods { ctrl: true, opt: true, shift: true })
     if !quit_ok {
-        std.sys.Stdio.eprintln("Actwire: quit shortcut unavailable; stop from Terminal with Ctrl+C")
+        std.sys.Stdio.eprintln("Actwire: quit shortcut unavailable; use the menu bar to quit")
+        if !menu_ok { return 4u8 }
     }
     defer { if quit_ok { let _ = sh.unregister_hotkey(QUIT) } }
     std.sys.Stdio.eprintln(if alt { "Actwire: Ctrl+Shift+F8 toggles microphone" } else { "Actwire: Ctrl+Option+Space toggles microphone" })
     std.sys.Stdio.eprintln("Ctrl+Option+Shift+Space quits. Recognition runs locally.")
 
     defer Capture.shutdown()
+    defer Control.ax_clear()
     let scene = ui.Scene.open<u8>(32u64, W, H)
     defer scene.close()
     scene.prefer(.Instant)
@@ -145,6 +252,15 @@ fn run() -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Env, std.sys.Stdio,
     let peak: f32 = 0.0
     let description = ""
     let bytes = Vec.filled(136, 0u8)
+    let utterance = Vec.filled(1024, 0u8)
+    let utterance_n: u32 = 0
+    let proposal = false
+    let proposal_until: u64 = 0
+    let proposal_shown_at: u64 = 0
+    let menu_state: u32 = 99
+    let menu_proposal = false
+    let command_result = ""
+    let down_action: u32 = 0
     position(mut sh)
     sh.set_visible(true)
 
@@ -166,20 +282,52 @@ fn run() -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Env, std.sys.Stdio,
                 if listener.phase == .Listening { let _ = listener.capture_stopped(epoch) }
                 let _ = listener.complete(epoch)
                 result_until = now + RESULT_NS
+                // Only the complete final transcript is parsed. Never use the HUD suffix.
+                utterance_n = Capture.final_text(mut utterance)
+                if utterance_n > 0u32 && utterance_n.to_u64() <= utterance.len() {
+                    let command = utterance.view_of()[0..utterance_n.to_u64()]
+                    let tentative = choose(command, [])
+                    if tentative.status == "no_match" {
+                        let choice = resolve(command)
+                        if choice.status == "ready" && choice.id != 0u64 {
+                            let label = Vec.filled(512, 0u8)
+                            let n = Control.ax_propose(choice.id, mut label)
+                            if n > 0u32 && n.to_u64() <= label.len() {
+                                command_result = (try std.text.from_utf8_slice(label.view_of()[0..n.to_u64()])).ok() ?? ""
+                                proposal = command_result.len() > 0
+                                proposal_until = std.sys.Clock.now() + PROPOSAL_NS
+                                if proposal { result_until = 0u64; proposal_shown_at = 0u64 }
+                            } else { command_result = "Unable to retain the exact control. Nothing pressed." }
+                        } else { command_result = decision_error(choice.status) }
+                    }
+                }
+                if !proposal { Control.ax_clear() }
             }
             if state == FAILED {
                 let _ = listener.fail(epoch)
                 result_until = now + RESULT_NS
             }
-            if state == 0u32 { listener.cancel() }
+            if state == 0u32 { listener.cancel(); if !proposal { Control.ax_clear() } }
         }
         if ready_until != 0u64 && now >= ready_until { ready_until = 0u64 }
+        if proposal && now >= proposal_until {
+            proposal = false
+            command_result = "Proposal expired. Nothing pressed."
+            Control.ax_clear()
+            result_until = now + RESULT_NS
+            dirty = true
+        }
         if result_until != 0u64 && now >= result_until {
             Capture.stop()
             result_until = 0u64
             if state == FINAL || state == FAILED { state = 0u32 }
+            command_result = ""
+            utterance_n = 0u32
+            Control.ax_clear()
         }
-        let should_show = busy(state) || state == FINAL || state == FAILED || ready_until != 0u64
+        let shown_state = if proposal { PROPOSAL } else if command_result.len() > 0 { ACTION } else { state }
+        let shown_text = if command_result.len() > 0 { command_result.clone() } else { description.clone() }
+        let should_show = busy(state) || state == FINAL || state == FAILED || ready_until != 0u64 || proposal || command_result.len() > 0
         if should_show != visible {
             if should_show { position(mut sh) }
             sh.set_visible(should_show)
@@ -189,31 +337,72 @@ fn run() -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Env, std.sys.Stdio,
         if visible && (dirty || sh.has_pending_submit() || (busy(state) && now - drew_at >= 33000000u64)) {
             let p = if busy(state) { actwire.core.pulse((now - began) / 1000000u64) } else { 0.0 }
             scene.invalidate()
-            let kind = scene.step_host_with(Indicator { state, text: description.clone(), pulse: p, peak, alt }, mut sh, draw)
+            let kind = scene.step_host_with(Indicator { state: shown_state, text: shown_text, pulse: p, peak, alt }, mut sh, draw)
             if !(kind is ui.engine.FrameKind.Idle) || sh.has_pending_submit() {
                 let _ = sh.present(mut scene, kind, false)
+                if proposal && proposal_shown_at == 0u64 && !sh.has_pending_submit() { proposal_shown_at = Control.event_time() }
+
             }
             dirty = false
             drew_at = now
+        }
+        let menu_ready = proposal && proposal_shown_at != 0u64
+        if state != menu_state || menu_ready != menu_proposal {
+            let label = [command_result.byte(i) for i in 0..command_result.len()]
+            Control.menu_update(state, if menu_ready { 1u32 } else { 0u32 }, label.view_of())
+            menu_state = state
+            menu_proposal = menu_ready
         }
         let wait_ms = if busy(state) { 33u64 } else if visible { 100u64 } else { 86400000u64 }
         let n = sh.poll(wait_ms, mut ev)
         let quit = for i in 0..n {
             let e = ev[i]
-            if e.kind == ui.engine.EV_QUIT || (e.kind == ui.engine.EV_HOTKEY && e.a == QUIT.to_i32()) {
+            let menu = e.kind == MENU_EVENT
+            if e.kind == ui.engine.EV_QUIT || (e.kind == ui.engine.EV_HOTKEY && e.a == QUIT.to_i32()) || (menu && e.a == MENU_QUIT) {
                 break true
             }
-            let trigger = e.kind == ui.engine.EV_HOTKEY && e.a == TOGGLE.to_i32()
+            let trigger = (e.kind == ui.engine.EV_HOTKEY && e.a == TOGGLE.to_i32()) || (menu && e.a == MENU_TOGGLE)
             let click = e.kind == ui.engine.EV_UP && ui.engine.button_from_mods(e.mods) == .Left && left_down && inside(e)
             if e.kind == ui.engine.EV_DOWN && ui.engine.button_from_mods(e.mods) == .Left {
                 left_down = visible && inside(e)
+                down_action = if proposal && fresh_confirm_event(e.t_ns, proposal_shown_at) { proposal_click(e) } else { 0u32 }
             }
-            if e.kind == ui.engine.EV_UP && ui.engine.button_from_mods(e.mods) == .Left { left_down = false }
-            if trigger || click {
+            let clicked_action = if click && proposal && proposal_click(e) == down_action { down_action } else { 0u32 }
+            if e.kind == ui.engine.EV_UP && ui.engine.button_from_mods(e.mods) == .Left { left_down = false; down_action = 0u32 }
+            let confirm = (e.kind == ui.engine.EV_HOTKEY && e.a == CONFIRM.to_i32()) || (menu && e.a == MENU_CONFIRM) || clicked_action == 1u32
+            let cancel = (menu && e.a == MENU_CANCEL) || clicked_action == 2u32 || trigger
+            if proposal && (confirm || cancel) {
+                let current = std.sys.Clock.now()
+                if confirm && fresh_confirm_event(e.t_ns, proposal_shown_at) && current < proposal_until && utterance_n > 0u32 {
+                    // Re-read the complete live window tree and rerun exact matching.
+                    let choice = resolve(utterance.view_of()[0..utterance_n.to_u64()])
+                    if choice.status == "ready" && choice.id != 0u64 && std.sys.Clock.now() < proposal_until {
+                        let outcome = Control.ax_press(choice.id)
+                        command_result = match outcome {
+                            1u32 => "AXPress delivered. The app’s resulting state is not verified."
+                            3u32 => "AXPress reported an error; app outcome unknown."
+                            _ => "Original control or foreground changed. Nothing pressed."
+                        }
+                    } else { command_result = "Control changed, became ambiguous, or expired. Nothing pressed." }
+                } else { command_result = "Proposal cancelled or expired. Nothing pressed." }
+                Control.ax_clear()
+                proposal = false
+                utterance_n = 0u32
+                result_until = std.sys.Clock.now() + RESULT_NS
+                dirty = true
+            } else if !proposal && menu && e.a == MENU_ACCESS && !busy(state) {
+                let permission = Control.ax_request()
+                command_result = if permission == 1u32 { "Accessibility is enabled." } else { "Enable Actwire in Privacy & Security → Accessibility, then retry your command." }
+                result_until = std.sys.Clock.now() + RESULT_NS
+                dirty = true
+            } else if !proposal && (trigger || click) && !confirm && !(menu && e.a == MENU_CANCEL) {
                 if busy(state) {
                     Capture.stop()
                 } else {
+                    Control.ax_arm()
                     if Capture.start() == 1u32 {
+                        command_result = ""
+                        utterance_n = 0u32
                         epoch = listener.request()
                         result_until = 0u64
                     }
@@ -236,6 +425,6 @@ pub fn main() -> u8 {
             std.sys.Stdio.eprintln("Actwire macOS POC requires Apple Silicon macOS")
             return 2u8
         }
-        provide { ui.WindowHost, Capture } { run() }
+        provide { ui.WindowHost, Capture, Control } { run() }
     }
 }

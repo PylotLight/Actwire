@@ -1,6 +1,6 @@
 # M1: streaming local voice recognition
 
-Actwire uses the same native **BloodASR** TinyASR engine on both platforms. No OS/cloud speech service; no audio uploads, no dip into user transcripts for training, and no text insertion or automated actions yet.
+Actwire uses the same native **BloodASR** TinyASR engine on both platforms. No OS/cloud speech service; no audio uploads, no dip into user transcripts for training, and no text insertion or automated actions from partial transcripts. A final transcript can enter the explicit M2 command proposal path.
 
 ```mermaid
 flowchart LR
@@ -45,4 +45,4 @@ The test checks the fixture digest and requires real partials and the exact fina
 
 ## Next phase
 
-M2 starts from a final, non-empty, current-epoch transcript only. Add a pure Blood command contract with typed intents, deterministic grammar, normalized accessibility candidates, confidence/abstention, and observable postconditions. Keep capture independent from inference and confirmation. In M3 train the Hematite ranker using sanitized fixture pairs and retain an explicit abstain outcome. Never execute on provisional text or continuously infer while idle.
+[M2 command path](COMMANDS.md) starts from a final, non-empty, current-epoch transcript only, and uses a bounded typed grammar and exact normalized accessibility candidate match with abstention and explicit approval. Typed postcondition verification follows. In M3 train the Hematite ranker using sanitized fixture pairs and retain an explicit abstain outcome. Never execute on provisional text or continuously infer while idle.

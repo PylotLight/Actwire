@@ -1,0 +1,117 @@
+namespace actwire.core
+
+/// M2 recognises one typed intent; no execution is possible from this module.
+@derive(Copy, Eq, Show)
+pub enum DecisionStatus { Ready, Unknown, NoMatch, Ambiguous, Invalid }
+
+pub struct Command { pub target: str }
+pub struct Candidate { pub id: u64, pub label: str }
+pub struct Decision { pub status: DecisionStatus, pub id: u64, pub target: str }
+
+const MAX_COMMAND_BYTES: u64 = 1024
+const MAX_LABEL_BYTES: u64 = 256
+const MAX_PACKET_BYTES: u64 = 65536
+const MAX_CANDIDATES: u64 = 256
+
+fn ascii_space(b: u8) -> bool { b == 32u8 || b == 9u8 || b == 10u8 || b == 13u8 }
+fn trailing_mark(b: u8) -> bool { b == 46u8 || b == 63u8 || b == 33u8 }
+
+/// English ASR v1: fold ASCII case and whitespace, remove only trailing sentence
+/// punctuation; preserve every other UTF-8 byte. Shared by voice and UI labels.
+pub fn normalize_label(text: str) -> str {
+    let bytes: Vec<u8> = []
+    let gap = false
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        if ascii_space(b) { if bytes.len() > 0 { gap = true } }
+        else {
+            if gap { bytes.push(32u8); gap = false }
+            bytes.push(if b >= 65u8 && b <= 90u8 { b + 32u8 } else { b })
+        }
+    }
+    let end = bytes.len()
+    while end > 0 && (trailing_mark(bytes[end - 1]) || ascii_space(bytes[end - 1])) { end -= 1 }
+    (try std.text.from_utf8_slice(bytes.view_of()[0..end])).ok() ?? ""
+}
+
+/// Deliberately no free-form instructions, generative planning or multi-command grammar.
+pub fn parse_command(transcript: str) -> Option<Command> {
+    if transcript.len() == 0 || transcript.len() > MAX_COMMAND_BYTES { return .None }
+    let text = normalize_label(transcript)
+    let target = if text.starts_with("click ") { text[6..text.len()].clone() }
+        else if text.starts_with("press ") { text[6..text.len()].clone() }
+        else if text.starts_with("tap ") { text[4..text.len()].clone() }
+        else { return .None }
+    if target.len() == 0 || target.len() > MAX_LABEL_BYTES { return .None }
+    .Some(Command { target })
+}
+
+fn result(status: DecisionStatus, target: str) -> Decision { Decision { status, id: 0, target: target.clone() } }
+
+/// Select only one exact eligible label. The host, not the matcher, filters OS
+/// controls; collisions and missing results abstain, with no fuzzy auto-click.
+pub fn decide(transcript: str, candidates: [Candidate]) -> Decision {
+    let .Some(command) = parse_command(transcript) else { return result(.Unknown, "") }
+    if candidates.len() > MAX_CANDIDATES { return result(.Invalid, command.target) }
+    let id: u64 = 0
+    let matches: u64 = 0
+    let seen: Vec<u64> = []
+    for c in candidates {
+        if c.id == 0 || c.id > 1000000000 || c.label.len() == 0 || c.label.len() > MAX_LABEL_BYTES { return result(.Invalid, command.target) }
+        for previous in seen { if previous == c.id { return result(.Invalid, command.target) } }
+        seen.push(c.id)
+        if normalize_label(c.label) == command.target { matches += 1; id = c.id }
+    }
+    if matches == 1 { return Decision { status: .Ready, id, target: command.target } }
+    result(if matches > 1 { .Ambiguous } else { .NoMatch }, command.target)
+}
+
+fn digit_id(text: str) -> Option<u64> {
+    if text.len() == 0 || text.len() > 10 { return .None }
+    let n: u64 = 0
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        if b < 48u8 || b > 57u8 { return .None }
+        n = n * 10 + (b - 48u8).to_u64()
+    }
+    if n == 0 || n > 1000000000 { return .None }
+    .Some(n)
+}
+
+/// FFI packet format: UTF-8 `id<TAB>label<LF>` rows, no values or screenshots.
+/// Output: `status<TAB>id<TAB>normalized-target`, length (no NUL).
+/// Invalid UTF8/data/results never create a ready proposal.
+fn decide_text(transcript: str, packet: str) -> Decision {
+    if packet.len() > MAX_PACKET_BYTES { return result(.Invalid, "") }
+    let all: Vec<Candidate> = []
+    for line in packet.split("\n") {
+        if line.len() == 0 { continue }
+        if all.len() >= MAX_CANDIDATES { return result(.Invalid, "") }
+        let parts = line.split("\t")
+        if parts.len() != 2 { return result(.Invalid, "") }
+        let .Some(id) = digit_id(parts[0]) else { return result(.Invalid, "") }
+        let label = parts[1].clone()
+        // Reject embedded control characters; hosts must flatten labels first.
+        for i in 0..label.len() { if label.byte(i) < 32u8 || label.byte(i) == 127u8 { return result(.Invalid, "") } }
+        all.push(Candidate { id, label })
+    }
+    decide(transcript, all.view_of())
+}
+
+fn status_text(status: DecisionStatus) -> str {
+    match status {
+        .Ready => "ready", .Unknown => "unknown", .NoMatch => "no_match",
+        .Ambiguous => "ambiguous", .Invalid => "invalid"
+    }
+}
+
+pub fn decide_packet(transcript: [u8], candidates: [u8], mut out: [u8]) -> u32 {
+    if transcript.len() > MAX_COMMAND_BYTES || candidates.len() > MAX_PACKET_BYTES { return 0u32 }
+    let text_opt = (try std.text.from_utf8_slice(transcript)).ok()
+    let packet_opt = (try std.text.from_utf8_slice(candidates)).ok()
+    let choice = if text_opt is .Some(text) && packet_opt is .Some(packet) { decide_text(text, packet) } else { result(.Invalid, "") }
+    let text = "${status_text(choice.status)}\t${choice.id}\t${choice.target}"
+    if text.len() > out.len() { return 0u32 }
+    for i in 0..text.len() { out[i] = text.byte(i) }
+    text.len().to_u32()
+}

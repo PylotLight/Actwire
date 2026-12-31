@@ -1,0 +1,203 @@
+package com.pylotlight.actwire
+
+import android.accessibilityservice.AccessibilityService
+import android.app.KeyguardManager
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.os.SystemClock
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
+import java.util.Locale
+
+internal data class Control(
+    val id: Int, val path: List<Int>, val label: String, val viewId: String, val className: String
+)
+internal data class Snapshot(
+    val connection: Long, val packageName: String, val windowId: Int, val appLabel: String,
+    val controls: List<Control>
+) {
+    fun packet(): ByteArray = controls.joinToString("\n") { "${it.id}\t${it.label}" }.toByteArray(Charsets.UTF_8)
+}
+internal data class ClickProposal(val snapshot: Snapshot, val control: Control, val transcript: String, val expiresAt: Long)
+internal data class ProposalResult(val proposal: ClickProposal?, val message: String)
+
+internal object ClickDecision {
+    /** JNI is called only for final speech and for a physically confirmed re-resolution. */
+    fun preflight(transcript: String): Boolean = decide(transcript, ByteArray(0)) == ("no_match" to 0)
+
+    fun select(transcript: String, snapshot: Snapshot): Pair<String, Int> = decide(transcript, snapshot.packet())
+
+    private fun decide(transcript: String, candidates: ByteArray): Pair<String, Int> {
+        val out = ByteArray(1024)
+        val result = Native.decide(transcript.toByteArray(Charsets.UTF_8), candidates, out)
+        if (result !in 1..out.size) return "invalid" to 0
+        val parts = String(out, 0, result, Charsets.UTF_8).split('\t', limit = 3)
+        if (parts.size != 3) return "invalid" to 0
+        return parts[0] to (parts[1].toIntOrNull() ?: 0)
+    }
+}
+
+/**
+ * No background tree harvesting: event callbacks intentionally do not read their source.
+ * Only final speech creates a candidate snapshot; only explicit confirmation re-resolves it.
+ */
+class ActwireAccessibilityService : AccessibilityService() {
+    companion object {
+        internal var current: ActwireAccessibilityService? = null
+            private set
+        private const val MAX_NODES = 1024
+        private const val MAX_CONTROLS = 96
+        private const val MAX_DEPTH = 32
+        private const val EXPIRE_MS = 15_000L
+    }
+    private var connection = 0L
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        connection = SystemClock.elapsedRealtimeNanos()
+        current = this
+    }
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+    override fun onInterrupt() { connection = SystemClock.elapsedRealtimeNanos() }
+    override fun onUnbind(intent: Intent?): Boolean {
+        if (current === this) current = null
+        return super.onUnbind(intent)
+    }
+    override fun onDestroy() {
+        if (current === this) current = null
+        super.onDestroy()
+    }
+
+    private fun protectedPackage(pkg: String): Boolean {
+        if (pkg == packageName || pkg == "android") return true
+        val lower = pkg.lowercase(Locale.ROOT)
+        // Fail closed on OS, account, communication, commerce, financial, credential and permission apps.
+        if (listOf("systemui", "launcher", "settings", "permissioncontroller", "packageinstaller",
+            "account", "authenticator", "password", "keychain", "wallet", "bank", "payment", "pay.",
+            "paypal", "finance", "crypto", "vending", "market", "shopping", "amazon", "message",
+            "messaging", "whatsapp", "signal", "telegram", "mail", "discord", "slack", "teams",
+            "chrome", "browser", "firefox", "brave", "edge").any { lower.contains(it) }) return true
+        val info = try { packageManager.getApplicationInfo(pkg, 0) } catch (_: Exception) { return true }
+        return info.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
+    }
+
+    private fun label(node: AccessibilityNodeInfo): String {
+        if (!node.isVisibleToUser || !node.isEnabled || node.isPassword || node.isEditable || !node.isClickable) return ""
+        if (node.actionList.none { it.id == AccessibilityNodeInfo.ACTION_CLICK }) return ""
+        // Prefer the text the user sees. Never inspect editable/password values.
+        val raw = node.text?.toString()?.takeIf { it.isNotBlank() } ?: node.contentDescription?.toString().orEmpty()
+        return clean(raw)
+    }
+
+    private fun clean(raw: String): String {
+        // No embedded control lines, directional marks or protocol delimiters.
+        val s = raw.map { if (Character.isISOControl(it) || Character.getType(it) == Character.FORMAT.toInt()) ' ' else it }
+            .joinToString("").replace(Regex("\\s+"), " ").trim()
+        return s.takeIf { it.length in 1..120 } ?: ""
+    }
+
+    private fun protectedLabel(text: String): Boolean {
+        val t = text.lowercase(Locale.ROOT)
+        return Regex("(^|[^a-z])(send|share|post|publish|reply|comment|like|follow|vote|invite|report|submit|upload|download|buy|purchase|pay|payment|transfer|checkout|subscribe|donate|delete|erase|remove|reset|uninstall|install|allow|grant|approve|confirm|continue|next|done|finish|apply|ok|yes|submit|save|agree|accept|authorize|authorise|password|pin|otp|passcode|login|sign in|sign-in|sign up|register|sign out|call|dial|emergency|record|start recording|stop recording|enable accessibility|disable accessibility|unlock|lock|shut down|restart|reboot)([^a-z]|$)").containsMatchIn(t)
+    }
+
+    private data class Scan(val snapshot: Snapshot, val selected: AccessibilityNodeInfo?)
+    /** Retain no AccessibilityNodeInfo beyond the synchronous confirmed click. */
+    @Suppress("DEPRECATION")
+    private fun scan(target: Control? = null): Scan? {
+        if (current !== this || connection == 0L) return null
+        if (getSystemService(KeyguardManager::class.java)?.isKeyguardLocked != false) return null
+        val allWindows = windows ?: return null
+        var selected: AccessibilityNodeInfo? = null
+        var success = false
+        try {
+            val apps = allWindows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isActive && it.isFocused }
+            if (apps.size != 1) return null
+            val window = apps.single()
+            // Do not proceed while a focused system/dialog/IME window is obscuring the target.
+            if (allWindows.any { it.id != window.id && it.isFocused && it.type != AccessibilityWindowInfo.TYPE_APPLICATION }) return null
+            if (window.isInPictureInPictureMode) return null
+            val root = window.root ?: return null
+            try {
+                val pkg = root.packageName?.toString() ?: return null
+                if (protectedPackage(pkg)) return null
+                val appLabel = try {
+                    clean(packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString())
+                } catch (_: Exception) { "" }
+                val controls = mutableListOf<Control>()
+                var nodes = 0
+                var invalid = false
+                fun walk(node: AccessibilityNodeInfo, path: List<Int>, depth: Int) {
+                    if (invalid) return
+                    nodes++
+                    if (nodes > MAX_NODES || depth > MAX_DEPTH) { invalid = true; return }
+                    if (!node.isVisibleToUser) return
+                    if (node.packageName?.toString() != pkg || node.windowId != window.id) { invalid = true; return }
+                    // A visible password/credential surface blocks the entire snapshot. No values are read.
+                    if (node.isPassword) { invalid = true; return }
+                    if (node.isEditable) return
+                    val text = label(node)
+                    if (text.isNotEmpty()) {
+                        // Sensitive action surface: fail closed, not just a label omission.
+                        if (protectedLabel(text) || controls.size >= MAX_CONTROLS) { invalid = true; return }
+                        val control = Control(controls.size + 1, path, text, node.viewIdResourceName.orEmpty(), node.className?.toString().orEmpty())
+                        controls.add(control)
+                        if (target == control) selected = AccessibilityNodeInfo.obtain(node)
+                    }
+                    val count = node.childCount
+                    if (count > MAX_NODES - nodes || (depth >= MAX_DEPTH && count > 0)) { invalid = true; return }
+                    for (i in 0 until count) {
+                        val child = node.getChild(i) ?: run { invalid = true; return }
+                        try { walk(child, path + i, depth + 1) } finally { child.recycle() }
+                        if (invalid) return
+                    }
+                }
+                walk(root, emptyList(), 0)
+                if (invalid) return null
+                val snap = Snapshot(connection, pkg, window.id, appLabel.ifBlank { pkg }, controls.toList())
+                success = true
+                return Scan(snap, selected)
+            } finally { root.recycle() }
+        } finally {
+            if (!success) selected?.recycle()
+            allWindows.forEach { it.recycle() }
+        }
+    }
+
+    internal fun propose(transcript: String): ProposalResult {
+        if (!ClickDecision.preflight(transcript)) return ProposalResult(null, "Command not accepted. No click proposed.")
+        val snapshot = scan()?.snapshot ?: return ProposalResult(null, "No eligible app screen. System and sensitive screens are excluded.")
+        val (status, id) = ClickDecision.select(transcript, snapshot)
+        val target = snapshot.controls.singleOrNull { it.id == id }
+        if (status != "ready" || target == null) return ProposalResult(null, when (status) {
+            "unknown" -> "Say click, tap or press followed by an exact visible control label."
+            "ambiguous" -> "More than one matching control. No click proposed."
+            "no_match" -> "No matching visible control. No click proposed."
+            else -> "Command not accepted. No click proposed."
+        })
+        return ProposalResult(ClickProposal(snapshot, target, transcript, SystemClock.elapsedRealtime() + EXPIRE_MS), "")
+    }
+
+    @Suppress("DEPRECATION")
+    internal fun confirm(proposal: ClickProposal): String {
+        if (SystemClock.elapsedRealtime() >= proposal.expiresAt) return "Proposal expired. Nothing clicked."
+        val fresh = scan(proposal.control) ?: return "Screen unavailable or protected. Nothing clicked."
+        try {
+            val node = fresh.selected
+            if (fresh.snapshot != proposal.snapshot || node == null) return "Screen changed. Nothing clicked."
+            val (status, id) = ClickDecision.select(proposal.transcript, fresh.snapshot)
+            if (status != "ready" || id != proposal.control.id) return "Target changed. Nothing clicked."
+            if (!node.refresh() || node.packageName?.toString() != fresh.snapshot.packageName ||
+                node.windowId != fresh.snapshot.windowId || label(node) != proposal.control.label ||
+                node.className?.toString().orEmpty() != proposal.control.className ||
+                node.viewIdResourceName.orEmpty() != proposal.control.viewId || protectedLabel(proposal.control.label)) {
+                return "Target no longer available. Nothing clicked."
+            }
+            val accepted = node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            return if (accepted) "Android accepted the click request." else "Android rejected the click request."
+        } catch (_: Exception) {
+            return "Click request failed; outcome unverified."
+        } finally { fresh.selected?.recycle() }
+    }
+}

@@ -40,3 +40,19 @@ The original Mac preview HUD was confirmed running by Lochy before this change. 
 | ASR native Mac/Android linking | Pending Apple SDK/NDK; no full platform library or package produced in cloud |
 
 The recognition library processes PCM16 in RAM, and UI previews are not an action trigger. The Linux test confirms genuine inference and finalization, not physical-device performance. Follow each platform README to rebuild, exercise explicit microphone consent and test actual partials/final text, normal stop, cancellation, no-network capture, and permission denial before M2 device actions. No CI workflow added.
+
+
+## M2 voice-to-command update (31 December 2026)
+
+| Check | Result |
+|---|---|
+| Core Blood tests (VM and Clang 19 native) | 11/11 on each engine, including exact/ambiguous/missing, unsupported, malformed, invalid UTF-8 and short output cases |
+| Native C ABI command pipeline (`tools/test-command-pipeline.sh`) | Passed: real synthetic speech → seven partial updates → `Click next.` final → `ready` for unique candidate, `ambiguous` for duplicate, `no_match` for missing |
+| Misrecognized synthetic command | `Click refresh` decoded as `Click rethrash`; no matching candidate returned, no action |
+| Whole workspace check / Android and Mac VM tests | Passed, 2/2 Android and 5/5 Mac |
+| Mac ARM64 app IR and lint | Passed, 73 LLVM shards; zero Mac lint findings; pinned UI menu event ABI checked |
+| Android native ARM64 app IR | Passed, 72 shards; 18 JNI method descriptors match |
+| Android platform host | All seven Kotlin files compiled SDK35; C passed against JNI + actual ASR header; AAPT2 linked manifest/resources and generated R.java; D8 8.10.21 emitted dex |
+| Physical devices / full packages | Pending; no NDK link or Apple SDK link, actual AX action acceptance, permission and UI runtime unverified |
+
+These are actual native Linux inference/selection results, not OS accessibility execution tests. The M2 UI requires explicit separate confirmation and fresh target identity. The platform must report request acceptance separately from observing the outcome. See [M2 commands](COMMANDS.md) for exact test steps.
