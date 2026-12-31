@@ -47,6 +47,12 @@ The APK is always named `Actwire-android-arm64.apk`; the version resides both in
 
 The version code is computed as `major * 1,000,000 + minor * 1,000 + patch`, with minor/patch limited to 0–999 and total limited to Android's 2,100,000,000 bound. The first release must be at least 0.0.5 (the previous local dev APK is code 4). Every published Android release must have a strictly higher version code, and tags are never reused. The workflow checks release history and the preceding signing certificate before building and again before publishing. If you install a higher-numbered signed Actions artifact, choose an even higher release version for a future update. If a previous release has no recorded certificate, the history check fails closed until its identity has been audited.
 
+## One-time debug preview
+
+The explicitly labelled GitHub prerelease `android-dev-ff44fa4` contains the debug-signed Actwire ARM64 test APK from commit `ff44fa4`, not the stable release identity. Komi may require enabling prereleases to discover it. It is intentionally exempted from the stable release history check **only** when it remains a published prerelease with exactly these three assets: `Actwire-dev-ff44fa4-arm64.apk`, `Actwire-dev-ff44fa4-arm64.apk.sha256`, and `Actwire-dev-ff44fa4-signing-cert.sha256`. Any changed status or asset manifest, other preview tag, or normal Android release remains subject to the fail-closed history and certificate checks.
+
+The preview and the future stable release use different signing keys. **Uninstall the preview before installing the first stable-key APK**; Android otherwise rejects the update. Uninstalling removes Actwire's app data, so preserve anything needed first. Reinstall and manually enable the required permissions again. Do not treat the preview's unique debug signing key as the production release key.
+
 ## Install from Komi
 
 Open [Komi Store](https://komistore.app/), open/search for the repository [PylotLight/Actwire](https://github.com/PylotLight/Actwire), and select the newest normal release's **Actwire-android-arm64.apk** asset. This is an actual GitHub Releases installer asset, not an Actions artifact. Komi tracks repository versions and signing identity; later releases using the same certificate, package ID and increasing version code can update the existing app. If no release has been published yet, Komi has no APK to install. An artifact-only run is available in Actions for authorized download, not in Komi.

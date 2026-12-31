@@ -24,7 +24,20 @@ for page in json.load(open(history)):
     for release in page:
         tag=release["tag_name"]
         if tag=="v"+version: sys.exit(f"Release {tag} already exists; choose a new version")
-        assets={asset["name"] for asset in release.get("assets",[])}
+        asset_names=[asset["name"] for asset in release.get("assets",[])]
+        assets=set(asset_names)
+        # One explicitly documented, debug-signed test build. Never exempt a
+        # stable release, a different preview tag, or a changed asset manifest.
+        if tag=="android-dev-ff44fa4":
+            preview_assets={
+                "Actwire-dev-ff44fa4-arm64.apk",
+                "Actwire-dev-ff44fa4-arm64.apk.sha256",
+                "Actwire-dev-ff44fa4-signing-cert.sha256",
+            }
+            if (release.get("prerelease") is True and release.get("draft") is False
+                    and len(asset_names)==len(preview_assets) and assets==preview_assets):
+                continue
+            sys.exit(f"Preview release {tag} has unexpected status or assets; audit it first")
         if not any(asset.lower().startswith("actwire") and asset.lower().endswith(".apk") for asset in assets):
             continue
         m=re.fullmatch(r"v(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})",tag)
