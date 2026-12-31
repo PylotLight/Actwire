@@ -1,0 +1,141 @@
+namespace actwire.android
+
+// Android's main-thread service owns this handle. No PCM or platform objects cross it.
+@export("actwire_listener_open")
+pub fn listener_open() -> u64 {
+    match std.hot.try_box_new(actwire.core.Listener.new()) {
+        .Ok(handle) => handle
+        .Err(_) => 0u64
+    }
+}
+
+@export("actwire_listener_close")
+pub fn listener_close(handle: u64) -> bool {
+    std.hot.try_box_drop<actwire.core.Listener>(handle)
+}
+
+@export("actwire_listener_request")
+pub fn listener_request(handle: u64) -> u64 {
+    let l = match std.hot.try_box_take<actwire.core.Listener>(handle) {
+        .Some(value) => move value
+        .None => { return 0u64 }
+    }
+    let epoch = l.request()
+    std.hot.box_put(handle, move l)
+    epoch
+}
+
+@export("actwire_listener_started")
+pub fn listener_started(handle: u64, epoch: u64) -> bool {
+    let l = match std.hot.try_box_take<actwire.core.Listener>(handle) {
+        .Some(value) => move value
+        .None => { return false }
+    }
+    let ok = l.capture_started(epoch)
+    std.hot.box_put(handle, move l)
+    ok
+}
+
+@export("actwire_listener_stopped")
+pub fn listener_stopped(handle: u64, epoch: u64) -> bool {
+    let l = match std.hot.try_box_take<actwire.core.Listener>(handle) {
+        .Some(value) => move value
+        .None => { return false }
+    }
+    let ok = l.capture_stopped(epoch)
+    std.hot.box_put(handle, move l)
+    ok
+}
+
+@export("actwire_listener_complete")
+pub fn listener_complete(handle: u64, epoch: u64) -> bool {
+    let l = match std.hot.try_box_take<actwire.core.Listener>(handle) {
+        .Some(value) => move value
+        .None => { return false }
+    }
+    let ok = l.complete(epoch)
+    std.hot.box_put(handle, move l)
+    ok
+}
+
+@export("actwire_listener_fail")
+pub fn listener_fail(handle: u64, epoch: u64) -> bool {
+    let l = match std.hot.try_box_take<actwire.core.Listener>(handle) {
+        .Some(value) => move value
+        .None => { return false }
+    }
+    let ok = l.fail(epoch)
+    std.hot.box_put(handle, move l)
+    ok
+}
+
+@export("actwire_listener_cancel")
+pub fn listener_cancel(handle: u64) -> bool {
+    let l = match std.hot.try_box_take<actwire.core.Listener>(handle) {
+        .Some(value) => move value
+        .None => { return false }
+    }
+    l.cancel()
+    std.hot.box_put(handle, move l)
+    true
+}
+
+@export("actwire_listener_phase")
+pub fn listener_phase(handle: u64) -> u32 {
+    let l = match std.hot.try_box_take<actwire.core.Listener>(handle) {
+        .Some(value) => move value
+        .None => { return 5u32 }
+    }
+    let phase = phase_code(l.phase)
+    std.hot.box_put(handle, move l)
+    phase
+}
+
+pub fn phase_code(p: actwire.core.Phase) -> u32 {
+    match p {
+        .Idle => 0u32
+        .Preview => 1u32
+        .Requesting => 2u32
+        .Listening => 3u32
+        .Processing => 4u32
+        .Failed => 5u32
+    }
+}
+
+pub fn phase_from_code(code: u8) -> actwire.core.Phase {
+    match code {
+        0u8 => .Idle
+        1u8 => .Preview
+        2u8 => .Requesting
+        3u8 => .Listening
+        4u8 => .Processing
+        _ => .Failed
+    }
+}
+
+test "phase wire format round trips" {
+    for i in 0..6u8 {
+        assert phase_code(phase_from_code(i)) == i.to_u32()
+    }
+    assert phase_from_code(255u8) == .Failed
+}
+
+// Peak of a transient signed-16-bit PCM buffer, scaled for a compact meter.
+// No samples are stored; Android retains only the quantized meter value.
+@export("actwire_pcm_peak")
+pub fn pcm_peak(samples: [i16]) -> u32 {
+    let max_sample = 0u32
+    for sample in samples {
+        let n = sample.to_i32()
+        let mag = (if n < 0 { 0i32 - n } else { n }).to_u32()
+        if mag > max_sample { max_sample = mag }
+    }
+    let scaled = max_sample * 400u32 / 32768u32
+    if scaled > 100u32 { 100u32 } else { scaled }
+}
+
+test "meter detects quiet and full-scale sound without i16 overflow" {
+    assert pcm_peak([0i16, 0i16]) == 0u32
+    assert pcm_peak([819i16, -819i16]) == 9u32
+    assert pcm_peak([-32768i16, 32767i16]) == 100u32
+}

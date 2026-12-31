@@ -1,0 +1,87 @@
+namespace actwire.core
+
+/// Platform-neutral capture lifecycle. Preview never signifies active recording.
+@derive(Copy, Eq, Show)
+pub enum Phase {
+    Idle
+    Preview
+    Requesting
+    Listening
+    Processing
+    Failed
+}
+
+pub struct Listener {
+    pub phase: Phase
+    pub epoch: u64
+}
+
+pub fn Listener.new() -> Listener {
+    Listener { phase: .Idle, epoch: 0 }
+}
+
+/// The platform must ask for OS permission and actually start capture before reporting Listening.
+pub fn Listener.request(mut l: Listener) -> u64 {
+    l.epoch += 1
+    l.phase = .Requesting
+    l.epoch
+}
+
+/// Explicit simulated indicator demo, with no microphone access.
+pub fn Listener.toggle_preview(mut l: Listener) {
+    if l.phase == .Idle || l.phase == .Failed {
+        l.epoch += 1
+        l.phase = .Preview
+    } else if l.phase == .Preview {
+        l.cancel()
+    }
+}
+
+pub fn Listener.capture_started(mut l: Listener, epoch: u64) -> bool {
+    if l.epoch != epoch || l.phase != .Requesting { return false }
+    l.phase = .Listening
+    true
+}
+
+pub fn Listener.capture_stopped(mut l: Listener, epoch: u64) -> bool {
+    if l.epoch != epoch || l.phase != .Listening { return false }
+    l.phase = .Processing
+    true
+}
+
+pub fn Listener.complete(mut l: Listener, epoch: u64) -> bool {
+    if l.epoch != epoch || l.phase != .Processing { return false }
+    l.cancel()
+    true
+}
+
+pub fn Listener.fail(mut l: Listener, epoch: u64) -> bool {
+    if l.epoch != epoch { return false }
+    if l.phase == .Idle || l.phase == .Preview || l.phase == .Failed { return false }
+    l.phase = .Failed
+    true
+}
+
+/// Host is responsible for stopping/releasing capture before or with cancellation.
+pub fn Listener.cancel(mut l: Listener) {
+    l.epoch += 1
+    l.phase = .Idle
+}
+
+pub fn Listener.label(l: Listener) -> str {
+    match l.phase {
+        .Idle => "Idle",
+        .Preview => "Listening preview",
+        .Requesting => "Starting microphone",
+        .Listening => "Listening",
+        .Processing => "Processing",
+        .Failed => "Microphone unavailable"
+    }
+}
+
+/// Smooth deterministic 1.2 s pulse. The host supplies monotonic elapsed time.
+pub fn pulse(elapsed_ms: u64) -> f32 {
+    let t = (elapsed_ms % 1200).to_f32() / 600.0
+    let x = if t <= 1.0 { t } else { 2.0 - t }
+    x * x * (3.0 - 2.0 * x)
+}

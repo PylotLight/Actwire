@@ -1,0 +1,130 @@
+namespace actwire.android
+
+extern service Bridge {
+    fn register(vm: u64) -> i32 = "actwire_android_register";
+}
+
+@export("JNI_OnLoad")
+pub fn load(vm: u64, reserved: u64) -> i32 needs { Bridge } {
+    let _ = reserved
+    Bridge.register(vm)
+}
+
+// The service posts a phase and a 0–100 level only. No raw microphone data arrives in the UI.
+const STATUS_EVENT: i32 = 1001
+
+@derive(Copy, Eq)
+enum Msg { Noop }
+
+@derive(Copy)
+struct Status {
+    phase: actwire.core.Phase = .Idle
+    level: f32 = 0.0
+    pulse: f32 = 0.0
+}
+
+struct SurfaceSession {
+    surface: ui.android.Surface<Msg>
+    status: Status
+}
+
+fn active(p: actwire.core.Phase) -> bool {
+    p == .Listening || p == .Preview || p == .Requesting || p == .Processing
+}
+
+fn draw(s: Status, mut v: ui.View<Msg>) {
+    let ink = if s.phase == .Failed { ui.Color.srgb(255u8, 190u8, 95u8, 1.0) } else { ui.Color.srgb(240u8, 249u8, 252u8, 1.0) }
+    let panel = v.style(ui.Style {
+        bg: .Some(ui.Color.srgb(20u8, 18u8, 25u8, 0.94)),
+        border: .Some(ui.Color.srgb(170u8, 82u8, 96u8, 0.58)),
+        border_w: 1.0,
+        radius: 30.0,
+        pad: ui.Insets.all(8.0),
+    })
+    let text = v.style(ui.Style { color: .Some(ink), font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD) })
+    let l = actwire.core.Listener { phase: s.phase, epoch: 0u64 }
+    let label = l.label()
+    v.row("chip", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 12.0, style: panel }) { mut v =>
+        v.canvas("drop", ui.Size { w: 44.0, h: 44.0 }) { mut c, _ =>
+            let center = ui.canvas.Pt.new(22.0, 24.0)
+            // A small ruby drop under a breathing ring: idle has no animation.
+            let halo = if active(s.phase) { 0.38 + 0.35 * s.pulse } else { 0.20 }
+            let radius = if active(s.phase) { 17.0 + s.pulse * 2.0 } else { 17.0 }
+            let ruby = ui.Color.srgb(226u8, 35u8, 75u8, 1.0)
+            let glint = ui.Color.srgb(255u8, 129u8, 148u8, 1.0)
+            let ring = ui.canvas.StrokeStyle { width: 1.5, ink: ui.Color.srgb(255u8, 75u8, 108u8, halo), caps: ui.CAP_ROUND }
+            c.arc(center, radius, 0.0, 6.28318, ring)
+            c.tri_solid(ui.canvas.Pt.new(22.0, 8.0), ui.canvas.Pt.new(11.0, 26.0), ui.canvas.Pt.new(33.0, 26.0), ruby, 0u32)
+            c.arc(ui.canvas.Pt.new(22.0, 25.0), 5.5, 0.0, 6.28318, ui.canvas.StrokeStyle { width: 11.0, ink: ruby })
+            c.line(ui.canvas.Pt.new(17.5, 19.5), ui.canvas.Pt.new(15.8, 24.2), ui.canvas.StrokeStyle { width: 2.0, ink: glint, caps: ui.CAP_ROUND })
+            if s.phase == .Listening && s.level > 0.0 {
+                c.ring(center, 20.0, -1.5708, 4.71238, s.level, ui.canvas.StrokeStyle { width: 2.0, ink: glint, caps: ui.CAP_ROUND })
+            }
+        }
+        v.text("state", label, text)
+    }
+}
+
+fn on(mut s: Status, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    let _ = s
+    let _ = msg
+    move cmds
+}
+
+@export("blood_android_open")
+pub fn open_surface(snapshot: [u8]) -> u64 {
+    let _ = snapshot
+    let session = SurfaceSession { surface: ui.android.Surface.new<Msg>(256u64, .Dark), status: Status {} }
+    session.surface.inner.window.set_frame_rate(.Low)
+    match std.hot.try_box_new(move session) {
+        .Ok(handle) => handle
+        .Err(_) => 0u64
+    }
+}
+
+@export("blood_android_close")
+pub fn close_surface(handle: u64) -> bool {
+    std.hot.try_box_drop<SurfaceSession>(handle)
+}
+
+@export("blood_android_event")
+pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now: u64, reduce_motion: bool, text: [u8]) -> u32 {
+    let session = match std.hot.try_box_take<SurfaceSession>(handle) {
+        .Some(value) => move value
+        .None => { return 0u32 }
+    }
+    let ev = ui.engine.HostEvent { kind, mods, a, b, t_ns: now }
+    if kind == ui.android.EV_EXTERNAL && a == STATUS_EVENT && text.len() == 2u64 {
+        session.status.phase = phase_from_code(text[0u64])
+        let level = text[1u64]
+        session.status.level = if level > 100u8 { 1.0 } else { level.to_f32() / 100.0 }
+        session.surface.inner.window.invalidate()
+    } else {
+        ui.android.route_with(mut session.surface.inner.window, mut session.status, ev, draw, on)
+    }
+    let animated = active(session.status.phase) && !reduce_motion
+    if kind == ui.engine.EV_TICK {
+        if animated {
+            session.status.pulse = actwire.core.pulse(now / 1000000u64)
+            session.surface.inner.window.invalidate()
+        } else {
+            session.status.pulse = 0.0
+        }
+        provide { ui.WindowHost } {
+            session.surface.frame_with(session.status, handle, draw)
+        }
+    }
+    let flags = provide { ui.AndroidViewHost } { session.surface.view_requests(handle, 0u32, false) }
+    std.hot.box_put(handle, move session)
+    if animated { flags | ui.android.REQ_WANTS_FRAME } else { flags }
+}
+
+// A recording is never restored after recreation. Service state is authoritative.
+@export("blood_android_snapshot")
+pub fn snapshot_surface(handle: u64, mut out: [u8]) -> u64 {
+    let _ = handle
+    let _ = out
+    0u64
+}
+
+pub fn main() {}

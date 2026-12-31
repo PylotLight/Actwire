@@ -1,0 +1,23 @@
+# M0 validation ledger
+
+31 December 2026, Linux x86_64 cloud build environment. Official Blood 0.0.28 compiler installed; workspace package lock resolved and pinned. No Xcode or physical Android device connected. This is not an APK or Mac-release qualification.
+
+| Check | Result |
+|---|---|
+| `blood check` (entire workspace) | Passed |
+| `blood test pkg/core --engine vm` | 5/5 passed |
+| `blood test apps/macos --engine vm` | 1/1 passed |
+| `blood test apps/android --engine vm` | 2/2 passed |
+| Separate `experiments/hematite` VM tests | 2/2 passed |
+| Mac target LLVM IR (macos-arm64) | Emitted successfully, 75 shards; no Apple SDK link |
+| Android target LLVM IR (android-arm64) | Emitted successfully, 73 shards; expected JNI/C-ABI symbols present; no NDK link |
+| Shell build script syntax and manifest XML / Info.plist parse | Passed |
+| Android upstream BloodView Java host (SDK 35, ECJ with temporary R stub and JRE lambda classpath shim) | Passed, source-only |
+| Actwire-owned Kotlin platform host (Kotlin 2.2.21, JVM target 1.8, SDK 35) | Passed clean classpath compilation; three Android deprecation warnings |
+| Kotlin + upstream Java + stdlib D8 8.10.21 (min API 28) | DEX compilation passed; ten static JNI method descriptors match registration |
+| Android JNI bridge C syntax against OpenJDK JNI headers, strict warnings | Passed, no NDK link |
+| Android missing-SDK exit | Correctly exits nonzero |
+
+Native `blood test` on host initially refused because Clang is not installed; VM is a real execution test, not native machine code. Apple app linking/signing and permission/shortcut/window behaviour still need the actual Mac. Android native linking, full APK packaging/signing, install, capture/overlay lifecycle and GPU operation still need the Android SDK/NDK and a physical ARM64 device. Before claiming the POC is usable, run the platform-specific manual tests in the relevant app README.
+
+No cloud credentials, private inputs, model weights, binaries, build caches or signing keys are shipped. No CI workflow is added.

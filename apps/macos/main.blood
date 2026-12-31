@@ -1,0 +1,176 @@
+namespace actwire.macos
+
+const W: f32 = 320.0
+const H: f32 = 64.0
+const TOGGLE: u32 = 1
+const QUIT: u32 = 2
+const READY_NS: u64 = 1600000000
+
+@derive(Copy)
+struct Indicator {
+    phase: actwire.core.Phase
+    pulse: f32
+    alt: bool
+}
+
+fn draw(s: Indicator, mut v: ui.View<u8>) {
+    let active = s.phase == .Preview
+    let body = v.style(ui.Style {
+        bg: .Some(ui.Color.srgb(19, 21, 30, 0.90)),
+        border: .Some(ui.Color.srgb(105, 42, 56, 0.92)),
+        border_w: 1.0,
+        radius: 16.0,
+        pad: ui.Insets.xy(12.0, 8.0),
+    })
+    let title = v.style(ui.Style {
+        color: .Some(ui.Color.srgb(249, 245, 247, 1.0)),
+        font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD),
+    })
+    let sub = v.style(ui.Style {
+        color: .Some(ui.Color.srgb(188, 177, 189, 1.0)),
+        font: ui.Font.sized(11.0, ui.FACE_REGULAR),
+    })
+    let stop = v.style(ui.Style {
+        color: .Some(ui.Color.srgb(252, 176, 189, 1.0)),
+        font: ui.Font.sized(12.0, ui.FACE_SEMIBOLD),
+    })
+    v.row("indicator", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 12.0, style: body }) { mut v =>
+        v.system_symbol("drop", "drop.fill", 36.0, 25.0, 2u8, ui.IconTint.Color {
+            color: ui.Color.srgb(240, 55, 84, 0.70 + 0.30 * s.pulse)
+        })
+        v.canvas_static("wave", ui.Size { w: 24.0, h: 28.0 }) { mut c =>
+            let q = if active { s.pulse } else { 0.0 }
+            let ink = ui.Color.srgb(241, 84, 111, 0.52 + 0.48 * q)
+            let st = ui.canvas.StrokeStyle { width: 3.0, ink, caps: ui.CAP_ROUND }
+            let hi = 4.0 + 8.0 * q
+            let lo = 4.0 + 5.0 * (1.0 - q)
+            c.line(ui.canvas.Pt.new(4.0, 14.0 - hi * 0.65), ui.canvas.Pt.new(4.0, 14.0 + hi * 0.65), st)
+            c.line(ui.canvas.Pt.new(12.0, 14.0 - hi), ui.canvas.Pt.new(12.0, 14.0 + hi), st)
+            c.line(ui.canvas.Pt.new(20.0, 14.0 - lo * 0.65), ui.canvas.Pt.new(20.0, 14.0 + lo * 0.65), st)
+        }
+        v.col("copy", ui.Box { w: .Hug, gap: 4.0 }) { mut v =>
+            v.text("state", if active { "Listening preview" } else { "Actwire ready" }, title)
+            v.text("description", if active { "No microphone capture" } else if s.alt { "Ctrl+Shift+F8" } else { "Ctrl+Option+Space" }, sub)
+        }
+        v.space()
+        v.text("action", if active { "Stop" } else { "Start" }, stop)
+    }
+}
+
+fn position(mut sh: ui.Window) needs { ui.WindowHost } {
+    let dm_opt: Option<ui.DisplayMetrics> = match sh.display_at_pointer() {
+        .Some(dm) => .Some(dm),
+        .None => sh.window_display(),
+    }
+    let .Some(dm) = dm_opt else { return }
+    let area = dm.visible_rect()
+    let x = area.x + (area.w - W) * 0.5
+    let y = if dm.top_left_origin() { area.y + 12.0 } else { area.y + area.h - H - 12.0 }
+    let _ = sh.set_panel_origin(x, y)
+}
+
+fn inside(e: ui.engine.HostEvent) -> bool {
+    e.a >= 0 && e.b >= 0 && e.a.to_f32() < W * 16.0 && e.b.to_f32() < H * 16.0
+}
+
+fn run() -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Env, std.sys.Stdio } {
+    // The core is intentionally in Preview until a real capture adapter starts successfully.
+    // No microphone is opened by this POC.
+    let listener = actwire.core.Listener.new()
+    let alt = std.sys.Env.var("ACTWIRE_HOTKEY") == .Some("f8")
+    let main_vk = if alt { 100u32 } else { 49u32 }
+    let main_mods = if alt { ui.Mods { ctrl: true, shift: true } } else { ui.Mods { ctrl: true, opt: true } }
+
+    let sh = ui.Window.open(W, H, "Actwire", ui.tokens.Theme.Dark, .OverlayHud { start_hidden: true })
+    if !sh.is_open() {
+        std.sys.Stdio.eprintln("Actwire: could not open native overlay")
+        return 2u8
+    }
+    defer sh.close()
+    let _ = sh.set_window_level(.Status)
+    if !sh.register_hotkey(TOGGLE, main_vk, main_mods) {
+        std.sys.Stdio.eprintln("Actwire: shortcut unavailable; try ACTWIRE_HOTKEY=f8")
+        return 3u8
+    }
+    defer { let _ = sh.unregister_hotkey(TOGGLE) }
+    let quit_ok = sh.register_hotkey(QUIT, 49u32, ui.Mods { ctrl: true, opt: true, shift: true })
+    if !quit_ok {
+        std.sys.Stdio.eprintln("Actwire: quit shortcut unavailable; stop from Terminal with Ctrl+C")
+    }
+    defer { if quit_ok { let _ = sh.unregister_hotkey(QUIT) } }
+    std.sys.Stdio.eprintln(if alt { "Actwire: Ctrl+Shift+F8 toggles preview" } else { "Actwire: Ctrl+Option+Space toggles preview" })
+    std.sys.Stdio.eprintln("Ctrl+Option+Shift+Space quits. No microphone capture.")
+
+    let scene = ui.Scene.open<u8>(32u64, W, H)
+    defer scene.close()
+    scene.prefer(.Instant)
+    let ev: [ui.engine.HostEvent; 32] = [ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0i32, b: 0i32, t_ns: 0u64 }; 32]
+    let first = std.sys.Clock.now()
+    let began = first
+    let ready_until = first + READY_NS
+    let visible = true
+    let dirty = true
+    let drew_at: u64 = 0
+    let left_down = false
+    position(mut sh)
+    sh.set_visible(true)
+
+    // Render while visible. Idle has no animation / GPU wake; wait on the native event queue.
+    loop {
+        let now = std.sys.Clock.now()
+        if listener.phase == .Idle && ready_until != 0u64 && now >= ready_until {
+            ready_until = 0u64
+        }
+        let should_show = listener.phase == .Preview || ready_until != 0u64
+        if should_show != visible {
+            if should_show { position(mut sh) }
+            sh.set_visible(should_show)
+            visible = should_show
+            dirty = should_show
+        }
+        if visible && (dirty || sh.has_pending_submit() || (listener.phase == .Preview && now - drew_at >= 33000000u64)) {
+            let p = if listener.phase == .Preview { actwire.core.pulse((now - began) / 1000000u64) } else { 0.0 }
+            scene.invalidate()
+            let kind = scene.step_host_with(Indicator { phase: listener.phase, pulse: p, alt }, mut sh, draw)
+            if !(kind is ui.engine.FrameKind.Idle) || sh.has_pending_submit() {
+                let _ = sh.present(mut scene, kind, false)
+            }
+            dirty = false
+            drew_at = now
+        }
+        let wait_ms = if listener.phase == .Preview { 33u64 } else if visible { 100u64 } else { 86400000u64 }
+        let n = sh.poll(wait_ms, mut ev)
+        let quit = for i in 0..n {
+            let e = ev[i]
+            if e.kind == ui.engine.EV_QUIT || (e.kind == ui.engine.EV_HOTKEY && e.a == QUIT.to_i32()) {
+                break true
+            }
+            let trigger = e.kind == ui.engine.EV_HOTKEY && e.a == TOGGLE.to_i32()
+            let click = e.kind == ui.engine.EV_UP && ui.engine.button_from_mods(e.mods) == .Left && left_down && inside(e)
+            if e.kind == ui.engine.EV_DOWN && ui.engine.button_from_mods(e.mods) == .Left {
+                left_down = visible && inside(e)
+            }
+            if e.kind == ui.engine.EV_UP && ui.engine.button_from_mods(e.mods) == .Left { left_down = false }
+            if trigger || click {
+                listener.toggle_preview()
+                began = std.sys.Clock.now()
+                ready_until = 0u64
+                left_down = false
+                dirty = true
+            }
+        } else { false }
+        if quit { break }
+    }
+    listener.cancel()
+    0u8
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        if !(std.os.target() is .MacOs) {
+            std.sys.Stdio.eprintln("Actwire macOS POC requires Apple Silicon macOS")
+            return 2u8
+        }
+        provide { ui.WindowHost } { run() }
+    }
+}

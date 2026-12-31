@@ -25,3 +25,20 @@ replay_pid*
 
 # Kotlin Gradle plugin data, see https://kotlinlang.org/docs/whatsnew20.html#new-directory-for-kotlin-data-in-gradle-projects
 .kotlin/
+
+# Actwire / Blood
+.DS_Store
+.blood/
+build/
+target/
+dist/
+*.app/
+*.apk
+*.aab
+*.dmg
+*.so
+*.dylib
+*.jks
+*.keystore
+local.properties
+.env

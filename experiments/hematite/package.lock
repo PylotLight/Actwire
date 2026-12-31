@@ -1,0 +1,31 @@
+Lock {
+  deps: [
+    LockedDep {
+      name: "blas"
+      url: "https://github.com/anomalyco/blood.git"
+      version: "0.1.0"
+      ref: "refs/tags/v0.0.28"
+      commit: "c3b7430d145ebedb7248e0b92a86780d14c8c211"
+      hash: "blake3:35abf776756f74d1719c04091f45791fe4f1817b4aa3fd82104c72910e756653"
+      path: "pkg/blas"
+    }
+    LockedDep {
+      name: "hematite"
+      url: "https://github.com/desboisGIT/hematite"
+      version: "0.4.0"
+      ref: "refs/tags/v0.4.0"
+      commit: "39b2628f3f0e8ae77a84c686971f5cdce614cb75"
+      hash: "blake3:4f376863eb48e8c51f304832d770f049925dd92204b492ee6dfd6705ad080d54"
+      deps: ["blas", "linalg"]
+    }
+    LockedDep {
+      name: "linalg"
+      url: "https://github.com/gamenerds/blood-numerics.git"
+      version: "0.3.2"
+      ref: "refs/tags/v0.3.2"
+      commit: "bb0550f98efcd21c3e5ef5ea27957b8ca7c08a3f"
+      hash: "blake3:0cf9a4e90a2a2b7face2fe19880e03f2e5eb61816daa478881df1520d81a2703"
+      path: "linalg"
+    }
+  ]
+}

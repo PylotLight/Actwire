@@ -1,0 +1,59 @@
+namespace actwire.core
+
+test "preview is not recording and can be cancelled" {
+    let l = Listener.new()
+    l.toggle_preview()
+    assert l.phase == .Preview
+    assert l.label() == "Listening preview"
+    assert !l.capture_started(l.epoch)
+    l.toggle_preview()
+    assert l.phase == .Idle
+}
+
+test "only a successful host capture start activates listening" {
+    let l = Listener.new()
+    let epoch = l.request()
+    assert l.phase == .Requesting
+    assert !l.capture_started(epoch + 1)
+    assert l.capture_started(epoch)
+    assert l.phase == .Listening
+    assert !l.capture_started(epoch)
+    assert l.capture_stopped(epoch)
+    assert l.phase == .Processing
+    assert l.complete(epoch)
+    assert l.phase == .Idle
+}
+
+test "cancel rejects stale callbacks after a new request" {
+    let l = Listener.new()
+    let first = l.request()
+    l.cancel()
+    let second = l.request()
+    assert first != second
+    assert !l.capture_started(first)
+    assert !l.fail(first)
+    assert l.phase == .Requesting
+    assert l.capture_started(second)
+}
+
+test "permission failure never claims microphone use" {
+    let l = Listener.new()
+    assert !l.fail(0)
+    let epoch = l.request()
+    assert l.fail(epoch)
+    assert l.phase == .Failed
+    assert !l.capture_started(epoch)
+    l.cancel()
+    assert l.phase == .Idle
+}
+
+test "pulse is bounded, smooth and periodic" {
+    assert pulse(0) == 0.0
+    assert pulse(600) == 1.0
+    assert pulse(1200) == 0.0
+    for ms in 0..1200 {
+        let v = pulse(ms)
+        assert v >= 0.0 && v <= 1.0
+        assert pulse(ms + 1200) == v
+    }
+}

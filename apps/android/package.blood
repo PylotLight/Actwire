@@ -1,0 +1,30 @@
+Package {
+    name: "actwire.android"
+    entry: "actwire.android.main"
+    src: "src"
+    caps: []
+    deps: [
+        Dep { name: "actwire.core" },
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] },
+        Dep { name: "ui.android", source: .Blood, allow_ffi: true },
+    ]
+    ffi: Ffi {
+        symbols: [
+            "JNI_OnLoad", "actwire_android_register", "blood_android_open", "blood_android_close", "blood_android_event", "blood_android_snapshot",
+            "actwire_listener_open", "actwire_listener_close", "actwire_listener_request", "actwire_listener_started", "actwire_listener_stopped", "actwire_listener_complete", "actwire_listener_fail", "actwire_listener_cancel", "actwire_listener_phase", "actwire_pcm_peak",
+        ]
+        common: Link {
+            c_sources: [
+                "host/listener_jni.c",
+                "build/native/android/host/native_activity.c",
+                "build/native/android/host/vulkan_android.c",
+                "build/native/android/host/vulkan_text_android.c",
+                "build/native/android/host/text_android.c",
+                "build/native/android/host/text_atlas_android.c",
+            ]
+            include_dirs: ["build/native/android", "build/native"]
+            c_flags: ["-std=c23", "-DBLOOD_ANDROID_VIEW"]
+            libs: ["android", "log", "m", "dl"]
+        }
+    }
+}

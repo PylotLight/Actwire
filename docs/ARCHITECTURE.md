@@ -1,0 +1,58 @@
+# Actwire: platform-neutral voice and action engine
+
+Status: architecture and M0 proof of concept, 31 December 2026. Pin Blood **0.0.28**. Personal sideloaded app and native Mac utility, not a store release. M0 must not imply that ASR, action execution, LLMs or arbitrary cross-app automation are already implemented. Mac implements the real trigger and animated preview without recording; Android implements an explicitly enabled capture/level-meter path. Neither device runtime is certified until its manual smoke test.
+
+## Product
+
+Actwire is a quick local control layer rather than an LLM chat UI. Trigger a small, non-activating listening indicator from a global shortcut or Android control. Show the same idle/request/listening/processing/failure vocabulary on both platforms. Stop is always available. No model, account or network is needed to exercise the shell.
+
+```mermaid
+flowchart TB
+  MAC[macOS hotkey / menu bar] --> CORE[Blood session core]
+  AND[Android activity / explicit overlay] --> CORE
+  CAR[Future Android Auto microphone adapter] -.-> CORE
+  CORE --> CAP[Native capture adapters]
+  CAP --> ASR[BloodASR streaming + VAD]
+  ASR --> COMMAND[Command grammar and action ranker]
+  COMMAND --> |unambiguous| ACTION[Typed proposal]
+  COMMAND --> |harder request| DEC[Optional d1 / generative planner]
+  DEC --> ACTION
+  ACTION --> GATE[Permission, confirmation, current UI generation]
+  GATE --> MACAX[Apple AX / intents]
+  GATE --> ANDAX[Android AX / intents]
+  MACAX --> OBSERVE[Observe resulting state]
+  ANDAX --> OBSERVE
+  OBSERVE --> CORE
+```
+
+Solid layer separation is the goal; diagram includes future work only. In M0 the actual shared core is `pkg/core`, and platform shells own OS lifecycle and capture. No generic action tool or model backend is enabled.
+
+### Session contract
+
+`Listener.request()` produces a new epoch and Requesting state. A host may report actual mic capture started for this epoch, transitioning to Listening. Permission denial, interrupted startup or stop must not be reported as Listening. Stop releases native capture (host responsibility), then reports Processing or Idle; preview is a distinct state and never opens a microphone. Late callbacks with older epoch are rejected. Host UI should serialize calls on its event loop; use bounded queues for worker events. Idle has no periodic rendering. All persistent microphone activation is explicit; no always-on audio logger. With no model hooked up, audio is discarded.
+
+### Shared repository boundaries
+
+- `pkg/core/` : deterministic state, session epochs, animation phase; no OS or FFI.
+- `apps/macos/` : Apple ARM64 shell, window and global shortcut, native capture. Future AppKit + AXUIElement / NSWorkspace / ScreenCaptureKit adapter. Prefer direct AX actions, only use CGEvent fallback with foreground/user approval as needed. Avoid relying on undocumented private APIs.
+- `apps/android/` : ARM64 APK, Blood native surface with Vulkan where practical; narrow Kotlin Android host for Activity, Service, notification and overlay lifecycle, microphone, and later AccessibilityService. Native C/JNI binds the ABI; use Blood for state/ui/inference. Upstream BloodView has its own Java/C host code. Avoid new handwritten Java; generated DEX adapters (Bone Native) may be evaluated after parity, not required for the POC. System permissions are never bypassed. The NDK and Java runtime are platform plumbing, not an excuse for non-Blood application logic.
+- Future `pkg/screen/` : normalized app/window/node observations, semantic labels, roles, bounds, enabled state and generational references. Sensitive/protected fields redacted. No full-screen polling.
+- Future `pkg/actions/` : finite action proposals, observe/act/verify with explicit postconditions, cancel and timeout. Use native intents before GUI steps when permitted.
+- Future `pkg/speech/` : 16k mono capture -> VAD -> BloodASR, final transcripts (no actions from partials).
+- Future `pkg/decision/` and `experiments/training/` : rank live candidates, calibrated abstain, optional larger decision/LLM. See [models](MODELS.md).
+- Future `pkg/skills/` and `pkg/mcp/` : bounded user-authored workflows and opt-in local external agent API. No remote listener by default.
+
+### Interaction constraints
+
+Foreground/visible user trigger first. Capture stops on cancel, permission revoke, session interruption, route loss or host shutdown; enforce a maximum duration. Display the state accurately, don't show pretend transcripts. Avoid global shortcut conflicts with Inkfish (Option-Space) and Dropfish (Control-backtick). Respect reduce motion, use status text + mic symbol in addition to red pulse. No overlay above permission prompts or lock screens; no hiding OS privacy indicators. Use low-power event-driven wake, no idle busy loop. Use an accessible stop button, not color alone. Only activate hardware when needed.
+
+### Milestones
+
+1. **M0 native shell:** both apps build, install/start, trigger, stop and report truthful capture states. Shared 0.0.28 core tests. Actual Mac and ARM Android device smoke check required before declaring support.
+2. **M1 speech:** port/reuse BloodASR with baseline ARM64 and dot-product kernels, local offline weights with digest/licence. Measure ASR finalization after release. English initially, then multilingual. On-device input/output route tests.
+3. **M2 action surface:** Apple AX + Android AccessibilityService weakly coupled adapters, direct app intents, normalized snapshot and one-step verification. No passwords, protected surfaces, auto-permission changes or lock-screen actions. Secure screen data is unavailable, not an invitation to bypass.
+4. **M3 fast decision:** rule matcher first, supervised feature ranker next, abstain if uncertain, app/OS held-out evaluation. Add a "show numbers" escape hatch. Mode-specific vocabulary and user correction.
+5. **M4 skills/assistant:** typed user-initiated task loop, retry budgets, explicit review for consequential actions (communications, deletion, payment, sensitive settings). Optional d1-2B, Blood LLM, local TTS. No auto-start on third-party screen instructions. Prefer public API integrations (Inkfish notes, Wallfish home controls).
+6. **M5 car companion:** separate constrained hands-free use case; see [Android Auto feasibility](ANDROID_AUTO.md). Parked testing only until supported car UX and microphone route are verified.
+
+Targets (not benchmarks): warm direct voice command <=750 ms release-to-action p95; ranker <=50 ms p95; idle effectively zero periodic frame work; no stale actions; low memory; report real device latency, cold start, energy, RSS, capture permissions, thermal behaviour and effect success, not just model accuracy.

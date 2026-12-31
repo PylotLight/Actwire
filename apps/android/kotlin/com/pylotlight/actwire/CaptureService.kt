@@ -1,0 +1,258 @@
+package com.pylotlight.actwire
+
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.graphics.PixelFormat
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.SystemClock
+import android.provider.Settings
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
+import android.widget.Toast
+
+/** Platform-only capture and window lifecycle, after visible-activity opt-in. */
+class CaptureService : Service() {
+    companion object {
+        const val ENABLE = "com.pylotlight.actwire.ENABLE"
+        const val DISABLE = "com.pylotlight.actwire.DISABLE"
+        private const val CHANNEL = "actwire_capture"
+        private const val NOTIFICATION = 73
+        private const val MAX_CAPTURE_MS = 30_000L
+    }
+    private val main = Handler(Looper.getMainLooper())
+    private var handle = 0L
+    private var windows: WindowManager? = null
+    private var chip: StatusChip? = null
+    private var capture: Capture? = null
+    private var foreground = false
+    private var receiverRegistered = false
+    private var shuttingDown = false
+
+    private val screenOff = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == Intent.ACTION_SCREEN_OFF) stopSelf()
+        }
+    }
+    override fun onBind(intent: Intent?): IBinder? = null
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == DISABLE) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (intent?.action != ENABLE) {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        if (foreground) return START_NOT_STICKY
+        if (!Settings.canDrawOverlays(this) ||
+            checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED ||
+            (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+        ) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        try {
+            Native.ensureLoaded()
+            handle = Native.open()
+            check(handle != 0L) { "Blood listener unavailable" }
+            val manager = getSystemService(NotificationManager::class.java)!!
+            manager.createNotificationChannel(NotificationChannel(CHANNEL, "Actwire floating control", NotificationManager.IMPORTANCE_LOW))
+            val n = notification(Native.IDLE)
+            if (Build.VERSION.SDK_INT >= 29) startForeground(NOTIFICATION, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+            else startForeground(NOTIFICATION, n)
+            foreground = true
+            val filter = IntentFilter(Intent.ACTION_SCREEN_OFF)
+            if (Build.VERSION.SDK_INT >= 33) registerReceiver(screenOff, filter, Context.RECEIVER_NOT_EXPORTED)
+            else registerReceiver(screenOff, filter)
+            receiverRegistered = true
+            showChip()
+            update(0)
+        } catch (e: RuntimeException) {
+            startupFailed()
+        } catch (e: LinkageError) {
+            startupFailed()
+        }
+        return START_NOT_STICKY
+    }
+    private fun startupFailed() {
+        Toast.makeText(this, "Cannot start Actwire floating control", Toast.LENGTH_LONG).show()
+        stopSelf()
+    }
+    private fun showChip() {
+        val context = if (Build.VERSION.SDK_INT >= 30)
+            createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null) else this
+        val manager = checkNotNull(context.getSystemService(WindowManager::class.java)) { "Window manager unavailable" }
+        windows = manager
+        val view = StatusChip(context, ::toggle)
+        chip = view
+        view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(view: View) = Unit
+            override fun onViewDetachedFromWindow(view: View) {
+                // A visible stop control is mandatory while recording.
+                if (!shuttingDown) stopSelf()
+            }
+        })
+        val params = WindowManager.LayoutParams(
+            dp(context, 228), dp(context, 64), WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            y = dp(context, 12)
+            title = "Actwire microphone control"
+        }
+        manager.addView(view, params)
+    }
+    private fun dp(context: Context, value: Int) = Math.round(context.resources.displayMetrics.density * value)
+    private fun notification(phase: Int): Notification {
+        val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        val settings = PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java), flags)
+        val stop = PendingIntent.getService(this, 2, Intent(this, CaptureService::class.java).setAction(DISABLE), flags)
+        val detail = when (phase) {
+            Native.LISTENING -> "Listening (max. 30 seconds) — stop any time"
+            Native.REQUESTING -> "Starting microphone"
+            Native.FAILED -> "Microphone unavailable"
+            else -> "Armed; microphone off until you tap the floating chip"
+        }
+        return Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_stat_actwire)
+            .setContentTitle("Actwire").setContentText(detail).setContentIntent(settings)
+            .addAction(R.drawable.ic_stat_actwire, "Disable / stop", stop).setOngoing(true).setOnlyAlertOnce(true).build()
+    }
+    private fun update(level: Int) {
+        if (handle != 0L) chip?.update(Native.phase(handle), level)
+    }
+    private fun updatePhase() {
+        update(0)
+        if (foreground && handle != 0L)
+            getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION, notification(Native.phase(handle)))
+    }
+    private fun toggle() {
+        if (shuttingDown || handle == 0L) return
+        capture?.let { it.requestStop(); return }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            stopSelf()
+            return
+        }
+        val epoch = Native.request(handle)
+        if (epoch == 0L) return
+        val session = Capture(epoch)
+        capture = session
+        updatePhase()
+        Thread(session, "actwire-pcm").start()
+    }
+    override fun onDestroy() {
+        shuttingDown = true
+        capture?.requestStop()
+        capture = null
+        if (handle != 0L) {
+            Native.cancel(handle)
+            Native.close(handle)
+            handle = 0L
+        }
+        chip?.let { try { windows?.removeViewImmediate(it) } catch (_: RuntimeException) {} }
+        chip = null
+        if (receiverRegistered) {
+            unregisterReceiver(screenOff)
+            receiverRegistered = false
+        }
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        foreground = false
+        super.onDestroy()
+    }
+    private inner class Capture(private val epoch: Long) : Runnable {
+        private val lock = Any()
+        @Volatile private var cancelled = false
+        private var record: AudioRecord? = null
+
+        fun requestStop() {
+            cancelled = true
+            synchronized(lock) {
+                record?.let {
+                    if (it.recordingState == AudioRecord.RECORDSTATE_RECORDING)
+                        try { it.stop() } catch (_: IllegalStateException) {}
+                }
+            }
+        }
+
+        override fun run() {
+            var success = false
+            var failure = false
+            val pcm = ShortArray(512)
+            try {
+                val min = AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+                check(min > 0) { "No PCM capture buffer" }
+                val active = synchronized(lock) {
+                    if (cancelled) return
+                    val mic = AudioRecord(MediaRecorder.AudioSource.MIC, 16000, AudioFormat.CHANNEL_IN_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT, maxOf(min * 2, 4096))
+                    record = mic
+                    check(mic.state == AudioRecord.STATE_INITIALIZED) { "Mic unavailable" }
+                    mic.startRecording()
+                    check(mic.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "Mic did not start" }
+                    mic
+                }
+                val started = SystemClock.elapsedRealtime()
+                var last = 0L
+                while (!cancelled && SystemClock.elapsedRealtime() - started < MAX_CAPTURE_MS) {
+                    val read = active.read(pcm, 0, pcm.size, AudioRecord.READ_BLOCKING)
+                    if (read < 0) {
+                        if (cancelled) break
+                        error("PCM read failed")
+                    }
+                    if (read == 0) continue
+                    if (!success) {
+                        success = true
+                        main.post { if (capture === this && handle != 0L && Native.started(handle, epoch)) updatePhase() }
+                    }
+                    val now = SystemClock.elapsedRealtime()
+                    if (now - last >= 80L) {
+                        last = now
+                        val level = Native.peak(pcm, read)
+                        main.post { if (capture === this && handle != 0L) update(level) }
+                    }
+                }
+            } catch (e: RuntimeException) {
+                failure = !cancelled
+            } catch (e: LinkageError) {
+                failure = !cancelled
+            } finally {
+                synchronized(lock) {
+                    record?.let {
+                        try { if (it.recordingState == AudioRecord.RECORDSTATE_RECORDING) it.stop() }
+                        catch (_: IllegalStateException) {}
+                        it.release()
+                    }
+                    record = null
+                }
+                pcm.fill(0)
+                val failed = failure || (!success && !cancelled)
+                val hadCapture = success
+                main.post {
+                    if (capture !== this || handle == 0L) return@post
+                    capture = null
+                    if (failed) Native.fail(handle, epoch)
+                    else if (hadCapture && Native.stopped(handle, epoch)) Native.complete(handle, epoch)
+                    else Native.cancel(handle)
+                    updatePhase()
+                }
+            }
+        }
+    }
+}

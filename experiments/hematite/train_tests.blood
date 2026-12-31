@@ -1,0 +1,63 @@
+namespace actwire_hematite_smoke
+test "automatic gradient for linear model" {
+    provide { blas.Ref } {
+        let g = hematite.Graph.new<f64>()
+        let values: Vec<f64> = [2.0, 3.0]
+        let point = hematite.Tensor.from_vec([2], move values)?
+        let x = g.input(point.view())
+        let loss = g.sum(g.mul(x, x)?)?
+        let slopes = g.gradient(loss, [x])?
+        let slope = g.value(slopes[0])?
+        assert slope.get([0])? == 4.0
+        assert slope.get([1])? == 6.0
+    }
+}
+
+/// Toy numeric candidate-ranking experiment. Synthetic inputs only, not user data.
+/// A deliberately simple three-feature squared loss exercises real training.
+test "fit a tiny candidate ranker with automatic gradients" {
+    provide { blas.Ref } {
+        // Candidate features: exact, semantic, contradictory.
+        let data: Vec<f64> = [
+            1.0, 0.9, 0.0,
+            0.0, 0.9, 0.0,
+            0.0, 0.1, 0.0,
+            1.0, 0.9, 1.0,
+            0.0, 0.7, 1.0,
+            1.0, 0.4, 0.0
+        ]
+        let targets: Vec<f64> = [1.0, 0.8, 0.0, 0.0, 0.0, 0.9]
+        let inputs = hematite.Tensor.from_vec([6, 3], move data)?
+        let desired = hematite.Tensor.from_vec([6, 1], move targets)?
+        let w: Vec<f64> = [0.0, 0.0, 0.0]
+        let first_loss: f64 = 0.0
+        let last_loss: f64 = 0.0
+
+        for epoch in 0..80 {
+            let values = w.clone()
+            let weights = hematite.Tensor.from_vec([3, 1], move values)?
+            let g = hematite.Graph.new<f64>()
+            let x = g.input(inputs.view())
+            let y = g.input(desired.view())
+            let p = g.input(weights.view())
+            let err = g.sub(g.matmul(x, p)?, y)?
+            let loss = g.reduce(g.mul(err, err)?, .Mean)?
+            let value = g.value(loss)?.get([])?
+            if epoch == 0 { first_loss = value }
+            last_loss = value
+            let slopes = g.gradient(loss, [p])?
+            let slope = g.value(slopes[0])?
+            for i in 0..3 {
+                w[i] -= 0.3 * slope.get([i.to_i64(), 0])?
+            }
+        }
+
+        assert last_loss < first_loss * 0.3
+        // Synthetic unseen candidates: matching intent should rank above conflicting.
+        let positive = w[0] + 0.75 * w[1]
+        let conflict = w[0] + 0.75 * w[1] + w[2]
+        let unrelated = 0.05 * w[1]
+        assert positive > conflict
+        assert positive > unrelated
+    }
+}

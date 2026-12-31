@@ -1,0 +1,8 @@
+namespace actwire.macos
+
+test "pointer hit only within the HUD bounds" {
+    assert inside(ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0, b: 0, t_ns: 0u64 })
+    assert inside(ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 5119, b: 1023, t_ns: 0u64 })
+    assert !inside(ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 5120, b: 1024, t_ns: 0u64 })
+    assert !inside(ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: -1, b: 0, t_ns: 0u64 })
+}

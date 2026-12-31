@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+set -euo pipefail
+APP=$(cd "$(dirname "$0")" && pwd)
+ROOT=$(cd "$APP/../.." && pwd)
+BLOOD=${BLOOD:-blood}
+SDK=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
+if [[ -z "$SDK" || ! -d "$SDK" ]]; then
+    echo 'Set ANDROID_HOME to Android SDK (Platform 35, Build Tools 36.0.0, NDK r28c, platform-tools).' >&2
+    exit 1
+fi
+export ANDROID_NDK_HOME=${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-$SDK/ndk/28.2.13676358}}
+if [[ ! -d "$ANDROID_NDK_HOME" ]]; then echo "Missing Android NDK: $ANDROID_NDK_HOME" >&2; exit 1; fi
+JAR="$SDK/platforms/android-35/android.jar"
+TOOLS="$SDK/build-tools/36.0.0"
+for tool in "$JAR" "$TOOLS/aapt2" "$TOOLS/d8" "$TOOLS/zipalign" "$TOOLS/apksigner"; do
+    [[ -e "$tool" ]] || { echo "Missing Android SDK component: $tool" >&2; exit 1; }
+done
+# Kotlin 2.2 bytecode/metadata needs D8/R8 >= 8.10.21.
+if ! "$TOOLS/d8" --version | awk '/^D8 / { split($2, v, "."); if (v[1]>8 || (v[1]==8 && (v[2]>10 || (v[2]==10 && v[3]>=21)))) ok=1 } END { exit !ok }'; then
+    echo 'D8 8.10.21+ is required for Kotlin 2.2; install Android Build Tools 36.0.0.' >&2
+    exit 1
+fi
+KOTLIN_HOME=${KOTLIN_HOME:-}
+if [[ -z "$KOTLIN_HOME" || ! -x "$KOTLIN_HOME/bin/kotlinc" || ! -f "$KOTLIN_HOME/lib/kotlin-stdlib.jar" ]]; then
+    echo 'Set KOTLIN_HOME to the unpacked Kotlin 2.2.21 compiler distribution (kotlinc directory).' >&2
+    exit 1
+fi
+KOTLINC="$KOTLIN_HOME/bin/kotlinc"
+KOTLIN_STDLIB="$KOTLIN_HOME/lib/kotlin-stdlib.jar"
+if ! "$KOTLINC" -version 2>&1 | grep -q 'kotlinc-jvm 2\.2\.21 '; then
+    echo 'Install Kotlin compiler 2.2.21 to match the tested host sources.' >&2
+    exit 1
+fi
+for command in "$BLOOD" javac keytool zip; do
+    command -v "$command" >/dev/null || { echo "Missing command: $command" >&2; exit 1; }
+done
+if ! "$BLOOD" --version | grep -q '^blood 0\.0\.28 '; then
+    echo 'Install/pin Blood 0.0.28; native host and compiler must match.' >&2
+    exit 1
+fi
+BUILD="$APP/build"
+mkdir -p "$BUILD"
+# Use locked, integrity-verified package sources, matching compiler v0.0.28.
+cd "$ROOT"
+"$BLOOD" pkg fetch
+UI=$("$BLOOD" pkg info ui | sed -n 's/^  cached: //p')
+ANDROID_UI=$("$BLOOD" pkg info ui.android | sed -n 's/^  cached: //p')
+[[ -f "$ANDROID_UI/AndroidApp.h" && -f "$UI/ui_host_abi.h" ]] || {
+    echo 'Unable to locate locked ui and ui.android package sources' >&2; exit 1
+}
+mkdir -p "$BUILD/native/android" "$BUILD/native/mac"
+cp "$ANDROID_UI/AndroidApp.h" "$BUILD/native/android/"
+rm -rf "$BUILD/native/android/host"
+cp -R "$ANDROID_UI/host" "$BUILD/native/android/"
+for f in ui_host_abi.h ui_host_abi_gen.h ui_clips.h ui_icons.h ui_ime.h; do cp "$UI/$f" "$BUILD/native/"; done
+cp "$UI/mac/ui_types.h" "$BUILD/native/mac/"
+rm -rf "$BUILD/apk"
+mkdir -p "$BUILD/apk/classes" "$BUILD/apk/lib/arm64-v8a" "$BUILD/apk/gen" "$BUILD/apk/dex"
+"$BLOOD" build actwire.android.main --release --emit cdylib --target android-arm64 -o "$BUILD/apk/lib/arm64-v8a/libactwire.so"
+# Generate R, compile upstream BloodView Java, then the Actwire Kotlin host.
+# D8 packages the Kotlin stdlib with the host; never load it dynamically.
+"$TOOLS/aapt2" compile --dir "$APP/res" -o "$BUILD/apk/res.zip"
+"$TOOLS/aapt2" link -I "$JAR" --manifest "$APP/AndroidManifest.xml" --min-sdk-version 28 --target-sdk-version 35 \
+    --version-code 1 --version-name 0.0.1 --java "$BUILD/apk/gen" -o "$BUILD/apk/unsigned.apk" "$BUILD/apk/res.zip"
+sources=()
+while IFS= read -r -d '' source; do sources+=("$source"); done < <(find "$ANDROID_UI/java" "$BUILD/apk/gen" -name '*.java' -print0)
+javac -source 8 -target 8 -classpath "$JAR" -d "$BUILD/apk/classes" "${sources[@]}"
+kotlin_sources=()
+while IFS= read -r -d '' source; do kotlin_sources+=("$source"); done < <(find "$APP/kotlin" -name '*.kt' -print0)
+"$KOTLINC" -no-jdk -no-stdlib -no-reflect -jvm-target 1.8 \
+    -classpath "$JAR:$KOTLIN_STDLIB:$BUILD/apk/classes" -d "$BUILD/apk/classes" "${kotlin_sources[@]}"
+classes=()
+while IFS= read -r -d '' class; do classes+=("$class"); done < <(find "$BUILD/apk/classes" -name '*.class' -print0)
+"$TOOLS/d8" --release --min-api 28 --lib "$JAR" --output "$BUILD/apk/dex" "${classes[@]}" "$KOTLIN_STDLIB"
+cp "$BUILD/apk/dex/"classes*.dex "$BUILD/apk/"
+(cd "$BUILD/apk" && zip -q unsigned.apk classes*.dex && zip -q -0 unsigned.apk lib/arm64-v8a/libactwire.so)
+"$TOOLS/zipalign" -f -P 16 4 "$BUILD/apk/unsigned.apk" "$BUILD/apk/aligned.apk"
+# Keep a stable local debug key for update installs. Never commit or upload it.
+KEY="$BUILD/actwire-debug.jks"
+if [[ ! -f "$KEY" ]]; then
+    keytool -genkeypair -keystore "$KEY" -storepass android -keypass android -alias actwire-dev \
+        -dname 'CN=Actwire local development' -keyalg RSA -keysize 2048 -validity 3650 >/dev/null
+fi
+"$TOOLS/apksigner" sign --ks "$KEY" --ks-key-alias actwire-dev --ks-pass pass:android --key-pass pass:android --out "$BUILD/Actwire-dev.apk" "$BUILD/apk/aligned.apk"
+"$TOOLS/apksigner" verify --verbose "$BUILD/Actwire-dev.apk"
+"$TOOLS/zipalign" -c -P 16 4 "$BUILD/Actwire-dev.apk"
+printf '\nBuilt %s\n' "$BUILD/Actwire-dev.apk"
