@@ -170,7 +170,8 @@ class ActwireAccessibilityService : AccessibilityService() {
 
     private fun protectedPackage(pkg: String): Boolean = pkg == packageName || EverydayPolicy.blockedPackage(pkg)
     private fun unlocked(): Boolean = current === this && connection != 0L &&
-        getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == false
+        getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == false &&
+        getSystemService(android.os.PowerManager::class.java)?.isInteractive == true
 
     /** The IME may own focus while the underlying app still owns the input
      * field. A focused non-IME system/dialog window remains a hard rejection. */
@@ -292,8 +293,7 @@ class ActwireAccessibilityService : AccessibilityService() {
     /** Retain no AccessibilityNodeInfo beyond the synchronous confirmed click. */
     @Suppress("DEPRECATION")
     private fun scan(target: Control? = null, discovery: Boolean = false, collectBounds: Boolean = false): Scan? {
-        if (current !== this || connection == 0L) return null
-        if (getSystemService(KeyguardManager::class.java)?.isKeyguardLocked != false) return null
+        if (!unlocked()) return null
         val allWindows = windows ?: return null
         var selected: AccessibilityNodeInfo? = null
         var success = false
@@ -617,15 +617,19 @@ class ActwireAccessibilityService : AccessibilityService() {
 
     /** Direct navigation uses the same fresh snapshot and complete target
      * revalidation as physical confirmation, plus a refreshed role gate. */
-    internal fun directNavigation(proposal: ClickProposal): String = dispatchClick(proposal, true)
+    internal fun directNavigation(proposal: ClickProposal, freePoint: (Int, Int) -> Boolean,
+                                  onTapResult: (String) -> Unit): String =
+        dispatchClick(proposal, true, freePoint, onTapResult)
     internal fun confirm(proposal: ClickProposal): String = dispatchClick(proposal, false)
 
     @Suppress("DEPRECATION")
-    private fun dispatchClick(proposal: ClickProposal, direct: Boolean): String {
+    private fun dispatchClick(proposal: ClickProposal, direct: Boolean,
+                              freePoint: ((Int, Int) -> Boolean)? = null,
+                              onTapResult: ((String) -> Unit)? = null): String {
         if (direct && !NavigationPolicy.canDirect(proposal.snapshot, proposal.control, proposal.choice.status == "number"))
             return "Target not eligible for direct click. Nothing clicked."
         if (SystemClock.elapsedRealtime() >= proposal.expiresAt) return "Proposal expired. Nothing clicked."
-        val fresh = scan(proposal.control) ?: return "Screen unavailable or protected. Nothing clicked."
+        val fresh = scan(proposal.control, collectBounds = direct) ?: return "Screen unavailable or protected. Nothing clicked."
         try {
             val node = fresh.selected
             if (fresh.snapshot != proposal.snapshot || node == null) return "Screen changed. Nothing clicked."
@@ -651,11 +655,91 @@ class ActwireAccessibilityService : AccessibilityService() {
                 refreshedNavigation(node, fresh.snapshot.packageName, proposal.control.label) != proposal.control.navigation))
                 return "Target eligibility changed. Nothing clicked."
             val accepted = node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-            return if (accepted) {
-                "Android accepted the click request."
-            } else "Android rejected the click request."
+            if (accepted) {
+                Diagnostics.record(this, "Semantic ACTION_CLICK accepted")
+                return "Android accepted the click request."
+            }
+            Diagnostics.record(this, "Semantic ACTION_CLICK explicitly rejected")
+            // A false result is the only condition that can try a tap. Do not
+            // retry an accepted action, exception or unknown outcome.
+            if (direct && freePoint != null && onTapResult != null)
+                return rejectedTap(proposal, fresh, freePoint, onTapResult)
+            return "Android rejected the click request."
         } catch (_: Exception) {
             return "Click request failed; outcome unverified."
         } finally { fresh.selected?.recycle() }
     }
+    @Suppress("DEPRECATION")
+    private fun rejectedTap(proposal: ClickProposal, before: Scan, freePoint: (Int, Int) -> Boolean,
+                            result: (String) -> Unit): String {
+        fun decline(reason: String): String {
+            Diagnostics.record(this, "Semantic fallback not used • $reason")
+            return "Android rejected the click request. No safe fallback."
+        }
+        if (!unlocked() || proposal.snapshot.fixtureToken != 0L || SystemClock.elapsedRealtime() >= proposal.expiresAt)
+            return decline("expired, fixture or locked")
+        val again = scan(proposal.control, collectBounds = true) ?: return decline("fresh screen unavailable")
+        try {
+            val node = again.selected ?: return decline("target missing")
+            val control = proposal.control
+            val bounds = again.bounds[control.id] ?: return decline("no target bounds")
+            val x = bounds.left + bounds.width / 2
+            val y = bounds.top + bounds.height / 2
+            val consistent = node.refresh() && node.packageName?.toString() == proposal.snapshot.packageName &&
+                node.windowId == proposal.snapshot.windowId && label(node) == control.label &&
+                node.className?.toString().orEmpty() == control.className &&
+                node.viewIdResourceName.orEmpty() == control.viewId &&
+                refreshedNavigation(node, proposal.snapshot.packageName, control.label) == control.navigation
+            val rect = Rect()
+            node.getBoundsInScreen(rect)
+            val currentBounds = ControlBounds(rect.left, rect.top, rect.right, rect.bottom)
+            // Restrict pixel fallback to verified navigation classes or the
+            // Telegram title-only DialogCell semantics. Generic buttons and
+            // unknown message content never receive a coordinate fallback.
+            val known = control.navigation in setOf(NavigationKind.CHAT_ROW, NavigationKind.TAB, NavigationKind.LAUNCHER_TILE) ||
+                telegramRow(node, proposal.snapshot.packageName)
+            val conflict = again.bounds.any { (id, other) ->
+                id != control.id && SemanticTapPolicy.contains(other, x, y)
+            }
+            val direct = NavigationPolicy.canDirect(again.snapshot, control, proposal.choice.status == "number")
+            if (!SemanticTapPolicy.permitted(true, again.snapshot == before.snapshot && again.snapshot == proposal.snapshot,
+                    known, consistent && direct && currentBounds == bounds, before.bounds[control.id], bounds,
+                    unlocked() && freePoint(x,y) && fallbackPointClear(proposal.snapshot.windowId,x,y), conflict))
+                return decline("target identity, bounds, role or exposed point changed")
+            val path = android.graphics.Path().apply { moveTo(x.toFloat(), y.toFloat()) }
+            val gesture = android.accessibilityservice.GestureDescription.Builder()
+                .addStroke(android.accessibilityservice.GestureDescription.StrokeDescription(path,0,60)).build()
+            val sent = dispatchGesture(gesture, object : GestureResultCallback() {
+                override fun onCompleted(gestureDescription: android.accessibilityservice.GestureDescription?) {
+                    Diagnostics.record(this@ActwireAccessibilityService, "Semantic fallback tap completed • app outcome unverified")
+                    result("Navigation tap dispatched. App outcome not verified.")
+                }
+                override fun onCancelled(gestureDescription: android.accessibilityservice.GestureDescription?) {
+                    Diagnostics.record(this@ActwireAccessibilityService, "Semantic fallback tap cancelled • no retry")
+                    result("Navigation tap cancelled; outcome unverified.")
+                }
+            }, android.os.Handler(android.os.Looper.getMainLooper()))
+            if (!sent) return decline("Android rejected gesture")
+            Diagnostics.record(this, "Semantic fallback tap accepted • single gesture")
+            return "Android accepted navigation tap request. Outcome not verified."
+        } finally { again.selected?.recycle() }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun fallbackPointClear(windowId: Int, x: Int, y: Int): Boolean {
+        val all = windows ?: return false
+        try {
+            val app = applicationWindow(all)?.takeIf { it.id == windowId } ?: return false
+            val rect = Rect()
+            app.getBoundsInScreen(rect)
+            if (!rect.contains(x,y)) return false
+            return all.none { other ->
+                other.id != app.id && other.layer >= app.layer && run {
+                    other.getBoundsInScreen(rect)
+                    rect.contains(x,y)
+                }
+            }
+        } finally { all.forEach { it.recycle() } }
+    }
+
 }

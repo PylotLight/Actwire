@@ -78,6 +78,8 @@ class CaptureService : Service() {
     private var hideResult: Runnable? = null
     private var capture: Capture? = null
     private var foreground = false
+    private var armed = false
+    private var screenSuspended = false
     private var receiverRegistered = false
     private var shuttingDown = false
     private var transcript = ""
@@ -86,7 +88,52 @@ class CaptureService : Service() {
     private var activeFixture: CommandTestActivity? = null
     private var stage = ListenerStage.REQUEST
 
-    internal fun isEnabled(): Boolean = foreground && handle != 0L && overlayRoot != null && !shuttingDown
+    internal fun isEnabled(): Boolean = foreground && handle != 0L && armed && !shuttingDown
+    internal fun isSuspended(): Boolean = isEnabled() && screenSuspended
+
+    private fun screenAccessible(): Boolean =
+        getSystemService(android.os.PowerManager::class.java)?.isInteractive == true &&
+            getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == false
+
+    private fun suspendForScreen() {
+        if (!armed || screenSuspended || shuttingDown) return
+        screenSuspended = true
+        Diagnostics.record(this, "Screen locked/off • listener armed, microphone stopped")
+        capture?.requestStop(discardSpeech = true)
+        sequenceCancel?.invoke()
+        media.end()
+        clearUndo()
+        clearProposal()
+        transcript = ""
+        if (handle != 0L) Native.cancel(handle)
+        fixtureOverlayHidden(true)
+        updatePhase()
+        ListenerStartup.enabled()
+    }
+
+    private fun resumeAfterUnlock() {
+        if (!armed || !screenSuspended || shuttingDown || !screenAccessible()) return
+        if (!Settings.canDrawOverlays(this) || !RequiredPermissions.ready(this)) {
+            stage = ListenerStage.PERMISSIONS
+            startupFailed("PermissionRevoked")
+            return
+        }
+        try {
+            // If the platform detached the windows while sleeping, recreate the
+            // idle indicator; never begin PCM or carry a pending action.
+            if (overlayRoot?.isAttachedToWindow != true || edgeGlow?.isAttachedToWindow != true) {
+                disposeOverlay()
+                showChip()
+            }
+            screenSuspended = false
+            transcript = ""
+            fixtureOverlayHidden(activeFixture != null)
+            updatePhase()
+            ListenerStartup.enabled()
+            Diagnostics.record(this, "Screen unlocked • idle ruby restored, microphone off")
+        } catch (e: RuntimeException) { startupFailed(e) }
+        catch (e: LinkageError) { startupFailed(e) }
+    }
 
     private fun at(value: ListenerStage) {
         stage = value
@@ -95,9 +142,15 @@ class CaptureService : Service() {
 
     private val screenOff = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action == Intent.ACTION_SCREEN_OFF) {
-                Diagnostics.record(this@CaptureService, "Screen off • stopping listener")
-                stopSelf()
+            val accessible = when (intent.action) {
+                Intent.ACTION_SCREEN_OFF -> false
+                Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> screenAccessible()
+                else -> return
+            }
+            when (ArmedScreenPolicy.transition(armed && !shuttingDown, screenSuspended, accessible)) {
+                ArmedScreenPolicy.Transition.SUSPEND -> suspendForScreen()
+                ArmedScreenPolicy.Transition.RESTORE_IDLE -> resumeAfterUnlock()
+                ArmedScreenPolicy.Transition.NONE -> Unit
             }
         }
     }
@@ -158,13 +211,18 @@ class CaptureService : Service() {
             handle = Native.open()
             check(handle != 0L) { "Blood listener unavailable" }
             at(ListenerStage.RECEIVER)
-            val filter = IntentFilter(Intent.ACTION_SCREEN_OFF)
+            val filter = IntentFilter(Intent.ACTION_SCREEN_OFF).apply {
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_USER_PRESENT)
+            }
             if (Build.VERSION.SDK_INT >= 33) registerReceiver(screenOff, filter, Context.RECEIVER_NOT_EXPORTED)
             else registerReceiver(screenOff, filter)
             receiverRegistered = true
             showChip()
+            armed = true
             current = this
             CommandTestActivity.current?.let { showFixture(it) }
+            if (!screenAccessible()) suspendForScreen()
             if (!shuttingDown) {
                 update(0)
                 ListenerStartup.enabled()
@@ -239,7 +297,7 @@ class CaptureService : Service() {
             override fun onViewAttachedToWindow(view: View) { root.post { hudPresentation?.relayout() } }
             override fun onViewDetachedFromWindow(view: View) {
                 // A visible stop control is mandatory while recording.
-                if (!shuttingDown) stopSelf()
+                if (!shuttingDown && !screenSuspended && screenAccessible()) stopSelf()
             }
         })
         val params = WindowManager.LayoutParams(
@@ -261,7 +319,8 @@ class CaptureService : Service() {
         edgeGlow?.refreshLayout()
         hudPresentation?.relayout()
     }
-    private fun fixtureOverlayHidden(hidden: Boolean) {
+    private fun fixtureOverlayHidden(requestedHidden: Boolean) {
+        val hidden = requestedHidden || screenSuspended
         edgeGlow?.let { glow ->
             if (hidden) glow.visibility = View.GONE
             else if (handle != 0L) glow.update(Native.phase(handle), lastLevel)
@@ -271,15 +330,16 @@ class CaptureService : Service() {
             if (hidden) params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
             else params.flags = params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
             root.visibility = if (hidden) View.GONE else View.VISIBLE
-            try { windows?.updateViewLayout(root, params) }
+            try { if (root.isAttachedToWindow) windows?.updateViewLayout(root, params) }
             catch (e: RuntimeException) {
+                if (screenSuspended) return@let
                 stage = ListenerStage.FIXTURE
                 startupFailed(e)
             }
         }
     }
     internal fun toggleFixtureFromUi(activity: CommandTestActivity): Boolean {
-        if (!isEnabled() || CommandTestActivity.current !== activity) return false
+        if (!isEnabled() || screenSuspended || !screenAccessible() || CommandTestActivity.current !== activity) return false
         if (activeFixture !== activity) showFixture(activity)
         if (!shuttingDown) toggle()
         return true
@@ -318,7 +378,7 @@ class CaptureService : Service() {
         val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         val settings = PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java), flags)
         val stop = PendingIntent.getService(this, 2, Intent(this, CaptureService::class.java).setAction(DISABLE), flags)
-        val detail = when (phase) {
+        val detail = if (screenSuspended) "Armed; ruby hidden and microphone off until unlocked" else when (phase) {
             Native.LISTENING -> "Listening (max. 10 minutes) — stop any time"
             Native.REQUESTING -> "Preparing local speech model / starting microphone"
             Native.FAILED -> "Local speech or microphone unavailable"
@@ -333,8 +393,10 @@ class CaptureService : Service() {
         if (handle == 0L) return
         lastLevel = level
         val phase = Native.phase(handle)
-        hudPresentation?.update(phase, level, transcript)
-        if (activeFixture == null) edgeGlow?.update(phase, level)
+        if (!screenSuspended) {
+            hudPresentation?.update(phase, level, transcript)
+            if (activeFixture == null) edgeGlow?.update(phase, level)
+        }
         activeFixture?.let { fixture ->
             fixture.captureUpdate(phase, transcript)
             pending?.let { fixture.showProposal(it) }
@@ -346,7 +408,7 @@ class CaptureService : Service() {
             getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION, notification(Native.phase(handle)))
     }
     private fun toggle() {
-        if (shuttingDown || handle == 0L) return
+        if (shuttingDown || handle == 0L || screenSuspended || !screenAccessible()) return
         capture?.let {
             Diagnostics.record(this, "Stop requested by tap")
             it.requestStop(discardSpeech = true); sequenceCancel?.invoke(); return
@@ -361,6 +423,7 @@ class CaptureService : Service() {
         startCapture(SystemClock.elapsedRealtime() + MAX_CAPTURE_MS, 0)
     }
     private fun startCapture(deadline: Long, attempt: Int) {
+        if (screenSuspended || !screenAccessible()) { media.end(); return }
         val epoch = Native.request(handle)
         if (epoch == 0L) { media.end(); return }
         if (attempt == 0) media.begin()
@@ -374,7 +437,7 @@ class CaptureService : Service() {
             if (capture !== session || shuttingDown || handle == 0L) return@postDelayed
             if (!session.isRunning() || SystemClock.elapsedRealtime() >= deadline ||
                 checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED ||
-                getSystemService(android.os.PowerManager::class.java)?.isInteractive != true) {
+                screenSuspended || !screenAccessible()) {
                 Diagnostics.record(this, "Capture $epoch • retry cancelled")
                 media.end()
                 capture = null
@@ -539,13 +602,26 @@ class CaptureService : Service() {
                     }
                 }
             }) {
-                val answer = service.directNavigation(proposal)
+                val session = capture
+                val answer = service.directNavigation(proposal, ::safeTapPoint) { feedback ->
+                    if (session != null && capture === session && session.isRunning() && !screenSuspended && screenAccessible())
+                        reportProposal(feedback)
+                }
                 accepted = answer == "Android accepted the click request."
                 answer
             }
         }
         offer(proposal)
         return false
+    }
+
+    private fun safeTapPoint(x: Int, y: Int): Boolean {
+        if (shuttingDown || screenSuspended || !screenAccessible()) return false
+        val root = overlayRoot ?: return false
+        val location = IntArray(2)
+        root.getLocationOnScreen(location)
+        return root.visibility != View.VISIBLE ||
+            x !in location[0] until (location[0]+root.width) || y !in location[1] until (location[1]+root.height)
     }
 
     private fun selectSpoken(service: ActwireAccessibilityService, snapshot: Snapshot, query: String,
@@ -621,7 +697,7 @@ class CaptureService : Service() {
     }
 
     private fun dispatchFinal(finalText: String, sequenceDone: () -> Unit): Boolean {
-        if (shuttingDown || handle == 0L) return false
+        if (shuttingDown || handle == 0L || screenSuspended || !screenAccessible()) return false
         val command = VoiceCommand.parse(finalText)
         val visualCommand = EverydayPolicy.normLabel(finalText).trimEnd('.', '!', '?') in setOf("scan screen", "scan this screen", "show visual controls")
         if (command == VoiceCommand.Stop) {
@@ -916,7 +992,7 @@ class CaptureService : Service() {
     /** Long-press is an explicit user gesture. Invalidate any queued speech or
      * proposal before opening Actwire itself; keep the armed overlay enabled. */
     private fun openSettingsFromHud() {
-        if (shuttingDown || handle == 0L) return
+        if (shuttingDown || handle == 0L || screenSuspended || !screenAccessible()) return
         Diagnostics.record(this, "Settings opened from ruby hold")
         capture?.requestStop(discardSpeech = true)
         sequenceCancel?.invoke()
@@ -938,6 +1014,7 @@ class CaptureService : Service() {
     }
     private fun cancelProposal() { reportProposal("Cancelled. Nothing clicked.") }
     private fun confirmProposal() {
+        if (screenSuspended || !screenAccessible() || shuttingDown) { clearProposal(); return }
         val visual = pendingVisual
         if (visual != null) { confirmVisual(visual); return }
         val proposal = pending ?: return
@@ -951,9 +1028,23 @@ class CaptureService : Service() {
                 catch (_: Exception) { "Click request failed; outcome unverified." }
         reportProposal(answer)
     }
+    private fun disposeOverlay() {
+        overlayRoot?.let { try { windows?.removeViewImmediate(it) } catch (_: RuntimeException) {} }
+        overlayRoot = null
+        edgeGlow?.let {
+            it.dispose()
+            try { windows?.removeViewImmediate(it) } catch (_: RuntimeException) {}
+        }
+        edgeGlow = null
+        hudPresentation?.dispose()
+        hudPresentation = null
+        proposalPanel = null
+        chip = null
+    }
     override fun onDestroy() {
         Diagnostics.record(this, "Listener service stopped")
         shuttingDown = true
+        armed = false
         media.end()
         clearUndo()
         sequenceCancel?.invoke()
@@ -969,17 +1060,7 @@ class CaptureService : Service() {
             Native.close(handle)
             handle = 0L
         }
-        overlayRoot?.let { try { windows?.removeViewImmediate(it) } catch (_: RuntimeException) {} }
-        overlayRoot = null
-        edgeGlow?.let {
-            it.dispose()
-            try { windows?.removeViewImmediate(it) } catch (_: RuntimeException) {}
-        }
-        edgeGlow = null
-        hudPresentation?.dispose()
-        hudPresentation = null
-        proposalPanel = null
-        chip = null
+        disposeOverlay()
         if (receiverRegistered) {
             unregisterReceiver(screenOff)
             receiverRegistered = false
@@ -1248,7 +1329,7 @@ class CaptureService : Service() {
                         success = true
                         event("Receiving audio")
                         main.post {
-                            if (capture === this && handle != 0L && isRunning() && Native.started(handle, epoch)) {
+                            if (capture === this && handle != 0L && !screenSuspended && screenAccessible() && isRunning() && Native.started(handle, epoch)) {
                                 media.listening()
                                 updatePhase()
                             }
@@ -1336,7 +1417,7 @@ class CaptureService : Service() {
                     clearUndo()
                     capture = null
                     if (failed && !stopRequested && pending == null && pendingVisual == null && attempt < 2 &&
-                        SystemClock.elapsedRealtime() < deadline && !shuttingDown) {
+                        SystemClock.elapsedRealtime() < deadline && !shuttingDown && !screenSuspended && screenAccessible()) {
                         startCapture(deadline, attempt + 1)
                         return@post
                     }

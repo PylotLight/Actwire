@@ -105,6 +105,34 @@ class SettingsActivity : Activity() {
         walkthrough.setOnClickListener { startActivity(Intent(this, OnboardingActivity::class.java)) }
         RubyUi.add(body, setup, 8)
 
+        RubyUi.section(body, "Quick Settings", 24)
+        val tileCard = RubyUi.card(this)
+        RubyUi.add(tileCard, RubyUi.text(this, "Actwire floating control", 16, RubyUi.ink, true))
+        RubyUi.add(tileCard, RubyUi.text(this, "Use the Android Quick Settings tile to arm or disable the ruby. It never turns on the microphone.", 13, RubyUi.secondary), 8)
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            val addTile = RubyUi.button(this, "Add Quick Settings tile")
+            RubyUi.add(tileCard, addTile, 12)
+            addTile.setOnClickListener {
+                try {
+                    getSystemService(android.app.StatusBarManager::class.java)?.requestAddTileService(
+                        android.content.ComponentName(this, FloatingTileService::class.java), "Actwire",
+                        android.graphics.drawable.Icon.createWithResource(this, R.drawable.ic_stat_actwire), mainExecutor
+                    ) { result ->
+                        val message = when (result) {
+                            android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED -> "Actwire tile added."
+                            android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED -> "Actwire tile already added."
+                            else -> "Tile not added. You can add Actwire from Quick Settings Edit."
+                        }
+                        android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                } catch (_: RuntimeException) {
+                    android.widget.Toast.makeText(this, "Open Quick Settings Edit and add Actwire manually.", android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+        RubyUi.add(tileCard, RubyUi.text(this, "Or swipe down twice, edit your tiles, and add Actwire.", 12, RubyUi.muted), 8)
+        RubyUi.add(body, tileCard, 8)
+
         RubyUi.section(body, "Diagnostics", 24)
         val trace = RubyUi.card(this)
         RubyUi.add(trace, RubyUi.text(this, "Verbose matching trace", 16, RubyUi.ink, true))

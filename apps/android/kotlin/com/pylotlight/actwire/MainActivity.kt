@@ -100,7 +100,7 @@ class MainActivity : Activity() {
         RubyUi.add(practice, test, 12)
         test.setOnClickListener { startActivity(Intent(this, CommandTestActivity::class.java)) }
         RubyUi.add(body, practice, 8)
-        RubyUi.add(body, RubyUi.text(this, "Offline English recognition · 10-minute listening limit. No audio or transcript is saved or sent off-device. Notification Stop and screen lock stop capture. No automatic start on boot.", 12, RubyUi.muted), 16)
+        RubyUi.add(body, RubyUi.text(this, "Offline English recognition · 10-minute listening limit. No audio or transcript is saved or sent off-device. Screen lock stops the microphone but keeps the listener armed. Disable stops the service. No automatic start on boot.", 12, RubyUi.muted), 16)
         setContentView(scroll)
         WalkthroughPreferences.maybeOpen(this, state != null)
     }
@@ -129,7 +129,9 @@ class MainActivity : Activity() {
         status.text = when (ListenerStartup.status.run) {
             ListenerRun.OFF -> "Microphone off. Enable the floating ruby."
             ListenerRun.STARTING -> ListenerStartup.status.line().removePrefix("Floating listener: ")
-            ListenerRun.ENABLED -> "Tap the floating ruby to listen or stop. Hold it to open settings."
+            ListenerRun.ENABLED -> if (CaptureService.current?.isSuspended() == true)
+                "Armed · microphone off. Ruby returns after unlock."
+                else "Tap the floating ruby to listen or stop. Hold it to open settings."
             ListenerRun.FAILED -> ListenerStartup.status.line().removePrefix("Floating listener: ")
         }
         val listener = ListenerStartup.status.run

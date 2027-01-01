@@ -29,6 +29,12 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity android:name=".TileEnableActivity" android:label="Enable Actwire" android:exported="false" android:excludeFromRecents="true" />
+        <service android:name=".FloatingTileService" android:label="Actwire" android:icon="@drawable/ic_stat_actwire"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE" android:exported="true">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+            <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="true" />
+        </service>
         <activity android:name=".SettingsActivity" android:label="Actwire settings" android:exported="false" />
         <activity android:name=".OnboardingActivity" android:label="Actwire setup" android:exported="false" />
         <activity android:name=".PermissionsActivity" android:label="Actwire permissions" android:exported="false" />
