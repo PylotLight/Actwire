@@ -203,6 +203,20 @@ class SettingsActivity : Activity() {
             Diagnostics.setTraceEnabled(this, checked)
         }
         RubyUi.add(body, trace, 8)
+        val timings = RubyUi.button(this, "Performance summary", cue = CueEvent.MENU_OPEN)
+        RubyUi.add(body, timings, 12)
+        timings.setOnClickListener {
+            val summary = Diagnostics.timingReport(this)
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Command performance")
+                .setMessage(summary)
+                .setPositiveButton("Done", null)
+                .setNeutralButton("Copy numbers") { _, _ ->
+                    val clipboard = getSystemService(android.content.ClipboardManager::class.java)
+                    clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("Actwire timings", summary))
+                    Toast.makeText(this, "Redacted summary copied.", Toast.LENGTH_SHORT).show()
+                }.show()
+        }
         val diagnostic = RubyUi.button(this, "View diagnostic log", cue = CueEvent.MENU_OPEN)
         RubyUi.add(body, diagnostic, 16)
         diagnostic.setOnClickListener { showDiagnostics() }
