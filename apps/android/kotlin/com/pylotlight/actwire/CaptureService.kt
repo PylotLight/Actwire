@@ -103,7 +103,7 @@ class CaptureService : Service() {
     private fun cue(event: CueEvent) {
         if (screenSuspended || !screenAccessible() || shuttingDown) return
         val active=capture
-        if(active!=null && !CuePreferences.playWhileListening(this)) active.decisionCue(event)
+        if(active!=null) active.decisionCue(event)
         else CueAudio.play(this,event)
     }
 
@@ -1468,6 +1468,10 @@ class CaptureService : Service() {
             Diagnostics.record(this@CaptureService, "Capture $epoch +${SystemClock.elapsedRealtime() - began}ms • $detail")
         }
         private val lock = Any()
+        private val assist = SpeechAssistPreferences.get(this@CaptureService)
+        private val continuity = InputContinuity()
+        private val counters = CaptureCounters()
+        @Volatile private var interrupted: InputInterruption? = null
         @Volatile private var cancelled = false
         @Volatile private var stopRequested = false
         @Volatile private var discard = false
@@ -1504,10 +1508,21 @@ class CaptureService : Service() {
         private fun stopBuffer() = synchronized(bufferLock) { bufferGate.stop(); drainAudio() }
         private var record: AudioRecord? = null
 
+        private fun observeInput(mic: AudioRecord) {
+            if (cancelled) return
+            val route = try { mic.routedDevice?.id } catch (_: RuntimeException) { return }
+            val silenced = try { mic.activeRecordingConfiguration?.isClientSilenced } catch (_: RuntimeException) { null }
+            val reason = continuity.observe(route, silenced) ?: return
+            if (interrupted != null) return
+            interrupted = reason
+            event("Input interrupted • ${reason.name}")
+            requestStop(discardSpeech = true)
+        }
+
         fun requestStop(discardSpeech: Boolean = true) {
             main.post {
                 if (capture === this) {
-                    if (!CuePreferences.playWhileListening(this@CaptureService)) CueAudio.stopPlayback()
+                    CueAudio.stopPlayback()
                     media.end()
                     clearUndo()
                 }
@@ -1567,6 +1582,8 @@ class CaptureService : Service() {
                             check(Native.streamReset(vad, true)) { "Cannot reset neural VAD" }
                             val count = synchronized(bufferLock) { bufferGate.resume() }
                             if (count != null) {
+                                counters.dropped.addAndGet(count.toLong())
+                                counters.overflows.incrementAndGet()
                                 event("Audio backpressure recovered • dropped=$count")
                                 publish("Speech busy · wait for quiet")
                             }
@@ -1615,6 +1632,7 @@ class CaptureService : Service() {
                             }
                             if (!decisionStarted) continue
                             val id = ++speechId
+                            counters.finals.incrementAndGet()
                             val timing = CommandTiming(lastVoice)
                             val endpointUs = (endpointAt - lastVoice) / 1000
                             val finalUs = (finalAt - endpointAt) / 1000
@@ -1623,15 +1641,29 @@ class CaptureService : Service() {
                             val decisionAt = SystemClock.elapsedRealtime()
                             main.post {
                                 try {
+                                    // Final preflight catches a microphone change before dispatch,
+                                    // even if the OEM's routing callback arrived late.
+                                    if (capture === this && !cancelled) {
+                                        synchronized(lock) { record }?.let(::observeInput)
+                                    }
                                     if (capture === this && handle != 0L && !discard && !cancelled && ticket.claim() && gate.accept(id)) {
                                         transcript = "Working · pause"
                                         update(lastLevel)
-                                        val keep = result.isBlank() || CommandTiming.during(timing) {
-                                            dispatchFinal(result) { consumed.countDown() }
+                                        // A deliberate request marker is optional. It is not
+                                        // speaker identification; unprefixed Stop always wins.
+                                        val command = AudioInputPolicy.command(result, assist.prefix,
+                                            assist.prefix && VoiceCommand.parse(result) == VoiceCommand.Stop)
+                                        val ignored = command == null && result.isNotBlank()
+                                        if (ignored) {
+                                            counters.prefixBlocked.incrementAndGet()
+                                            event("Final ignored • explicit Actwire marker missing")
+                                        }
+                                        val keep = command == null || CommandTiming.during(timing) {
+                                            dispatchFinal(command) { consumed.countDown() }
                                         }
                                         if (!keep) requestStop()
                                         else if (sequenceCancel == null && !cancelled) {
-                                            transcript = result
+                                            transcript = if (ignored) "Ignored · say Actwire then a command" else result
                                             update(lastLevel)
                                         }
                                     }
@@ -1671,6 +1703,7 @@ class CaptureService : Service() {
                             check(Native.asrBegin(desk)) { "Cannot reset ASR" }
                             executingSequence = false
                             val dropped = synchronized(bufferLock) { bufferGate.resume() } ?: break
+                            counters.dropped.addAndGet(dropped.toLong())
                             check(Native.streamReset(vad, dropped > 0 || playedCue)) { "Cannot reset neural VAD" }
                             if (dropped > 0 || playedCue) {
                                 rearmStarted = decisionEnd
@@ -1678,6 +1711,7 @@ class CaptureService : Service() {
                                 publish("Working done · wait for quiet")
                             } else {
                                 event("id=$id us rearm=${(System.nanoTime() - decisionEnd) / 1000}")
+                                publish("Ready · speak now")
                             }
                         } finally { recycle(frame) }
                     }
@@ -1709,6 +1743,9 @@ class CaptureService : Service() {
             var input = available.remove()
             var used = 0
             var bufferGeneration = 0L
+            val effects = CaptureAudioEffects()
+            var routing: android.media.AudioRouting.OnRoutingChangedListener? = null
+            var recordingCallback: android.media.AudioManager.AudioRecordingCallback? = null
             val asrThread = Thread(::runAsr, "actwire-asr")
             asrThread.start()
             try {
@@ -1723,13 +1760,23 @@ class CaptureService : Service() {
                         AudioFormat.ENCODING_PCM_16BIT, maxOf(min * 2, 4096))
                     record = mic
                     check(mic.state == AudioRecord.STATE_INITIALIZED) { "Mic unavailable" }
+                    event(effects.configure(mic.audioSessionId, assist))
+                    val listener = android.media.AudioRouting.OnRoutingChangedListener { observeInput(mic) }
+                    routing = listener
+                    try { mic.addOnRoutingChangedListener(listener, main) } catch (_: RuntimeException) {}
+                    val callback = object : android.media.AudioManager.AudioRecordingCallback() {
+                        override fun onRecordingConfigChanged(configs: MutableList<android.media.AudioRecordingConfiguration>) {
+                            observeInput(mic)
+                        }
+                    }
+                    recordingCallback = callback
+                    try { mic.registerAudioRecordingCallback(mainExecutor, callback) } catch (_: RuntimeException) {}
                     mic.startRecording()
                     check(mic.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "Mic did not start" }
                     mic
                 }
                 var lastRead = SystemClock.elapsedRealtime()
                 var nextStatus = lastRead
-                var silenced = false
                 var last = 0L
                 while (!cancelled && SystemClock.elapsedRealtime() < deadline) {
                     val read = active.read(pcm, 0, pcm.size, AudioRecord.READ_NON_BLOCKING)
@@ -1745,15 +1792,13 @@ class CaptureService : Service() {
                         continue
                     }
                     lastRead = SystemClock.elapsedRealtime()
+                    counters.samples.addAndGet(read.toLong())
                     if (lastRead >= nextStatus) {
-                        nextStatus = lastRead + 2_000L
-                        // A silenced recorder can still return successful reads.
-                        val muted = try { active.activeRecordingConfiguration?.isClientSilenced }
-                            catch (_: RuntimeException) { null }
-                        if (muted != null && muted != silenced) {
-                            silenced = muted
-                            event(if (muted) "Android silenced microphone input" else "Android restored microphone input")
-                        }
+                        nextStatus = lastRead + 250L
+                        // A silenced recorder can still return successful reads;
+                        // poll as a fallback if an OEM omits a callback.
+                        observeInput(active)
+                        if (cancelled) break
                     }
                     if (!success) {
                         success = true
@@ -1817,6 +1862,9 @@ class CaptureService : Service() {
             } finally {
                 synchronized(lock) {
                     record?.let {
+                        routing?.let { listener -> try { it.removeOnRoutingChangedListener(listener) } catch (_: RuntimeException) {} }
+                        recordingCallback?.let { callback -> try { it.unregisterAudioRecordingCallback(callback) } catch (_: RuntimeException) {} }
+                        effects.close()
                         try { if (it.recordingState == AudioRecord.RECORDSTATE_RECORDING) it.stop() }
                         catch (_: IllegalStateException) {}
                         it.release()
@@ -1844,6 +1892,7 @@ class CaptureService : Service() {
                 asrThread.join()
                 drainAudio()
                 val failed = asrFailed || failure
+                event(counters.summary())
                 if (!failed) event(if (SystemClock.elapsedRealtime() >= deadline) "Time limit reached" else "Stopped")
                 main.post {
                     if (capture !== this || handle == 0L) {
@@ -1860,7 +1909,11 @@ class CaptureService : Service() {
                     }
                     media.end()
                     CueAudio.release(this@CaptureService)
-                    if (failed && !stopRequested) {
+                    if (interrupted != null) {
+                        transcript = ""
+                        Native.cancel(handle)
+                        reportProposal(interrupted!!.message, event = CueEvent.ERROR)
+                    } else if (failed && !stopRequested) {
                         transcript = ""
                         reportProposal(if (asrFailed) "Speech recognition stopped. Tap to retry."
                             else "Audio capture stopped. Tap to retry.")

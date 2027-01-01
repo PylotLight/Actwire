@@ -58,9 +58,9 @@ class SoundSettingsActivity : Activity() {
             CueAudio.play(this, CueEvent.UI_TAP)
         }
         val whileListeningRow = RubyUi.row(this)
-        whileListeningRow.addView(RubyUi.text(this, "Play cues while listening", 15, RubyUi.ink, true), RubyUi.weighted())
+        whileListeningRow.addView(RubyUi.text(this, "Guarded listening cues", 15, RubyUi.ink, true), RubyUi.weighted())
         val whileListeningSwitch = android.widget.Switch(this).apply {
-            contentDescription = "Play cues while listening"
+            contentDescription = "Guarded listening cues"
             isChecked = CuePreferences.playWhileListening(this@SoundSettingsActivity)
             minHeight = RubyUi.dp(this@SoundSettingsActivity, 48)
         }
@@ -83,7 +83,7 @@ class SoundSettingsActivity : Activity() {
         RubyUi.add(settings,audition,8)
         audition.setOnClickListener { SoundPickerActivity.open(this) }
         if(library.clips.isEmpty()) RubyUi.add(settings,RubyUi.text(this,"Sound library unavailable.",13,RubyUi.warning),8)
-        RubyUi.add(settings,RubyUi.text(this,"Cues share Android’s media volume (scaled by Cue volume) and can play at any time, including while listening.",12,RubyUi.muted),8)
+        RubyUi.add(settings,RubyUi.text(this,"Guarded cues play before the mic or in discarded-input decision windows. Turn off for quiet/fast capture comparison. Auditioning is disabled while recording. Cues use your selected Android sound route.",12,RubyUi.muted),8)
         RubyUi.add(body,settings,16)
         RubyUi.section(body,"Per-event overrides",24)
         for (e in CueEvent.entries) {

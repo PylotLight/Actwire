@@ -100,6 +100,35 @@ class SettingsActivity : Activity() {
             override fun onStopTrackingTouch(seekBar: SeekBar) { CueAudio.play(this@SettingsActivity, CueEvent.UI_TAP) }
         })
 
+        val speechCard = RubyUi.card(this)
+        RubyUi.add(speechCard, RubyUi.text(this, "Noisy environments", 16, RubyUi.ink, true))
+        var assist = SpeechAssistPreferences.get(this)
+        fun assistSwitch(label: String, explanation: String, checked: Boolean, change: (SpeechAssist, Boolean) -> SpeechAssist) {
+            val row = RubyUi.row(this)
+            row.addView(RubyUi.text(this, label, 15, RubyUi.ink), RubyUi.weighted())
+            val control = Switch(this).apply {
+                contentDescription = label
+                isChecked = checked
+                minHeight = dp(48)
+            }
+            row.addView(control)
+            RubyUi.add(speechCard, row, 8)
+            RubyUi.add(speechCard, RubyUi.text(this, explanation, 12, RubyUi.muted), 4)
+            control.setOnCheckedChangeListener { _, enabled ->
+                assist = change(assist, enabled)
+                SpeechAssistPreferences.save(this, assist)
+                CueAudio.play(this, CueEvent.UI_TAP)
+            }
+        }
+        assistSwitch("Noise reduction", "Use Android's session noise suppressor when supported. Device support and quality vary.",
+            assist.noiseSuppression) { a, enabled -> a.copy(noiseSuppression = enabled) }
+        assistSwitch("Echo reduction (experimental)", "Request Android's acoustic echo canceller. It may help with device playback, but does not isolate your voice.",
+            assist.echoCancellation) { a, enabled -> a.copy(echoCancellation = enabled) }
+        assistSwitch("Require Actwire before commands", "Say “Actwire, Open music” to reduce accidental background speech commands. Stop remains available. This is a spoken marker, not speaker recognition.",
+            assist.prefix) { a, enabled -> a.copy(prefix = enabled) }
+        RubyUi.add(speechCard, RubyUi.text(this, "Changes apply next capture. Use headphones or lower media for competing voices; no voiceprint is stored.", 12, RubyUi.secondary), 8)
+        RubyUi.add(body, speechCard, 12)
+
         RubyUi.section(body, "Click confirmations", 24)
         val confirmCard = RubyUi.card(this)
         val confirmRow = RubyUi.row(this)
