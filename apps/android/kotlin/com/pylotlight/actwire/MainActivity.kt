@@ -82,11 +82,17 @@ class MainActivity : Activity() {
         addMedia(body)
         RubyUi.section(body, "Voice commands")
         val commands = RubyUi.card(this)
-        for ((phrase, hint) in listOf("Show controls" to "See numbered buttons", "Go back" to "Return to the previous screen",
-            "Type hello" to "Insert text in a focused field")) {
+        for ((phrase, hint) in listOf(
+            "Open Telegram then show controls" to "Chain 2–3 safe steps across apps",
+            "Find a cafe nearby" to "Reviewable map search (you pick the route)",
+            "Show controls" to "Numbered buttons, then say “two” or a name",
+            "Go back" to "Navigate, scroll or say “undo”",
+            "Type hello" to "Insert text in a focused field (never submits)"
+        )) {
             RubyUi.add(commands, RubyUi.text(this, "“$phrase”", 16, RubyUi.ink, true), if (commands.childCount == 0) 0 else 12)
             RubyUi.add(commands, RubyUi.text(this, hint, 13, RubyUi.secondary), 2)
         }
+        RubyUi.add(commands, RubyUi.text(this, "Sensitive actions (send, delete, OCR taps) always ask for review first. Abstract phrases like “keep reading” suggest a command without acting.", 12, RubyUi.muted), 12)
         practice = RubyUi.button(this, "")
         RubyUi.add(commands, practice, 16)
         practice.setOnClickListener {
@@ -168,6 +174,6 @@ class MainActivity : Activity() {
         hide.text = if (phase == Native.LISTENING || phase == Native.REQUESTING) "Stop and hide ruby" else "Hide ruby"
         hide.visibility = if (listener.run == ListenerRun.ENABLED || listener.run == ListenerRun.STARTING) View.VISIBLE else View.GONE
         gestureHint.visibility = if (listener.run == ListenerRun.ENABLED) View.VISIBLE else View.GONE
-        practice.text = if (RequiredPermissions.canPractice(this)) "Practice a command" else "Set up voice actions"
+        practice.text = if (RequiredPermissions.canPractice(this)) "Try commands & multi-step demo" else "Set up voice actions"
     }
 }

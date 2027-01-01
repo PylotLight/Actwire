@@ -11,10 +11,10 @@ A lightweight, local-first voice control layer for Android and macOS. Open apps,
 [![Status](https://img.shields.io/badge/status-active%20development-C93A60?style=flat-square)](#project-status)
 [![Android](https://img.shields.io/badge/Android-9%2B%20%C2%B7%20ARM64-3DDC84?style=flat-square&logo=android&logoColor=black)](#android)
 [![macOS](https://img.shields.io/badge/macOS-15%2B%20%C2%B7%20Apple%20silicon-111?style=flat-square&logo=apple)](#macos)
-[![Blood](https://img.shields.io/badge/native-Blood%200.0.28-A12B50?style=flat-square)](https://github.com/anomalyco/blood)
+[![Blood](https://img.shields.io/badge/native-Blood%200.0.29-A12B50?style=flat-square)](https://github.com/anomalyco/blood)
 [![License](https://img.shields.io/github/license/PylotLight/Actwire?style=flat-square)](LICENSE)
 
-[![Android APK](https://img.shields.io/badge/Download-Android%20v0.0.18-3DDC84?style=for-the-badge&logo=android&logoColor=black)](https://github.com/PylotLight/Actwire/releases/download/v0.0.18/Actwire-android-arm64.apk)
+[![Android APK](https://img.shields.io/badge/Download-Android%20v0.0.19-3DDC84?style=for-the-badge&logo=android&logoColor=black)](https://github.com/PylotLight/Actwire/releases/download/v0.0.19/Actwire-android-arm64.apk)
 [![Build Mac](https://img.shields.io/badge/Build-macOS-0A84FF?style=for-the-badge&logo=apple)](#macos)
 
 [Quick start](#quick-start) · [Experience](#the-experience) · [Commands](#what-you-can-say) · [How it works](#how-it-works) · [Privacy](#privacy) · [Status](#project-status)
@@ -31,7 +31,7 @@ Actwire is built around a small, unobtrusive ruby that lives above your apps. Ta
 
 The design is **small intelligence first**: realtime local speech recognition, native accessibility, and a compact deterministic matcher before considering a larger model. The Android app is the actively developed daily-use preview; macOS has its own native proof of concept on the shared Blood core.
 
-> **Development preview.** The current signed Android release is **[v0.0.18](https://github.com/PylotLight/Actwire/releases/tag/v0.0.18)**, built and verified by the manual release workflow. It supports in-place Komi updates using the same signing identity. Features below describe the current release and source; new device behavior still requires physical-phone validation. Real device behavior depends on the app, Android version, permissions and accessibility implementation. Actwire is not a universal automation or security guarantee.
+> **Development preview.** The current signed Android release is **[v0.0.19](https://github.com/PylotLight/Actwire/releases/tag/v0.0.19)**, built and verified by the manual release workflow. It supports in-place Komi updates using the same signing identity. Features below describe the current release and source; new device behavior still requires physical-phone validation. Real device behavior depends on the app, Android version, permissions and accessibility implementation. Actwire is not a universal automation or security guarantee.
 
 ## Quick start
 
@@ -39,7 +39,7 @@ The design is **small intelligence first**: realtime local speech recognition, n
 
 **Android 9+ · ARM64 · Vulkan 1.1** (Screen OCR requires Android 14+).
 
-1. Install the signed [v0.0.18 APK](https://github.com/PylotLight/Actwire/releases/download/v0.0.18/Actwire-android-arm64.apk) (or see [latest releases](https://github.com/PylotLight/Actwire/releases/latest)), or follow the repository in Komi and install/update there. The same signing identity is preserved across signed releases.
+1. Install the signed [v0.0.19 APK](https://github.com/PylotLight/Actwire/releases/download/v0.0.19/Actwire-android-arm64.apk) (or see [latest releases](https://github.com/PylotLight/Actwire/releases/latest)), or follow the repository in Komi and install/update there. The same signing identity is preserved across signed releases.
 2. Open Actwire and follow the first-run walkthrough. Grant microphone, notification and floating-control permissions. For app actions, enable **Actwire voice clicks** in Android Accessibility settings; the permission page reports when it is connected.
 3. **Enable floating control**, then tap the ruby to begin. Pause after each phrase. Tap again or say **Stop listening** to stop.
 4. Try **Open command test page** and say `Click Next`. The fixture increments a real receipt counter. This is a useful way to confirm that the microphone, recognition and accessibility path all work before trying another app.
@@ -90,11 +90,13 @@ On Android, start listening once, then speak short commands with a natural pause
 | **Go home** · **Go back** · **Scroll down** | Request standard Android navigation or a unique eligible scrolling surface. |
 | **Undo** | Reverse a supported verified recent insertion or navigation; not an undo for sending, deleting or arbitrary app actions. |
 | **Search maps for Sydney Airport** | Open a standard map search intent. Choose the route/start navigation yourself. |
+| **Find a cafe nearby** | Proposed as a reviewable map search plan (confirm before opening Maps; route choice stays yours). |
+| **Open Telegram then show controls** | Chain 2–3 safe steps (open, maps, home, back, scroll, media, and terminal show controls) with foreground settlement checks. Blocks negation and consequential verbs (`send`, `delete`, `pay`, etc.). |
 | **Play music** · **Pause music** · **Next track** · **Previous track** | Dispatch standard media keys to the OS-selected media session. Home has quick playback buttons too. |
 | **Scan screen** | If Screen OCR is enabled on Android 14+, discover visible text visually. Pixel-only taps require separate physical review. |
 | **Stop listening** | End the current microphone session without executing an incomplete utterance. |
 
-Sequences of 2–4 exact fixture commands are implemented for verifying ordered actions; general arbitrary multi-app plans are not. Mac supports its own known app-launch list, numbered controls, native browser toolbar navigation, and fixture command queue, documented in the [Mac guide](apps/macos/README.md).
+Sequences of 2–4 exact fixture commands (`Click next, click previous, click show status` or `Click next four times`) verify ordered receipts on the command test page, which also includes interactive mic-off demos for the 3-step sequence and reviewable map plan. `pkg/core/workflow.blood` adds 2–3 step safe OS workflows and reviewable nearby place searches; open-ended arbitrary multi-app plans and unreviewed consequential chains remain unsupported. Mac supports its own known app-launch list, numbered controls, native browser toolbar navigation, and fixture command queue, documented in the [Mac guide](apps/macos/README.md).
 
 **Compatibility in practice:** messaging apps, launchers and media apps may draw custom views that expose incomplete or stale semantic data. Actwire filters known Telegram title-only chat/topic rows, rejects duplicate or overlapping unreliable rows, and offers visual scan guidance instead of guessing coordinates. Phone validation is ongoing. An OS acceptance receipt confirms a request was accepted, not that the app achieved the intended result.
 
@@ -153,13 +155,13 @@ If Android explicitly rejects a semantic navigation click, Actwire may attempt o
 
 | Area | Current status |
 | :--- | :--- |
-| **Android releases** | Signed v0.0.18 ARM64 preview published; build/signing checks passed. In-place GitHub Releases/Komi updates; latest changes awaiting phone testing. |
+| **Android releases** | Signed v0.0.19 ARM64 preview published; build/signing checks passed. In-place GitHub Releases/Komi updates; latest changes awaiting phone testing. |
 | **Android listener** | Live neural endpoint recognition, draggable ruby, edge glow, permission walkthrough, Quick Settings, armed lock suspension. Source and host regression checks passed; latest behavior needs phone verification. |
 | **Android commands** | App launch, navigation, numbered discovery, strong spoken matching, eligible dictation, bounded undo, map search, media keys and guarded selection. Individual app compatibility remains under test. |
 | **Android screen OCR** | Local English OCR on Android 14+, opt-in, explicit visual review. Device qualification ongoing. |
 | **Mac v0.5.2** | Separate native local-ASR/menu-bar/HUD PoC with live endpoints, fixture receipts, exact/semantic controls and browser navigation. Some author testing; full native device qualification remains open. |
 | **Native validation** | Linux BloodASR test audio produced real streaming partials and final text. Blood VM tests and Android Kotlin host regression suites exercise parsing, matching, safety, lifecycle, OCR policy, dock geometry and media grammar. They are not substitutes for OS/device integration tests. |
-| **Decision models** | Deterministic matcher in use, plus Android goal hints that suggest — never execute — four spoken commands for abstract requests. Hematite training and larger local model research remain experiments. |
+| **Decision models** | Deterministic matcher in use, plus Android goal hints (display-only) and a bounded typed multi-step workflow planner (`pkg/core/workflow.blood`, awaiting phone validation). Hematite training and larger local model research remain experiments. |
 | **Android Auto / Assist Probe** | Separate research and diagnostic prototype. Not a shipping in-car assistant or universal replacement for Google Assistant. |
 
 ### What is next

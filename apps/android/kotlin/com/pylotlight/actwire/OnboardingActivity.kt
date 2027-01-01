@@ -204,8 +204,32 @@ class OnboardingActivity : Activity() {
             startActivityForResult(Intent(this, CommandTestActivity::class.java).putExtra(PracticeReceipt.FROM_SETUP, true), 42)
         }
         RubyUi.add(body, card, 16)
-        RubyUi.add(body, RubyUi.heading(this, "Using the ruby", 18), 24)
-        RubyUi.add(body, RubyUi.text(this, "On Home, show the floating ruby if it’s hidden. Tap it to listen, then try “pause music”. Say “stop listening” to finish.", 15, RubyUi.secondary), 8)
+        val multiCard = RubyUi.card(this)
+        RubyUi.add(multiCard, RubyUi.heading(this, "Multi-step flows", 18))
+        RubyUi.add(multiCard, RubyUi.text(this, "Try a 3-step verified sequence and preview the reviewable “Find a cafe nearby” plan — no microphone needed.", 14, RubyUi.secondary), 6)
+        val demoBtn = RubyUi.button(this, "Open multi-step demo")
+        demoBtn.setOnClickListener {
+            @Suppress("DEPRECATION")
+            startActivityForResult(Intent(this, CommandTestActivity::class.java)
+                .putExtra(PracticeReceipt.FROM_SETUP, true)
+                .putExtra("actwire.focus_demo", true), 42)
+        }
+        RubyUi.add(multiCard, demoBtn, 12)
+        RubyUi.add(body, multiCard, 12)
+        RubyUi.add(body, RubyUi.heading(this, "What you can say", 18), 20)
+        val guide = RubyUi.card(this)
+        for ((group, examples) in listOf(
+            "Open & navigate" to "“Open Telegram”, “Go home”, “Go back”, “Scroll down”, “Undo”",
+            "Find & pick controls" to "“Show controls”, then say “Two”, a name, or “Next page”",
+            "Type & media" to "“Type hello there”, “Pause music”, “Next track”",
+            "Multi-step & goals" to "“Open Spotify and pause music”, “Open Telegram then show controls”, “Find a cafe nearby” (reviewed before opening Maps)",
+            "Abstract hints" to "“I want to keep reading” suggests “Scroll down” without acting"
+        )) {
+            RubyUi.add(guide, RubyUi.text(this, group, 14, RubyUi.ink, true), if (guide.childCount == 0) 0 else 10)
+            RubyUi.add(guide, RubyUi.text(this, examples, 13, RubyUi.secondary), 2)
+        }
+        RubyUi.add(body, guide, 8)
+        RubyUi.add(body, RubyUi.text(this, "Limits: no open-ended autonomous plans. Send, delete, payment, OCR taps and nearby map searches always ask for review first. Say “stop listening” to finish.", 13, RubyUi.muted), 12)
     }
 
     private fun refresh() {

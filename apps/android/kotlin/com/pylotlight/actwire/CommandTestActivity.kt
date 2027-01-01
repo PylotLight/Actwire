@@ -55,6 +55,12 @@ class CommandTestActivity : Activity() {
     private var capturePhase = Native.IDLE
     private val listenerObserver: () -> Unit = { refreshListener() }
     private lateinit var panel: ProposalPanel
+    private lateinit var demoPanel: ProposalPanel
+    private lateinit var demoStatus: TextView
+    private lateinit var sequenceDemoButton: Button
+    private val demoHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var demoRunning = false
+    private var demoToken = 0
     private var observer: AccessibilitySetup.Observer? = null
 
     override fun onCreate(saved: Bundle?) {
@@ -92,6 +98,7 @@ class CommandTestActivity : Activity() {
         }
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         fun target(label: String, idValue: Int): Button = button(label) {
+            stopSequenceDemo()
             state = state.action(label)
             receipt.text = state.receipt()
             updatePracticeResult()
@@ -127,8 +134,75 @@ class CommandTestActivity : Activity() {
             { CaptureService.current?.cancelFixture(this) },
             { AccessibilitySetup.openSettings(this) })
         RubyUi.add(body, panel, 8)
-        RubyUi.add(body, RubyUi.text(this, "Focus the dictation field and say “type hello world”. Practice buttons respond directly. Tap Stop or say “stop listening”.", 12, RubyUi.muted), 12)
+        RubyUi.add(body, RubyUi.text(this, "Focus the dictation field and say “type hello world”. Practice buttons also accept 2–4 step sequences like “Click next, click previous, click show status” or “Click next four times”. Tap Stop or say “stop listening”.", 12, RubyUi.muted), 12)
+
+        val demoSection = RubyUi.text(this, "MULTI-STEP DEMO", 12, RubyUi.ruby, true).apply { letterSpacing = .1f }
+        RubyUi.add(body, demoSection, 20)
+        val demoCard = RubyUi.card(this, accent = true)
+        RubyUi.add(demoCard, RubyUi.text(this, "Try how Actwire runs chained actions without turning on the mic.", 13, RubyUi.secondary))
+        sequenceDemoButton = button("Run sequence demo · 3 steps") { startSequenceDemo() }
+        RubyUi.add(demoCard, sequenceDemoButton, 12)
+        val previewPlanButton = button("Preview “Find a cafe nearby” plan") {
+            val sample = WorkflowPlan(
+                requiresReview = true,
+                summary = "Search maps for cafe",
+                steps = listOf(WorkflowStep(WorkflowKind.MAPS, "cafe", WorkflowRisk.REVIEW, WorkflowVerify.FOREGROUND))
+            )
+            demoStatus.text = "Demo preview · nothing will launch unless you tap Run plan."
+            demoPanel.workflowProposal(sample)
+        }
+        RubyUi.add(demoCard, previewPlanButton, 8)
+        demoStatus = RubyUi.text(this, "Demo idle · mic off", 13, RubyUi.muted)
+        RubyUi.add(demoCard, demoStatus, 10)
+        demoPanel = ProposalPanel(this,
+            { demoPanel.result("Demo complete — by voice, tapping Run plan opens Maps so you pick the route.")
+              demoStatus.text = "Review gate verified · no app launched." },
+            { demoPanel.result("Demo cancelled — nothing launched.")
+              demoStatus.text = "Cancelled · no app launched." },
+            { AccessibilitySetup.openSettings(this) })
+        RubyUi.add(demoCard, demoPanel, 8)
+        RubyUi.add(demoCard, RubyUi.text(this, "Cross-app voice flows (2–3 safe steps):", 13, RubyUi.ink, true), 12)
+        RubyUi.add(demoCard, RubyUi.text(this, "• “Open Telegram then show controls”\n• “Go home and open Spotify”\n• “Pause music, go home, then open Maps”\n• “Keep reading then show what I can tap”", 13, RubyUi.secondary), 4)
+        RubyUi.add(demoCard, RubyUi.text(this, "Each step waits for the previous screen to settle. Send, delete, pay, negation, URLs and >3 steps are always rejected before step 1.", 12, RubyUi.muted), 8)
+        RubyUi.add(body, demoCard, 8)
         setContentView(scroll)
+        if (intent.getBooleanExtra("actwire.focus_demo", false))
+            scroll.post { scroll.smoothScrollTo(0, demoSection.top) }
+    }
+
+    private fun stopSequenceDemo() {
+        demoToken++
+        demoHandler.removeCallbacksAndMessages(null)
+        if (demoRunning) {
+            demoRunning = false
+            if (::sequenceDemoButton.isInitialized) sequenceDemoButton.isEnabled = true
+        }
+    }
+
+    private fun startSequenceDemo() {
+        if (demoRunning) return
+        val steps = listOf("Next", "Previous", "Show status")
+        val runId = ++demoToken
+        demoRunning = true
+        sequenceDemoButton.isEnabled = false
+        demoPanel.clear()
+        demoStatus.text = "Starting 3-step receipt demo · mic off"
+        fun stepAt(index: Int) {
+            if (runId != demoToken || isFinishing) return
+            if (index >= steps.size) {
+                demoRunning = false
+                sequenceDemoButton.isEnabled = true
+                demoStatus.text = "Sequence demo complete: 3/3 real receipts verified."
+                return
+            }
+            val label = steps[index]
+            state = state.action(label)
+            receipt.text = state.receipt()
+            updatePracticeResult()
+            demoStatus.text = "Step ${index + 1}/3: $label → ${state.last}"
+            demoHandler.postDelayed({ stepAt(index + 1) }, 500L)
+        }
+        demoHandler.postDelayed({ stepAt(0) }, 250L)
     }
 
     private fun updatePracticeResult() {
@@ -154,6 +228,7 @@ class CommandTestActivity : Activity() {
         CaptureService.current?.showFixture(this)
     }
     override fun onPause() {
+        stopSequenceDemo()
         if (current === this) {
             current = null
             token = 0L

@@ -60,6 +60,16 @@ The unit of training is a command + an observation + a **finite candidate set**,
 
 M1 builds bundle the verified English TinyASR weights (Apache-2.0) and notices. Do not bundle other model weights without checking their separate licences. Capture retains no training data.
 
+## Implemented multi-step workflow planner (source, awaiting release/phone validation)
+
+[`pkg/core/workflow.blood`](../pkg/core/workflow.blood) adds a pure Blood typed workflow planner wired through `actwire_workflow` / JNI to Android's `WorkflowPolicy.kt` and `CaptureService.kt`:
+
+- **Bounded safe workflows (2–3 steps, `auto`):** chains `open`, `maps`, `home`, `back`, `scroll_down`, `scroll_up`, `media`, and terminal `show controls` (e.g. “Open Telegram then show controls”, “Pause music, go home, then open Maps”, “Keep reading then show what I can tap”). Each step carries an explicit risk class (`safe` | `review`) and verification expectation (`foreground` | `dispatched` | `display`). Foreground steps wait up to 2.4 s for the expected/changed package before advancing; any failure, lock, disconnect, or Stop aborts cleanly.
+- **Abstract nearby place goals (1 step, `review`):** phrases such as “Find a cafe nearby” or “Where can I get coffee near me?” produce a reviewable `Search maps for <category>` plan card. Physical confirmation is required before opening Maps; route choice and navigation start remain user decisions.
+- **Fail-closed safety:** dictation (`type`/`say`), fixture receipt sequences (`parse_fixture_sequence`), negation, URLs/deep links, >3 steps, non-terminal `show controls`, and consequential verbs (`send`, `delete`, `pay`, `buy`, `call`, `install`, etc.) are rejected up front.
+
+Phone verification of foreground transition timing, map search handoff, and review card UX remains open. Next ML steps above (character n-gram classifier comparison and FunctionGemma 270M evaluation) remain unstarted experiments.
+
 ## Implemented experiment (M0, not bundled)
 
 [`experiments/hematite`](../experiments/hematite) is a standalone, pinned Hematite 0.4.0 training spike. Both tests passed on Blood 0.0.28 VM (2/2): exact autodiff and real 80-step gradient descent on six synthetic candidate feature vectors. Loss decreases by more than 70% under the test criterion and held-out synthetic probes rank correctly. This is a plumbing proof, not real-world accuracy. Package lock is committed. This keeps experimental ML out of the phone and Mac binaries until we have measured evidence.
