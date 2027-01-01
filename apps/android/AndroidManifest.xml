@@ -22,7 +22,7 @@
             <data android:scheme="geo" />
         </intent>
     </queries>
-    <application android:label="Actwire" android:icon="@drawable/ic_stat_actwire" android:allowBackup="false" android:usesCleartextTraffic="false" android:theme="@android:style/Theme.Material.NoActionBar" android:hardwareAccelerated="true">
+    <application android:label="Actwire" android:icon="@mipmap/ic_launcher" android:allowBackup="false" android:usesCleartextTraffic="false" android:theme="@android:style/Theme.Material.NoActionBar" android:hardwareAccelerated="true">
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
