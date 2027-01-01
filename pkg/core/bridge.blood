@@ -70,6 +70,7 @@ pub fn policy_str_tx(op: u32, a_bytes: [u8], mut out: [u8]) -> u32 {
             let parts = a.split("\t")
             if parts.len() != 3 { "" } else { cue_evict(parts[0], parts[1], parts[2]) }
         },
+        9u32 => context_catalog(a),
         _ => ""
     }
     write_str(res, mut out)

@@ -807,7 +807,7 @@ class CaptureService : Service() {
         if (proposal.snapshot.fixtureToken != 0L && proposal.choice.isExact) {
             reportProposal(service.confirm(proposal)); return true
         }
-        if (explicitNavigation && !proposal.choice.isSuggestion && NavigationPolicy.canDirect(proposal.snapshot, proposal.control, proposal.choice.status == "number")) {
+        if (explicitNavigation && proposal.choice.status != "context" && !proposal.choice.isSuggestion && NavigationPolicy.canDirect(proposal.snapshot, proposal.control, proposal.choice.status == "number")) {
             Diagnostics.record(this, "Direct eligible click • ${proposal.control.navigation.name}")
             var accepted = false
             return runRoute(done, afterSettle = {
@@ -831,7 +831,7 @@ class CaptureService : Service() {
                 answer
             }
         }
-        if (ConfirmPolicy.shouldSkip(ConfirmPreferences.skipConfirmations(this), proposal.snapshot.packageName, proposal.control.label)) {
+        if (proposal.choice.status != "context" && ConfirmPolicy.shouldSkip(ConfirmPreferences.skipConfirmations(this), proposal.snapshot.packageName, proposal.control.label)) {
             Diagnostics.record(this, "Auto-confirmed click • confirmation skip enabled")
             return runRoute(done) { service.confirm(proposal) }
         }
@@ -861,7 +861,7 @@ class CaptureService : Service() {
                          explicitNavigation: Boolean = false,
                          bounds: Map<Int, ControlBounds> = emptyMap()) =
         Options(if (snapshot.telegramUnreliable) "Telegram · partial list"
-            else if (snapshot.telegramForum) "Forum topics" else "Controls", items.map { it.label }, { service.stillCurrent(snapshot) }, { index, done ->
+            else if (snapshot.telegramForum) "Forum topics" else "Controls", items.map { it.label }, { service.choicesCurrent(snapshot, items) }, { index, done ->
             val result = service.numbered(snapshot, items[index].id)
             if (result.proposal == null) { reportProposal(result.message); true }
             else chooseProposal(service, result.proposal, done, explicitNavigation)
@@ -1038,6 +1038,25 @@ class CaptureService : Service() {
         }
         Diagnostics.record(this, "Command • " + if (plan == LocalPlan.None) command.javaClass.simpleName else plan.javaClass.simpleName)
         if (!visualCommand && !showChats && options == null && command == VoiceCommand.Unknown && plan == LocalPlan.None) {
+            val contextService = ActwireAccessibilityService.current
+            val contextHelp = phrase in setOf("what can i do here", "what can i say here", "what can i say", "help here")
+            val foreground = contextService?.foregroundPackage()
+            val recognized = foreground != null && ContextCapabilities.recognized(foreground, finalText)
+            if (contextService != null && (contextHelp || recognized)) {
+                val snapshot = contextService.discover()
+                if (snapshot == null || snapshot.packageName != foreground) {
+                    reportProposal("No eligible screen controls. Return to your app and try again.")
+                    return true
+                }
+                if (contextHelp) {
+                    reportProposal(ContextCapabilities.guidance(snapshot))
+                    return true
+                }
+                val proposal = contextService.contextual(snapshot, finalText).proposal
+                if (proposal != null) return chooseProposal(contextService, proposal, sequenceDone, false)
+                reportProposal(ContextCapabilities.guidance(snapshot) + " No unique context target.")
+                return true
+            }
             val hint = when (Native.goalHint(finalText.toByteArray(Charsets.UTF_8))) {
                 1 -> "Show controls"
                 2 -> "Scroll down"
