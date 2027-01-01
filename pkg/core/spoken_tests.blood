@@ -26,6 +26,34 @@ test "weak spoken singletons and incomplete snapshots cannot act directly" {
     spoken_check("play\n\nplay\n", [0u8, 228u8], 101)
 }
 
+test "multi-word phrases match directly inside long control labels" {
+    spoken_check(
+        "drop of blood\nback\nsearch\ndrop of blood 2 reactions press to react\ngreen heart 2 reactions press to react\nadd reaction\n",
+        [0u8, 0u8, 216u8, 0u8, 0u8],
+        101
+    )
+    spoken_check(
+        "tuna cookie\nreply message preview light i feel like\nreply message preview tunacookie launch video\n",
+        [0u8, 216u8],
+        101
+    )
+    spoken_check(
+        "tuna cookie\nreply message preview light i feel like\nreply message preview tuna cookie launch video\n",
+        [0u8, 216u8],
+        101
+    )
+    spoken_check(
+        "add reaction\nback\nsearch\ndrop of blood 2 reactions press to react\nadd reaction\n",
+        [0u8, 0u8, 0u8, 228u8],
+        101
+    )
+    spoken_check(
+        "green heart\nback\nsearch\ndrop of blood 2 reactions press to react\ngreen heart 2 reactions press to react\n",
+        [0u8, 0u8, 0u8, 216u8],
+        101
+    )
+}
+
 fn ref_pronunciation(raw: str) -> str {
     if raw.len() < 5 { return "" }
     for i in 0..raw.len() {

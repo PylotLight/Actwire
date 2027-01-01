@@ -23,19 +23,52 @@ class SoundSettingsActivity : Activity() {
         val library=CueCatalog.library(this)
         val (scroll,body)=RubyUi.page(this)
         previousScroll=scroll
-        val back=RubyUi.button(this,"‹ Settings")
+        val back=RubyUi.button(this,"‹ Settings",cue=CueEvent.CANCEL)
         RubyUi.add(body,back); back.setOnClickListener { finish() }
         RubyUi.add(body,RubyUi.heading(this,"Sound feedback",28),16)
-        RubyUi.add(body,RubyUi.text(this,"Short local Blood Sound cues. Silent mode, Do Not Disturb and the chosen volume are respected.",14,RubyUi.secondary),8)
+        RubyUi.add(body,RubyUi.text(this,"Short local Blood Sound cues across ${library.packs.size - 1} swappable profiles and ${library.clips.size} clips.",14,RubyUi.secondary),8)
         val settings=RubyUi.card(this)
         val pack=RubyUi.button(this,"Sound pack · ${library.packs[CuePreferences.pack(this)]}")
         RubyUi.add(settings,pack)
         pack.setOnClickListener {
             val keys=library.packs.keys.toList()
-            AlertDialog.Builder(this).setTitle("Sound pack").setSingleChoiceItems(library.packs.values.toTypedArray(),
+            AlertDialog.Builder(this).setTitle("Sound pack (${keys.size - 1} profiles)").setSingleChoiceItems(library.packs.values.toTypedArray(),
                 keys.indexOf(CuePreferences.pack(this))) { d,which ->
-                CuePreferences.setPack(this,keys[which]); CueAudio.stopPlayback(); CueAudio.prepare(this); d.dismiss(); render()
-            }.setNegativeButton("Cancel",null).show()
+                CuePreferences.setPack(this,keys[which]); CueAudio.stopPlayback(); CueAudio.prepare(this)
+                if (keys[which] != CueCatalog.OFF) {
+                    CuePreferences.resolved(this, CueEvent.ACKNOWLEDGE)?.let { clipId ->
+                        CueAudio.preview(this, clipId) {}
+                    }
+                }
+                d.dismiss(); render()
+            }.setNegativeButton("Cancel") { _,_ -> CueAudio.play(this, CueEvent.CANCEL) }.show()
+        }
+        val silentRow = RubyUi.row(this)
+        silentRow.addView(RubyUi.text(this, "Play cues in Vibrate / Silent", 15, RubyUi.ink, true), RubyUi.weighted())
+        val silentSwitch = android.widget.Switch(this).apply {
+            contentDescription = "Play cues in Vibrate or Silent mode"
+            isChecked = CuePreferences.playInSilent(this@SoundSettingsActivity)
+            minHeight = RubyUi.dp(this@SoundSettingsActivity, 48)
+        }
+        silentRow.addView(silentSwitch)
+        RubyUi.add(settings, silentRow, 8)
+        silentSwitch.setOnCheckedChangeListener { _, checked ->
+            CuePreferences.setPlayInSilent(this, checked)
+            CueAudio.resetEngine(this)
+            CueAudio.play(this, CueEvent.UI_TAP)
+        }
+        val whileListeningRow = RubyUi.row(this)
+        whileListeningRow.addView(RubyUi.text(this, "Play cues while listening", 15, RubyUi.ink, true), RubyUi.weighted())
+        val whileListeningSwitch = android.widget.Switch(this).apply {
+            contentDescription = "Play cues while listening"
+            isChecked = CuePreferences.playWhileListening(this@SoundSettingsActivity)
+            minHeight = RubyUi.dp(this@SoundSettingsActivity, 48)
+        }
+        whileListeningRow.addView(whileListeningSwitch)
+        RubyUi.add(settings, whileListeningRow, 4)
+        whileListeningSwitch.setOnCheckedChangeListener { _, checked ->
+            CuePreferences.setPlayWhileListening(this, checked)
+            CueAudio.play(this, CueEvent.UI_TAP)
         }
         val volume=RubyUi.text(this,"Cue volume · ${CuePreferences.volume(this)}%",16,RubyUi.ink,true)
         RubyUi.add(settings,volume,12)
@@ -44,13 +77,13 @@ class SoundSettingsActivity : Activity() {
         slider.setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
             override fun onProgressChanged(s:SeekBar,p:Int,user:Boolean){ if(user) { CuePreferences.setVolume(this@SoundSettingsActivity,p); volume.text="Cue volume · $p%" } }
             override fun onStartTrackingTouch(s:SeekBar)=Unit
-            override fun onStopTrackingTouch(s:SeekBar)=Unit
+            override fun onStopTrackingTouch(s:SeekBar){ CueAudio.play(this@SoundSettingsActivity, CueEvent.UI_TAP) }
         })
-        val audition=RubyUi.button(this,"Browse ${library.clips.size} sounds ›")
+        val audition=RubyUi.button(this,"Browse ${library.clips.size} sounds ›",cue=CueEvent.MENU_OPEN)
         RubyUi.add(settings,audition,8)
         audition.setOnClickListener { SoundPickerActivity.open(this) }
         if(library.clips.isEmpty()) RubyUi.add(settings,RubyUi.text(this,"Sound library unavailable.",13,RubyUi.warning),8)
-        RubyUi.add(settings,RubyUi.text(this,"Stop listening to preview any cue. Long activation sounds are skipped before recording. During voice decisions, only short cues can play while incoming audio is discarded.",12,RubyUi.muted),8)
+        RubyUi.add(settings,RubyUi.text(this,"Cues share Android’s media volume (scaled by Cue volume) and can play at any time, including while listening.",12,RubyUi.muted),8)
         RubyUi.add(body,settings,16)
         RubyUi.section(body,"Per-event overrides",24)
         for (e in CueEvent.entries) {
@@ -59,7 +92,7 @@ class SoundSettingsActivity : Activity() {
             val override=CuePreferences.override(this,e)
             val resolved=CuePreferences.resolved(this,e)
             val name=when(override){CueCatalog.PACK_DEFAULT -> "Pack default"; CueCatalog.OFF -> "Off"; else -> CueCatalog.title(this,override)}
-            val select=RubyUi.button(this,"$name ›")
+            val select=RubyUi.button(this,"$name ›",cue=CueEvent.MENU_OPEN)
             RubyUi.add(card,select,8)
             select.setOnClickListener { SoundPickerActivity.open(this,e) }
             val preview=android.widget.Button(this).apply {
@@ -77,7 +110,7 @@ class SoundSettingsActivity : Activity() {
             } }
             RubyUi.add(body,card,8)
         }
-        val reset=RubyUi.button(this,"Reset event overrides")
+        val reset=RubyUi.button(this,"Reset event overrides",cue=CueEvent.ACKNOWLEDGE)
         RubyUi.add(body,reset,16)
         reset.setOnClickListener { CuePreferences.resetOverrides(this); CueAudio.prepare(this); render() }
         setContentView(scroll)

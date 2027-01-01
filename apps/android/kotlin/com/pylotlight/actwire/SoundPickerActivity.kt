@@ -46,6 +46,7 @@ class SoundPickerActivity : Activity() {
 
     override fun onCreate(state:Bundle?) {
         super.onCreate(state)
+        CueAudio.prepare(this)
         library=CueCatalog.library(this)
         event=CueEvent.entries.firstOrNull { it.id==intent.getStringExtra(EVENT) }
         window.statusBarColor=RubyUi.bg
@@ -67,7 +68,7 @@ class SoundPickerActivity : Activity() {
                 i.systemWindowInsetRight+pad,i.systemWindowInsetBottom+pad)
             i
         }
-        val back=RubyUi.button(this,"‹ Sound settings")
+        val back=RubyUi.button(this,"‹ Sound settings",cue=CueEvent.CANCEL)
         RubyUi.add(root,back)
         back.setOnClickListener { finish() }
         RubyUi.add(root,RubyUi.heading(this,event?.title ?: "Sound library",24),12)
@@ -127,7 +128,7 @@ class SoundPickerActivity : Activity() {
         }
         RubyUi.add(root,suggested,4)
         summary=RubyUi.text(this,"",12,RubyUi.secondary,true)
-        status=RubyUi.text(this,"Stop listening to audition sounds.",12,RubyUi.muted)
+        status=RubyUi.text(this,"Tap Preview to audition sounds.",12,RubyUi.muted)
         RubyUi.add(root,summary,4)
         RubyUi.add(root,status,4)
         adapter=CueRows()
@@ -149,10 +150,15 @@ class SoundPickerActivity : Activity() {
             override fun afterTextChanged(s:Editable?)=Unit
         })
         categories.onItemSelectedListener=object:AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(p:AdapterView<*>?,v:View?,index:Int,id:Long){ refresh() }
+            private var ready=false
+            override fun onItemSelected(p:AdapterView<*>?,v:View?,index:Int,id:Long){
+                if(ready) CueAudio.play(this@SoundPickerActivity,CueEvent.UI_TAP)
+                ready=true
+                refresh()
+            }
             override fun onNothingSelected(p:AdapterView<*>?){ refresh() }
         }
-        suggested.setOnCheckedChangeListener { _,_->refresh() }
+        suggested.setOnCheckedChangeListener { _,_-> CueAudio.play(this,CueEvent.UI_TAP); refresh() }
         refresh()
     }
 
@@ -167,7 +173,7 @@ class SoundPickerActivity : Activity() {
         if(adapter.rows.isEmpty()) status.text="No matches. Clear search or turn off Recommended."
         else {
             val block=CueAudio.previewBlock(this)
-            status.text=if(block==null) "Preview any sound; long live cues are preview-only."
+            status.text=if(block==null) "Preview any sound; cues use Android media volume."
                 else CuePolicy.previewMessage(block,"")
         }
     }
@@ -178,6 +184,7 @@ class SoundPickerActivity : Activity() {
         CuePreferences.setOverride(this,e,id)
         CueAudio.stopPreview()
         CueAudio.prepare(this)
+        CueAudio.play(this, if (id == CueManifest.OFF) CueEvent.CANCEL else CueEvent.ACKNOWLEDGE)
         finish()
     }
     private fun audition(clip:CueClip) {

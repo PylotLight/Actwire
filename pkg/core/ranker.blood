@@ -114,6 +114,47 @@ pub fn plan_packet(transcript: [u8], mut out: [u8]) -> u32 {
             let place = normalized[16..normalized.len()].clone()
             if safe_route_target(place) { "maps\t${place}" } else { "" }
         }
+        else if normalized.starts_with("search google maps for ") && normalized.len() > 23 && normalized.len() <= 223 {
+            let place = normalized[23..normalized.len()].clone()
+            if safe_route_target(place) { "maps\t${place}" } else { "" }
+        }
+        else if normalized == "navigate home" || normalized == "navigate to home" ||
+                normalized == "directions home" || normalized == "directions to home" ||
+                normalized == "get directions home" || normalized == "take me home" ||
+                normalized == "drive home" || normalized == "drive to home" ||
+                normalized == "route home" || normalized == "route to home" ||
+                normalized == "head home" || normalized == "start navigation home" ||
+                normalized == "start navigating home" { "navigate\thome" }
+        else if normalized.starts_with("navigate to ") && normalized.len() > 12 && normalized.len() <= 212 {
+            let place = normalized[12..normalized.len()].clone()
+            if safe_route_target(place) { "navigate\t${place}" } else { "" }
+        }
+        else if normalized.starts_with("directions to ") && normalized.len() > 14 && normalized.len() <= 214 {
+            let place = normalized[14..normalized.len()].clone()
+            if safe_route_target(place) { "navigate\t${place}" } else { "" }
+        }
+        else if normalized.starts_with("get directions to ") && normalized.len() > 18 && normalized.len() <= 218 {
+            let place = normalized[18..normalized.len()].clone()
+            if safe_route_target(place) { "navigate\t${place}" } else { "" }
+        }
+        else if normalized.starts_with("drive to ") && normalized.len() > 9 && normalized.len() <= 209 {
+            let place = normalized[9..normalized.len()].clone()
+            if safe_route_target(place) { "navigate\t${place}" } else { "" }
+        }
+        else if normalized.starts_with("route to ") && normalized.len() > 9 && normalized.len() <= 209 {
+            let place = normalized[9..normalized.len()].clone()
+            if safe_route_target(place) { "navigate\t${place}" } else { "" }
+        }
+        else if normalized.starts_with("take me to ") && normalized.len() > 11 && normalized.len() <= 211 {
+            let place = normalized[11..normalized.len()].clone()
+            if safe_route_target(place) { "navigate\t${place}" } else { "" }
+        }
+        else if normalized.starts_with("play ") && normalized.len() > 5 && normalized.len() <= 165 &&
+                normalized != "play music" && normalized != "play media" && normalized != "play audio" &&
+                normalized != "play pause" && normalized != "play/pause" {
+            let query = normalized[5..normalized.len()].clone()
+            if safe_route_target(query) { "play_query\t${query}" } else { "" }
+        }
         else if parse_hint_number(text) is .Some(number) { "number\t${number}" }
         else if parse_fixture_sequence(text) is .Some(steps) {
             let result = "sequence"

@@ -18,6 +18,26 @@ test "workflow plans bounded safe multi-step flows" {
         "workflow\tauto\tpause music, then go home, then open maps\nstep\tmedia\tpause\tsafe\tdispatched\nstep\thome\t\tsafe\tdispatched\nstep\topen\tmaps\tsafe\tforeground"
     assert wf_test("Keep reading then show what I can tap.") ==
         "workflow\tauto\tscroll down, then show controls\nstep\tscroll_down\t\tsafe\tdispatched\nstep\tshow\t\tsafe\tdisplay"
+    assert wf_test("Open Maps and navigate home.") ==
+        "workflow\tauto\topen maps, then navigate home\nstep\topen\tmaps\tsafe\tforeground\nstep\tnavigate\thome\tsafe\tforeground"
+    assert wf_test("Open Google Maps and navigate to Sydney Airport.") ==
+        "workflow\tauto\topen google maps, then navigate to sydney airport\nstep\topen\tgoogle maps\tsafe\tforeground\nstep\tnavigate\tsydney airport\tsafe\tforeground"
+    assert wf_test("Open Maps and search for coffee.") ==
+        "workflow\tauto\topen maps, then search maps for coffee\nstep\topen\tmaps\tsafe\tforeground\nstep\tmaps\tcoffee\tsafe\tforeground"
+    assert wf_test("Open Maps and search/navigate to Flinders Street.") ==
+        "workflow\tauto\topen maps, then navigate to flinders street\nstep\topen\tmaps\tsafe\tforeground\nstep\tnavigate\tflinders street\tsafe\tforeground"
+    assert wf_test("Open Maps and search and navigate to Melbourne Central.") ==
+        "workflow\tauto\topen maps, then navigate to melbourne central\nstep\topen\tmaps\tsafe\tforeground\nstep\tnavigate\tmelbourne central\tsafe\tforeground"
+    assert wf_test("Open Spotify and play media.") ==
+        "workflow\tauto\topen spotify, then play music\nstep\topen\tspotify\tsafe\tforeground\nstep\tmedia\tplay\tsafe\tdispatched"
+    assert wf_test("Open Spotify and play jazz.") ==
+        "workflow\tauto\topen spotify, then play jazz\nstep\topen\tspotify\tsafe\tforeground\nstep\tplay_query\tjazz\tsafe\tdispatched"
+    assert wf_test("Open YouTube Music and play You Look Good Tonight.") ==
+        "workflow\tauto\topen youtube music, then play you look good tonight\nstep\topen\tyoutube music\tsafe\tforeground\nstep\tplay_query\tyou look good tonight\tsafe\tdispatched"
+    assert wf_test("Open Auxio and next track.") ==
+        "workflow\tauto\topen auxio, then next track\nstep\topen\tauxio\tsafe\tforeground\nstep\tmedia\tnext\tsafe\tdispatched"
+    assert wf_test("Open Discord and search.") ==
+        "workflow\tauto\topen discord, then tap search\nstep\topen\tdiscord\tsafe\tforeground\nstep\ttap\tsearch\tsafe\tdispatched"
 }
 
 test "workflow turns nearby place goals into reviewable map searches" {

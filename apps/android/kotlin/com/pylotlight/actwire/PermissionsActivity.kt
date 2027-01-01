@@ -118,10 +118,11 @@ class PermissionsActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        CueAudio.prepare(this)
         val (scroll, body) = RubyUi.page(this)
         val header = RubyUi.row(this)
         header.addView(RubyUi.heading(this, "Permissions", 24), RubyUi.weighted())
-        header.addView(RubyUi.quiet(this, "Done").apply { setOnClickListener { finish() } })
+        header.addView(RubyUi.quiet(this, "Done", cue = CueEvent.CANCEL).apply { setOnClickListener { finish() } })
         RubyUi.add(body, header)
         checklist = PermissionChecklist(this, body)
         setContentView(scroll)

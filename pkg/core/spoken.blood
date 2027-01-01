@@ -103,6 +103,16 @@ fn spoken_score(
     if shorter >= 8 && distance == 1 { return 93 }
     if label.len() > words.len() && label[words.len()] == 32u16 && spoken_prefix(label, words) { return 88 }
     let starts = spoken_prefix(t, q)
+    if label.len() >= words.len() {
+        let limit = label.len() - words.len() + 1
+        for i in 0..limit {
+            if i > 0 && label[i - 1] != 32u16 { continue }
+            if spoken_prefix(label[i..label.len()], words) {
+                if i + words.len() == label.len() || label[i + words.len()] == 32u16 { return 88 }
+                starts = true
+            }
+        }
+    }
     if label.len() >= q.len() {
         let limit = label.len() - q.len() + 1
         for i in 0..limit {

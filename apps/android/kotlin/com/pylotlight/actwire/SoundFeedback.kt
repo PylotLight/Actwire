@@ -46,21 +46,43 @@ internal enum class CuePreviewStatus {
 
 internal object CuePolicy {
     fun outcome(message: String): CueEvent? = when {
-        message.startsWith("Cancelled") || message.startsWith("Sequence cancelled") -> CueEvent.CANCEL
+        message.startsWith("Cancelled") || message.startsWith("Sequence cancelled") ||
+            message.startsWith("Plan cancelled") -> CueEvent.CANCEL
         message.startsWith("Android accepted") ||
             message.startsWith("Navigation tap dispatched.") ||
-            message.startsWith("Sequence complete:") -> CueEvent.ACKNOWLEDGE
-        message.startsWith("No accessibility match · scanning") || message.startsWith("Scanning screen") -> null
+            message.startsWith("Sequence complete:") ||
+            message.startsWith("Plan complete:") ||
+            message.startsWith("Playback started.") ||
+            message.startsWith("Playback paused.") ||
+            message.startsWith("Starting navigation") ||
+            message.startsWith("Tapped Home in Maps.") ||
+            message.endsWith("button clicked.") ||
+            message.endsWith("button tapped.") ||
+            message.startsWith("Returned to previous") ||
+            message.startsWith("Actwire insertion undone.") -> CueEvent.ACKNOWLEDGE
+        message.startsWith("No accessibility match · scanning") || message.startsWith("Scanning screen") ||
+            message.startsWith("Step ") || message.startsWith("Running ") -> null
         message.endsWith("Nothing typed.") || message.endsWith("Nothing undone.") ||
             message.startsWith("No matching") || message.startsWith("No eligible") ||
+            message.startsWith("No unique") || message.startsWith("No installed") ||
+            message.startsWith("No active player") || message.startsWith("No such control") ||
+            message.startsWith("No Telegram rows") || message.startsWith("No recent verified") ||
+            message.startsWith("No verified recent") ||
             message.startsWith("Android rejected") || message.startsWith("Android couldn't") ||
+            message.startsWith("Android action unavailable") ||
             message.startsWith("Screen changed") || message.startsWith("Choices changed") ||
+            message.startsWith("Screen unavailable") || message.startsWith("Protected screen") ||
+            message.startsWith("Destination unavailable") || message.startsWith("Protected destination") ||
             message.startsWith("Proposal expired") || message.startsWith("Plan expired") ||
+            message.startsWith("Plan stopped") || message.startsWith("Plan unavailable") ||
+            message.startsWith("Visual target changed") || message.startsWith("Visual target is covered") ||
+            message.startsWith("Visual choice expired") || message.startsWith("Click request failed") ||
             message.startsWith("Screen OCR unavailable") || message.startsWith("Screen OCR timed out") ||
             message.startsWith("Speech recognition stopped") || message.startsWith("Audio capture stopped") ||
             message.startsWith("Device locked") || message.startsWith("Try saying") ||
-            message.startsWith("Sequence stopped") -> CueEvent.ERROR
-        message.startsWith("Media control unavailable") -> CueEvent.ERROR
+            message.startsWith("Sequence stopped") || message.contains("No active player confirmed") ||
+            message.contains("Playback still active.") ||
+            message.startsWith("Media control unavailable") -> CueEvent.ERROR
         // Media keys were dispatched, not a verified playback change.
         message.endsWith("requested. Playback outcome not verified.") -> CueEvent.ACKNOWLEDGE
         else -> null
@@ -95,13 +117,18 @@ internal object CuePolicy {
 }
 
 internal object CuePreferences {
+    const val DEFAULT_VOLUME = 65
     private fun store(c: Context) = c.getSharedPreferences("actwire_sound_feedback", Context.MODE_PRIVATE)
     fun pack(c: Context): String {
         val packs=CueCatalog.library(c).packs
         return store(c).getString("pack",CueCatalog.DEFAULT)?.takeIf { it in packs }
             ?: CueCatalog.DEFAULT.takeIf { it in packs } ?: CueCatalog.OFF
     }
-    fun volume(c: Context) = store(c).getInt("volume",30).coerceIn(0,100)
+    fun volume(c: Context) = store(c).getInt("volume",DEFAULT_VOLUME).coerceIn(0,100)
+    fun playInSilent(c: Context) = store(c).getBoolean("play_in_silent",true)
+    fun setPlayInSilent(c: Context,v: Boolean) { store(c).edit().putBoolean("play_in_silent",v).apply() }
+    fun playWhileListening(c: Context) = store(c).getBoolean("play_while_listening",true)
+    fun setPlayWhileListening(c: Context,v: Boolean) { store(c).edit().putBoolean("play_while_listening",v).apply() }
     fun override(c: Context,e: CueEvent) = store(c).getString("event.${e.id}",CueCatalog.PACK_DEFAULT)
         ?.takeIf { it == CueCatalog.OFF || it == CueCatalog.PACK_DEFAULT || it in CueCatalog.library(c).byId } ?: CueCatalog.PACK_DEFAULT
     fun setPack(c: Context,v: String) { if (v in CueCatalog.library(c).packs) store(c).edit().putString("pack",v).apply() }
@@ -153,12 +180,19 @@ internal object CueAudio {
     private var previewWanted: String? = null
     private var previewReply: ((CuePreviewStatus)->Unit)? = null
     private var previewContext: Context? = null
+    private var pendingLiveId: String? = null
+    private var pendingLiveContext: Context? = null
 
     private fun engine(c: Context): SoundPool? {
         pool?.let { return it }
         return try {
-            val p = SoundPool.Builder().setMaxStreams(1)
-                .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+            // Use USAGE_MEDIA when playInSilent is enabled (default) so cues share
+            // Android's media volume stream (same as music playback) and remain
+            // audible on phones kept in Vibrate/Silent/DND.
+            val usage = if (CuePreferences.playInSilent(c)) AudioAttributes.USAGE_MEDIA
+                else AudioAttributes.USAGE_ASSISTANCE_SONIFICATION
+            val p = SoundPool.Builder().setMaxStreams(2)
+                .setAudioAttributes(AudioAttributes.Builder().setUsage(usage)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()).build()
             p.setOnLoadCompleteListener { _,sample,status ->
                 main.post {
@@ -166,6 +200,13 @@ internal object CueAudio {
                     val failedId=if(status==0) null else samples.entries.firstOrNull { it.value==sample }?.key
                     if (status == 0) ready.add(sample)
                     else failedId?.let { failed.add(it) }
+                    val wanted = pendingLiveId
+                    val wantedCtx = pendingLiveContext
+                    if (wanted != null && wantedCtx != null && samples[wanted] == sample) {
+                        pendingLiveId = null; pendingLiveContext = null
+                        if (status == 0 && (CuePreferences.playWhileListening(wantedCtx) || !reserved))
+                            playId(wantedCtx, wanted, duringDecision = false)
+                    }
                     if(failedId!=null) {
                         samples.remove(failedId)
                         try { pool?.unload(sample) } catch (_:RuntimeException) {}
@@ -175,6 +216,18 @@ internal object CueAudio {
             pool=p
             p
         } catch (_: RuntimeException) { null }
+    }
+
+    /** Rebuild live SoundPool when audio routing preference (play in Vibrate/Silent) changes. */
+    fun resetEngine(c: Context) {
+        stopPlayback()
+        pendingLiveId = null; pendingLiveContext = null
+        try { pool?.release() } catch (_: RuntimeException) {}
+        pool = null
+        samples.clear()
+        ready.clear()
+        failed.clear()
+        prepare(c)
     }
 
     private fun previewEngine(): SoundPool? {
@@ -262,15 +315,19 @@ internal object CueAudio {
         manager.getStreamVolume(AudioManager.STREAM_MUSIC) == 0
     } catch (_: RuntimeException) { false }
 
-    private fun audible(c: Context): Boolean = try {
-        val mode=c.getSystemService(AudioManager::class.java)?.ringerMode
-        val filter=c.getSystemService(NotificationManager::class.java)?.currentInterruptionFilter
-        CuePreferences.volume(c)>0 && mode==AudioManager.RINGER_MODE_NORMAL &&
-            filter == NotificationManager.INTERRUPTION_FILTER_ALL
-    } catch (_: RuntimeException) { false }
+    private fun audible(c: Context): Boolean {
+        return try {
+            if (CuePreferences.volume(c) <= 0) return false
+            if (CuePreferences.playInSilent(c)) return true
+            val mode=c.getSystemService(AudioManager::class.java)?.ringerMode
+            val filter=c.getSystemService(NotificationManager::class.java)?.currentInterruptionFilter
+            mode==AudioManager.RINGER_MODE_NORMAL &&
+                filter == NotificationManager.INTERRUPTION_FILTER_ALL
+        } catch (_: RuntimeException) { false }
+    }
 
     private fun playPreviewId(c: Context, id: String): CuePreviewStatus {
-        val block = CuePolicy.previewBlock(reserved, CuePreferences.volume(c), id in CueCatalog.library(c).byId)
+        val block = CuePolicy.previewBlock(!CuePreferences.playWhileListening(c) && reserved, CuePreferences.volume(c), id in CueCatalog.library(c).byId)
         if (block != null) return block
         val duration = CuePolicy.guardedDuration(duration(c, id), false)
         if (duration == 0L) return CuePreviewStatus.MISSING_CLIP
@@ -292,15 +349,22 @@ internal object CueAudio {
     }
 
     private fun playId(c: Context,id: String,duringDecision: Boolean): Long {
-        if (!audible(c) || !reservations.allows(c,duringDecision)) return 0
-        val duration=CuePolicy.guardedDuration(duration(c,id),duringDecision)
+        val allowWhileListening = CuePreferences.playWhileListening(c)
+        if (!audible(c) || (!allowWhileListening && !reservations.allows(c,duringDecision))) return 0
+        val duration=CuePolicy.guardedDuration(duration(c,id),!allowWhileListening && duringDecision)
         if (duration == 0L) return 0
         val sample=load(c,id) ?: return 0
-        if (sample !in ready) return 0
+        if (sample !in ready) {
+            // Queue the first uncached tap so it plays once ready instead of dropping silently.
+            if (allowWhileListening || (!reserved && !duringDecision)) {
+                pendingLiveId = id
+                pendingLiveContext = c.applicationContext
+            }
+            return 0
+        }
         val p=pool ?: return 0
         return try {
             if (activePreviewStream != 0) { previewPool?.stop(activePreviewStream); activePreviewStream = 0; activePreviewSample = null; activePreview = false }
-            if (activeStream != 0) p.stop(activeStream)
             val v=CuePreferences.volume(c)/100f
             activeStream=p.play(sample,v,v,1,0,1f)
             if (activeStream==0) 0L else {
@@ -315,9 +379,17 @@ internal object CueAudio {
     fun play(c: Context,event: CueEvent,duringDecision: Boolean=false): Long =
         CuePreferences.resolved(c,event)?.let { playId(c,it,duringDecision) } ?: 0L
 
-    /** Activation is the last permitted cue before mic/model start. Any
-     * previous UI/preview tail also contributes to the pre-mic guard. */
+    /** Play the activation cue on listen start. When playWhileListening is
+     * enabled (default), cues share the media volume stream and do not block
+     * microphone startup with a pre-mic silence guard. */
     fun reserve(c: Context): Long {
+        val allowWhileListening = CuePreferences.playWhileListening(c)
+        if (allowWhileListening) {
+            val id=CuePreferences.resolved(c,CueEvent.LISTEN_START)
+            if(id!=null) playId(c,id,false)
+            reservations.acquire(c)
+            return 0L
+        }
         if (reserved) { reservations.acquire(c); return 0L }
         stopPlayback()
         val id=CuePreferences.resolved(c,CueEvent.LISTEN_START)
@@ -370,13 +442,14 @@ internal object CueAudio {
     }
     fun preview(c: Context,id: String,reply: (CuePreviewStatus)->Unit) {
         cancelPreview()
-        val block = CuePolicy.previewBlock(reserved, CuePreferences.volume(c), id in CueCatalog.library(c).byId)
+        val block = CuePolicy.previewBlock(!CuePreferences.playWhileListening(c) && reserved, CuePreferences.volume(c), id in CueCatalog.library(c).byId)
         if (block != null) { reply(block); return }
         val sample=loadPreview(c,id) ?: run { reply(CuePreviewStatus.LOAD_FAILED); return }
         if (sample in previewReady) { reply(playPreviewId(c,id)); return }
         previewWanted=id; previewReply=reply; previewContext=c.applicationContext
         main.postDelayed({ if (previewReply === reply) cancelPreview(CuePreviewStatus.TIMEOUT) },2000L)
     }
-    fun previewBlock(c: Context): CuePreviewStatus? = CuePolicy.previewBlock(reserved, CuePreferences.volume(c), true)
+    fun previewBlock(c: Context): CuePreviewStatus? =
+        CuePolicy.previewBlock(!CuePreferences.playWhileListening(c) && reserved, CuePreferences.volume(c), true)
     fun previewAllowed(c: Context) = previewBlock(c) == null
 }

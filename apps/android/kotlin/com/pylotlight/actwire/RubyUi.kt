@@ -92,9 +92,9 @@ internal object RubyUi {
         button.gravity = Gravity.CENTER
         button.stateListAnimator = null
     }
-    fun button(c: Context, title: String, prominent: Boolean = false): Button = object : Button(c) {
+    fun button(c: Context, title: String, prominent: Boolean = false, cue: CueEvent? = CueEvent.UI_TAP): Button = object : Button(c) {
         override fun performClick(): Boolean {
-            if(isEnabled && hasOnClickListeners()) CueAudio.play(context,CueEvent.UI_TAP)
+            if(isEnabled && hasOnClickListeners() && cue != null) CueAudio.play(context, cue)
             return super.performClick()
         }
     }.apply {
@@ -116,7 +116,7 @@ internal object RubyUi {
 
     fun weighted() = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
 
-    fun quiet(c: Context, value: String) = button(c, value).apply {
+    fun quiet(c: Context, value: String, cue: CueEvent? = CueEvent.UI_TAP) = button(c, value, false, cue).apply {
         background = RippleDrawable(ColorStateList.valueOf(0x24FFFFFF), null, shape(c, Color.WHITE))
         setTextColor(ruby)
     }

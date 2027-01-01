@@ -53,6 +53,37 @@ fun main() {
     check(cursor.advance())
     check(cursor.isDone && cursor.completed == 2)
 
+    val navHome = WorkflowPlan.fromPacket(
+        "workflow\tauto\topen maps, then navigate home\n" +
+            "step\topen\tmaps\tsafe\tforeground\n" +
+            "step\tnavigate\thome\tsafe\tforeground"
+    )
+    check(navHome != null && navHome.steps[1].kind == WorkflowKind.NAVIGATE && navHome.steps[1].label() == "Navigate home")
+
+    val playJazz = WorkflowPlan.fromPacket(
+        "workflow\tauto\topen spotify, then play jazz\n" +
+            "step\topen\tspotify\tsafe\tforeground\n" +
+            "step\tplay_query\tjazz\tsafe\tdispatched"
+    )
+    check(playJazz != null && playJazz.steps[1].kind == WorkflowKind.PLAY_QUERY && playJazz.steps[1].label() == "Play jazz")
+
+    val openSearch = WorkflowPlan.fromPacket(
+        "workflow\tauto\topen discord, then tap search\n" +
+            "step\topen\tdiscord\tsafe\tforeground\n" +
+            "step\ttap\tsearch\tsafe\tdispatched"
+    )
+    check(openSearch != null && openSearch.steps[1].kind == WorkflowKind.TAP && openSearch.steps[1].label() == "Tap search")
+
+    check(ConfirmPolicy.DEFAULT_SKIP)
+    check(ConfirmPolicy.shouldSkip(true, "com.google.android.gms", "No thanks"))
+    check(!ConfirmPolicy.shouldSkip(false, "com.google.android.gms", "No thanks"))
+    check(!ConfirmPolicy.shouldSkip(true, "com.android.settings", "Reset"))
+    check(!ConfirmPolicy.shouldSkip(true, "com.discord", "Delete account"))
+
+    check(LocalPlan.fromPacket("navigate\thome") == LocalPlan.Navigate("home"))
+    check(LocalPlan.fromPacket("navigate\tsydney airport") == LocalPlan.Navigate("sydney airport"))
+    check(LocalPlan.fromPacket("play_query\tjazz") == LocalPlan.PlayQuery("jazz"))
+
     val cancelled = WorkflowCursor(multi)
     cancelled.cancel()
     check(cancelled.isDone && !cancelled.advance())

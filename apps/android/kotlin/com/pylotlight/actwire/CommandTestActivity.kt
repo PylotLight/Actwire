@@ -65,13 +65,14 @@ class CommandTestActivity : Activity() {
 
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
+        CueAudio.prepare(this)
         title = "Actwire command test"
         if (saved != null) state = FixtureState(saved.getInt("step", 1), saved.getInt("receipts", 0), saved.getString("last", "Ready"))
         val (scroll, body) = RubyUi.page(this)
         val fromSetup = intent.getBooleanExtra(PracticeReceipt.FROM_SETUP, false)
         val header = RubyUi.row(this)
         header.addView(RubyUi.heading(this, "Command test", 24), RubyUi.weighted())
-        header.addView(RubyUi.quiet(this, if (fromSetup) "Back to setup" else "Done").apply {
+        header.addView(RubyUi.quiet(this, if (fromSetup) "Back to setup" else "Done", cue = CueEvent.CANCEL).apply {
             setOnClickListener { updatePracticeResult(); finish() }
         })
         RubyUi.add(body, header)
@@ -161,8 +162,8 @@ class CommandTestActivity : Activity() {
               demoStatus.text = "Cancelled · no app launched." },
             { AccessibilitySetup.openSettings(this) })
         RubyUi.add(demoCard, demoPanel, 8)
-        RubyUi.add(demoCard, RubyUi.text(this, "Cross-app voice flows (2–3 safe steps):", 13, RubyUi.ink, true), 12)
-        RubyUi.add(demoCard, RubyUi.text(this, "• “Open Telegram then show controls”\n• “Go home and open Spotify”\n• “Pause music, go home, then open Maps”\n• “Keep reading then show what I can tap”", 13, RubyUi.secondary), 4)
+        RubyUi.add(demoCard, RubyUi.text(this, "Cross-app “open app and do X” voice flows:", 13, RubyUi.ink, true), 12)
+        RubyUi.add(demoCard, RubyUi.text(this, "• “Navigate home”\n• “Open Maps and navigate home”\n• “Open Maps and navigate to Sydney Airport”\n• “Open Maps and search for coffee”\n• “Open Spotify and play media”\n• “Open Spotify and play jazz”\n• “Open Telegram then show controls”\n• “Go home and open Spotify”\n• “Pause music, go home, then open Maps”\n• “Keep reading then show what I can tap”", 13, RubyUi.secondary), 4)
         RubyUi.add(demoCard, RubyUi.text(this, "Each step waits for the previous screen to settle. Send, delete, pay, negation, URLs and >3 steps are always rejected before step 1.", 12, RubyUi.muted), 8)
         RubyUi.add(body, demoCard, 8)
         setContentView(scroll)
@@ -193,6 +194,7 @@ class CommandTestActivity : Activity() {
                 demoRunning = false
                 sequenceDemoButton.isEnabled = true
                 demoStatus.text = "Sequence demo complete: 3/3 real receipts verified."
+                CueAudio.play(this, CueEvent.ACKNOWLEDGE)
                 return
             }
             val label = steps[index]
@@ -200,6 +202,7 @@ class CommandTestActivity : Activity() {
             receipt.text = state.receipt()
             updatePracticeResult()
             demoStatus.text = "Step ${index + 1}/3: $label → ${state.last}"
+            CueAudio.play(this, CueEvent.UI_TAP)
             demoHandler.postDelayed({ stepAt(index + 1) }, 500L)
         }
         demoHandler.postDelayed({ stepAt(0) }, 250L)

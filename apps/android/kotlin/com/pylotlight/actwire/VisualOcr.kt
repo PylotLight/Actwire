@@ -41,14 +41,16 @@ internal object VisualOcrSettings {
             if (enable) android.app.AlertDialog.Builder(c)
                 .setTitle("Enable local screen OCR?")
                 .setMessage("Actwire may examine the active app window when you say scan screen or an explicit spoken click has no accessibility match. Protected windows are excluded. Images and OCR text stay in memory.")
-                .setNegativeButton("Cancel", null)
+                .setNegativeButton("Cancel") { _, _ -> CueAudio.play(c, CueEvent.CANCEL) }
                 .setPositiveButton("Enable") { _, _ ->
                     c.getSharedPreferences("visual_ocr", Context.MODE_PRIVATE).edit().putBoolean("enabled", true).apply()
                     button.text = "Screen OCR · On"
+                    CueAudio.play(c, CueEvent.ACKNOWLEDGE)
                 }.show()
             else {
                 c.getSharedPreferences("visual_ocr", Context.MODE_PRIVATE).edit().putBoolean("enabled", false).apply()
                 button.text = "Screen OCR · Off"
+                CueAudio.play(c, CueEvent.CANCEL)
             }
         }
         RubyUi.add(body, card, 8)

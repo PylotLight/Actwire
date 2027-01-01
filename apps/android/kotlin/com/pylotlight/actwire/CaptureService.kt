@@ -103,7 +103,7 @@ class CaptureService : Service() {
     private fun cue(event: CueEvent) {
         if (screenSuspended || !screenAccessible() || shuttingDown) return
         val active=capture
-        if(active!=null) active.decisionCue(event)
+        if(active!=null && !CuePreferences.playWhileListening(this)) active.decisionCue(event)
         else CueAudio.play(this,event)
     }
 
@@ -443,7 +443,7 @@ class CaptureService : Service() {
             it.requestStop(discardSpeech = true); sequenceCancel?.invoke(); return
         }
         // Tapping the listening chip while a proposal is pending never confirms it.
-        if (pending != null || pendingVisual != null || ocrRequest != null) { cancelProposal(); return }
+        if (pending != null || pendingVisual != null || pendingWorkflow != null || ocrRequest != null) { cancelProposal(); return }
         clearProposal()
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             stopSelf()
@@ -556,6 +556,7 @@ class CaptureService : Service() {
         activeSession?.executingSequence = true
         val cursor = WorkflowCursor(plan)
         var finished = false
+        var lastOpenedPackage: String? = null
         fun live(): Boolean = !shuttingDown && !screenSuspended && screenAccessible() &&
             (activeSession == null || (capture === activeSession && activeSession.isRunning())) &&
             ActwireAccessibilityService.current === service &&
@@ -581,51 +582,14 @@ class CaptureService : Service() {
                 null
             }
         }
-        fun advance() {
+        fun advanceWithOutcome(step: WorkflowStep, stepNum: Int, beforePkg: String?, expectedPkg: String?, outcome: String, nextStep: () -> Unit) {
             if (finished) return
-            if (!live()) { finish("Plan stopped (${cursor.completed}/${plan.steps.size}); screen or listener changed."); return }
-            val step = cursor.current()
-            if (step == null) { finish("Plan complete: ${cursor.completed}/${plan.steps.size} steps requested.", CueEvent.ACKNOWLEDGE); return }
-            val stepNum = cursor.completed + 1
-            val beforePkg = if (step.verify == WorkflowVerify.FOREGROUND) service.foregroundPackage() else null
-            var expectedPkg: String? = null
-            val outcome = try {
-                when (step.kind) {
-                    WorkflowKind.OPEN -> {
-                        val appRank = service.appMatches(step.arg)
-                        val app = appRank.direct?.takeIf { NavigationPolicy.strongMatch(step.arg, it.first) }
-                        if (app == null) {
-                            finish("Plan stopped ($stepNum/${plan.steps.size}); app “${step.arg}” not uniquely matched."); return
-                        }
-                        expectedPkg = app.second.packageName
-                        service.openApp(app)
-                    }
-                    WorkflowKind.MAPS -> service.searchMaps(step.arg)
-                    WorkflowKind.HOME -> service.goHome()
-                    WorkflowKind.BACK -> service.goBack()
-                    WorkflowKind.SCROLL_DOWN -> service.scroll(true)
-                    WorkflowKind.SCROLL_UP -> service.scroll(false)
-                    WorkflowKind.MEDIA -> {
-                        val cmd = step.mediaCommand()
-                        if (cmd == null) { finish("Plan stopped ($stepNum/${plan.steps.size}); invalid media action."); return }
-                        MediaCommands.dispatch(this, cmd)
-                    }
-                    WorkflowKind.SHOW -> {
-                        val err = stepShowControls()
-                        cursor.advance()
-                        if (err != null) finish(err)
-                        else finish("")
-                        return
-                    }
-                }
-            } catch (_: Exception) {
-                finish("Plan stopped ($stepNum/${plan.steps.size}); step failed.")
-                return
-            }
             val rejected = outcome.startsWith("Android rejected") || outcome.startsWith("Android couldn't") ||
                 outcome.startsWith("No installed") || outcome.startsWith("App changed") ||
                 outcome.startsWith("Device locked") || outcome.startsWith("Screen unavailable") ||
-                outcome.startsWith("Protected screen") || outcome.startsWith("Media control unavailable")
+                outcome.startsWith("Protected screen") || outcome.startsWith("Media control unavailable") ||
+                outcome.startsWith("Destination unavailable") || outcome.startsWith("Protected destination") ||
+                outcome.startsWith("No unique") || outcome.startsWith("No eligible")
             if (rejected) { finish("Plan stopped ($stepNum/${plan.steps.size}): $outcome"); return }
             Diagnostics.record(this, "Workflow step $stepNum/${plan.steps.size} • ${step.kind.name}")
             if (cursor.completed + 1 >= plan.steps.size) {
@@ -643,7 +607,7 @@ class CaptureService : Service() {
                     if (cursor.matchesForeground(nowPkg)) {
                         timing?.verified()
                         cursor.advance()
-                        main.postDelayed({ CommandTiming.during(timing) { advance() } }, 250L)
+                        main.postDelayed({ CommandTiming.during(timing) { nextStep() } }, 250L)
                     } else if (SystemClock.elapsedRealtime() >= deadline) {
                         finish("Plan stopped ($stepNum/${plan.steps.size}); expected screen did not open.")
                     } else {
@@ -655,8 +619,96 @@ class CaptureService : Service() {
             } else {
                 cursor.advance()
                 reportProposal("Step $stepNum/${plan.steps.size}: ${step.label()}…")
-                main.postDelayed({ CommandTiming.during(timing) { advance() } }, 450L)
+                main.postDelayed({ CommandTiming.during(timing) { nextStep() } }, 450L)
             }
+        }
+        fun isMapsPkg(pkg: String?): Boolean {
+            val p = pkg?.lowercase(java.util.Locale.ROOT).orEmpty()
+            return p.contains("map") || p.contains("waze") || p.contains("osmand")
+        }
+        fun advance() {
+            if (finished) return
+            if (!live()) { finish("Plan stopped (${cursor.completed}/${plan.steps.size}); screen or listener changed."); return }
+            val step = cursor.current()
+            if (step == null) { finish("Plan complete: ${cursor.completed}/${plan.steps.size} steps requested.", CueEvent.ACKNOWLEDGE); return }
+            val stepNum = cursor.completed + 1
+            val beforePkg = if (step.verify == WorkflowVerify.FOREGROUND) service.foregroundPackage() else null
+            var expectedPkg: String? = null
+            val outcome = try {
+                when (step.kind) {
+                    WorkflowKind.OPEN -> {
+                        val nextKind = plan.steps.getOrNull(cursor.completed + 1)?.kind
+                        val appRank = service.appMatches(step.arg)
+                        val app = appRank.direct?.takeIf { NavigationPolicy.strongMatch(step.arg, it.first) }
+                        // If the next step is NAVIGATE or MAPS, we can proceed with Google Maps even if an alias like "maps" matched multiple map apps.
+                        if (app == null && (nextKind == WorkflowKind.NAVIGATE || nextKind == WorkflowKind.MAPS)) {
+                            val fallbackMaps = appRank.matches.firstOrNull { it.second.packageName == "com.google.android.apps.maps" }
+                                ?: appRank.matches.firstOrNull()
+                            if (fallbackMaps != null) {
+                                expectedPkg = fallbackMaps.second.packageName
+                                lastOpenedPackage = expectedPkg
+                                // Directly let the next NAVIGATE/MAPS intent launch the app without an extra cold open!
+                                cursor.advance()
+                                CommandTiming.during(timing) { advance() }
+                                return
+                            }
+                        }
+                        if (app == null) {
+                            finish("Plan stopped ($stepNum/${plan.steps.size}); app “${step.arg}” not uniquely matched."); return
+                        }
+                        expectedPkg = app.second.packageName
+                        lastOpenedPackage = expectedPkg
+                        // When opening Maps immediately followed by Navigate/Search, skip the redundant launcher open so turn-by-turn starts in one step.
+                        if (nextKind == WorkflowKind.NAVIGATE || nextKind == WorkflowKind.MAPS) {
+                            cursor.advance()
+                            CommandTiming.during(timing) { advance() }
+                            return
+                        }
+                        service.openApp(app)
+                    }
+                    WorkflowKind.MAPS -> {
+                        val preferred = lastOpenedPackage?.takeIf { isMapsPkg(it) }
+                        expectedPkg = preferred
+                        service.searchMaps(step.arg, preferredPackage = preferred)
+                    }
+                    WorkflowKind.NAVIGATE -> {
+                        val preferred = lastOpenedPackage?.takeIf { isMapsPkg(it) }
+                        expectedPkg = preferred
+                        service.navigateMaps(step.arg, preferredPackage = preferred)
+                    }
+                    WorkflowKind.HOME -> service.goHome()
+                    WorkflowKind.BACK -> service.goBack()
+                    WorkflowKind.SCROLL_DOWN -> service.scroll(true)
+                    WorkflowKind.SCROLL_UP -> service.scroll(false)
+                    WorkflowKind.TAP -> service.clickControlByName(step.arg)
+                    WorkflowKind.PLAY_QUERY -> {
+                        media.end()
+                        MediaCommands.playQuery(this, step.arg, lastOpenedPackage)
+                    }
+                    WorkflowKind.MEDIA -> {
+                        val cmd = step.mediaCommand()
+                        if (cmd == null) { finish("Plan stopped ($stepNum/${plan.steps.size}); invalid media action."); return }
+                        if (cmd == MediaCommand.PLAY || cmd == MediaCommand.TOGGLE) media.end()
+                        MediaCommands.dispatchVerified(this, cmd, service) { mediaResult ->
+                            CommandTiming.during(timing) {
+                                advanceWithOutcome(step, stepNum, beforePkg, expectedPkg, mediaResult) { advance() }
+                            }
+                        }
+                        return
+                    }
+                    WorkflowKind.SHOW -> {
+                        val err = stepShowControls()
+                        cursor.advance()
+                        if (err != null) finish(err)
+                        else finish("")
+                        return
+                    }
+                }
+            } catch (_: Exception) {
+                finish("Plan stopped ($stepNum/${plan.steps.size}); step failed.")
+                return
+            }
+            advanceWithOutcome(step, stepNum, beforePkg, expectedPkg, outcome) { advance() }
         }
         Diagnostics.record(this, "Workflow started • ${plan.steps.size} step(s)")
         main.post { CommandTiming.during(timing) { advance() } }
@@ -790,6 +842,10 @@ class CaptureService : Service() {
                 answer
             }
         }
+        if (ConfirmPolicy.shouldSkip(ConfirmPreferences.skipConfirmations(this), proposal.snapshot.packageName, proposal.control.label)) {
+            Diagnostics.record(this, "Auto-confirmed click • confirmation skip enabled")
+            return runRoute(done) { service.confirm(proposal) }
+        }
         offer(proposal)
         return false
     }
@@ -834,7 +890,14 @@ class CaptureService : Service() {
         }
         val lines = pageLabels.mapIndexed { index, label -> "${index + 1}. $label" }
         clearProposal()
-        proposalPanel?.choices(list.title, pageLabels, page, pages)
+        proposalPanel?.choices(list.title, pageLabels, page, pages) { rowIndex ->
+            val targetIndex = range.elementAtOrNull(rowIndex) ?: return@choices
+            if (SystemClock.elapsedRealtime() >= hintExpires || !list.current()) {
+                reportProposal("Choices changed or expired. Ask again.")
+                return@choices
+            }
+            list.select(targetIndex) {}
+        }
         if (activeFixture == null) edgeGlow?.setBadges(badges)
         activeFixture?.showResult(lines.joinToString("\n", "${list.title} ${page + 1}/$pages · say “two” or a name\n",
             if (pages > 1) "\nNext page / Previous page" else ""))
@@ -873,7 +936,7 @@ class CaptureService : Service() {
         // Only a real visible explicit Undo action can be proposed, never
         // guess Back will reverse a message, purchase, or deletion.
         val result = service.propose("click Undo", allowSuggestion = false)
-        if (result.proposal != null) { offer(result.proposal); return false }
+        if (result.proposal != null) return chooseProposal(service, result.proposal, done, true)
         reportProposal("No verified recent action to undo. Say go back to return a screen.")
         return true
     }
@@ -893,12 +956,67 @@ class CaptureService : Service() {
         // list keeps precedence over a bare play/pause word.
         if (command !is VoiceCommand.Type && options == null) {
             MediaCommand.parse(finalText)?.let { mediaCommand ->
-                return runRoute(sequenceDone) { MediaCommands.dispatch(this, mediaCommand) }
+                if (mediaCommand == MediaCommand.PLAY || mediaCommand == MediaCommand.TOGGLE) media.end()
+                val session = capture ?: return false
+                session.executingSequence = true
+                var finished = false
+                fun finishMedia() {
+                    if (finished) return
+                    finished = true
+                    sequenceCancel = null
+                    sequenceDone()
+                }
+                sequenceCancel = { finishMedia() }
+                MediaCommands.dispatchVerified(this, mediaCommand, ActwireAccessibilityService.current) { result ->
+                    if (!finished && capture === session && session.isRunning() && !shuttingDown) {
+                        reportProposal(result)
+                    }
+                    finishMedia()
+                }
+                return true
             }
         }
         // A type/say payload remains literal; never parse it as a sequence or hint.
         val plan = if (command is VoiceCommand.Type) LocalPlan.None else ClickDecision.plan(finalText)
         if (plan != LocalPlan.Undo) clearUndo()
+        // If a numbered Controls list is visible, try matching a spoken item name or
+        // number FIRST (even when the label is "Back", "Home", "Send", etc.).
+        val activeOptions = options
+        if (activeOptions != null && command !is VoiceCommand.Type &&
+            plan != LocalPlan.PageNext && plan != LocalPlan.PagePrevious && plan != LocalPlan.Hide) {
+            val reply = EverydayPolicy.option(finalText)
+            val service = ActwireAccessibilityService.current
+            if (reply == "cancel" || reply == "never mind") { clearProposal(); return true }
+            if (SystemClock.elapsedRealtime() >= hintExpires || !activeOptions.current()) {
+                reportProposal("Choices changed or expired. Ask again."); return true
+            }
+            val number = (plan as? LocalPlan.Number)?.number ?: EverydayPolicy.choiceNumber(finalText)
+            if (number != null) {
+                val index = EverydayPolicy.pageRange(activeOptions.labels.size, hintPage)?.elementAtOrNull(number - 1)
+                if (index == null) { showHintPage(activeOptions, hintPage); return true }
+                return activeOptions.select(index, sequenceDone)
+            }
+            if (!looksCompound(finalText)) {
+                val pageRange = EverydayPolicy.pageRange(activeOptions.labels.size, hintPage)
+                if (pageRange != null) {
+                    val pageIndices = pageRange.toList()
+                    val pageRanked = SpokenMatch.rank(reply, pageIndices) { activeOptions.labels[it] }
+                    pageRanked.direct?.let { return activeOptions.select(it, sequenceDone) }
+                }
+                val ranked = SpokenMatch.rank(reply, activeOptions.labels.indices.toList()) { activeOptions.labels[it] }
+                val hits = ranked.matches
+                if (hits.isNotEmpty()) {
+                    ranked.direct?.let { return activeOptions.select(it, sequenceDone) }
+                    showHintPage(Options(activeOptions.title, hits.map { activeOptions.labels[it] }, activeOptions.current, { i, done ->
+                        activeOptions.select(hits[i], done)
+                    }, hits.map { activeOptions.bounds.getOrNull(it) }, activeOptions.telegramWindow))
+                    return true
+                }
+            }
+            if (service != null && command == VoiceCommand.Unknown && plan == LocalPlan.None) {
+                showHintPage(activeOptions, hintPage); return true
+            }
+        }
         // Evaluate bounded multi-step workflows and abstract nearby goals before falling back to
         // single-step Open/Maps (so "open telegram and show controls" isn't treated as one app name)
         // or single-step goal hints.
@@ -906,7 +1024,8 @@ class CaptureService : Service() {
             plan !is LocalPlan.Sequence && plan !is LocalPlan.Number && plan !is LocalPlan.Show &&
             plan !is LocalPlan.Hide && plan !is LocalPlan.Home && plan !is LocalPlan.Back &&
             plan !is LocalPlan.Undo && plan !is LocalPlan.ScrollDown && plan !is LocalPlan.ScrollUp &&
-            plan !is LocalPlan.Send && plan !is LocalPlan.PageNext && plan !is LocalPlan.PagePrevious
+            plan !is LocalPlan.Send && plan !is LocalPlan.PageNext && plan !is LocalPlan.PagePrevious &&
+            plan !is LocalPlan.Navigate
         val workflow = if (workflowEligible) ClickDecision.workflow(finalText) else null
         if (workflow != null) {
             Diagnostics.record(this, "Workflow • ${if (workflow.requiresReview) "review" else "auto"} • ${workflow.steps.size} step(s)")
@@ -916,7 +1035,7 @@ class CaptureService : Service() {
                 showVoiceSetup(setupState)
                 return false
             }
-            if (workflow.requiresReview) {
+            if (workflow.requiresReview && !ConfirmPolicy.shouldSkipWorkflow(ConfirmPreferences.skipConfirmations(this))) {
                 offerWorkflow(workflow)
                 return false
             }
@@ -963,34 +1082,12 @@ class CaptureService : Service() {
             val list = options
             val reply = EverydayPolicy.option(finalText)
             if (list != null && command !is VoiceCommand.Type &&
-                (plan == LocalPlan.None || plan is LocalPlan.Number || plan is LocalPlan.Open ||
-                    plan == LocalPlan.PageNext || plan == LocalPlan.PagePrevious)) {
-                if (reply == "cancel" || reply == "never mind") { clearProposal(); return true }
+                (plan == LocalPlan.PageNext || plan == LocalPlan.PagePrevious)) {
                 if (SystemClock.elapsedRealtime() >= hintExpires || !list.current()) {
                     reportProposal("Choices changed or expired. Ask again."); return true
                 }
-                if (plan == LocalPlan.PageNext || plan == LocalPlan.PagePrevious) {
-                    showHintPage(list, hintPage + if (plan == LocalPlan.PageNext) 1 else -1)
-                    return true
-                }
-                val number = (plan as? LocalPlan.Number)?.number ?: EverydayPolicy.choiceNumber(finalText)
-                if (number != null) {
-                    val index = EverydayPolicy.pageRange(list.labels.size, hintPage)?.elementAtOrNull(number - 1)
-                    if (index == null) { showHintPage(list, hintPage); return true }
-                    return list.select(index, sequenceDone)
-                }
-                val ranked = SpokenMatch.rank(reply, list.labels.indices.toList()) { list.labels[it] }
-                val hits = ranked.matches
-                if (!looksCompound(finalText) && hits.isNotEmpty()) {
-                    ranked.direct?.let { return list.select(it, sequenceDone) }
-                    showHintPage(Options(list.title, hits.map { list.labels[it] }, list.current, { i, done ->
-                        list.select(hits[i], done)
-                    }, hits.map { list.bounds.getOrNull(it) }, list.telegramWindow))
-                    return true
-                }
-                if (command == VoiceCommand.Unknown && plan == LocalPlan.None) {
-                    showHintPage(list, hintPage); return true
-                }
+                showHintPage(list, hintPage + if (plan == LocalPlan.PageNext) 1 else -1)
+                return true
             }
             when (plan) {
                 is LocalPlan.Sequence -> {
@@ -1031,6 +1128,11 @@ class CaptureService : Service() {
                     return true
                 }
                 is LocalPlan.Maps -> return runRoute(sequenceDone) { service.searchMaps(plan.place) }
+                is LocalPlan.Navigate -> return runRoute(sequenceDone) { service.navigateMaps(plan.destination) }
+                is LocalPlan.PlayQuery -> {
+                    media.end()
+                    return runRoute(sequenceDone) { MediaCommands.playQuery(this, plan.query) }
+                }
                 LocalPlan.Home -> return runRoute(sequenceDone) { service.goHome() }
                 LocalPlan.Back -> return runRoute(sequenceDone) { service.goBack() }
                 LocalPlan.Undo -> return undoRecent(service, sequenceDone)
@@ -1039,7 +1141,7 @@ class CaptureService : Service() {
                 LocalPlan.Send -> {
                     val result = service.propose("click send", allowSuggestion = false)
                     if (result.proposal == null) { reportProposal(result.message); return true }
-                    offer(result.proposal); return false
+                    return chooseProposal(service, result.proposal, sequenceDone, true)
                 }
                 LocalPlan.Show -> {
                     val discovery = service.discoverWithBounds()
@@ -1158,9 +1260,17 @@ class CaptureService : Service() {
                 }
             }
             if (lines.isEmpty()) { reportProposal("OCR found text but no matching target. Say scan screen."); return@scan }
-            val options = Options("Visual · OCR", lines.map { it.text }, { VisualOcr.window(service)==snapshot.window && SystemClock.elapsedRealtime()<snapshot.expires }, { index, _ ->
-                offerVisual(OcrSelection(snapshot, lines[index]))
-                false
+            val options = Options("Visual · OCR", lines.map { it.text }, { VisualOcr.window(service)==snapshot.window && SystemClock.elapsedRealtime()<snapshot.expires }, { index, selDone ->
+                val sel = OcrSelection(snapshot, lines[index])
+                if (ConfirmPolicy.shouldSkip(ConfirmPreferences.skipConfirmations(this), snapshot.window.pkg, lines[index].text)) {
+                    capture?.executingSequence = true
+                    confirmVisual(sel)
+                    selDone()
+                    true
+                } else {
+                    offerVisual(sel)
+                    false
+                }
             }, lines.map {
                 val w = snapshot.window.bounds
                 ControlBounds(w.left + it.box.left, w.top + it.box.top, w.left + it.box.right, w.top + it.box.bottom)
@@ -1218,7 +1328,9 @@ class CaptureService : Service() {
         main.postDelayed(task,(selection.snapshot.expires-SystemClock.elapsedRealtime()).coerceAtLeast(0L))
     }
     private fun confirmVisual(selection: OcrSelection) {
-        if (capture != null || shuttingDown) { reportProposal("Wait until the microphone stops. Nothing clicked."); return }
+        if (shuttingDown || (capture != null && capture?.executingSequence != true)) {
+            reportProposal("Wait until the microphone stops. Nothing clicked."); return
+        }
         val service=ActwireAccessibilityService.current ?: run { reportProposal("Accessibility unavailable. Nothing clicked."); return }
         reportProposal("Scanning screen · OCR recheck", 8000L)
         val request=OcrRequest()
@@ -1406,7 +1518,7 @@ class CaptureService : Service() {
         fun requestStop(discardSpeech: Boolean = true) {
             main.post {
                 if (capture === this) {
-                    CueAudio.stopPlayback()
+                    if (!CuePreferences.playWhileListening(this@CaptureService)) CueAudio.stopPlayback()
                     media.end()
                     clearUndo()
                 }

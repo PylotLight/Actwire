@@ -42,6 +42,8 @@ internal sealed interface LocalPlan {
     data class Number(val number: Int) : LocalPlan
     data class Open(val app: String) : LocalPlan
     data class Maps(val place: String) : LocalPlan
+    data class Navigate(val destination: String) : LocalPlan
+    data class PlayQuery(val query: String) : LocalPlan
     data object Home : LocalPlan
     data object Back : LocalPlan
     data object Undo : LocalPlan
@@ -68,6 +70,8 @@ internal sealed interface LocalPlan {
             packet == "send" -> Send
             packet.startsWith("open\t") -> packet.substringAfter('\t').takeIf { it.length in 1..120 }?.let { Open(it) } ?: None
             packet.startsWith("maps\t") -> packet.substringAfter('\t').takeIf { it.length in 1..200 }?.let { Maps(it) } ?: None
+            packet.startsWith("navigate\t") -> packet.substringAfter('\t').takeIf { it.length in 1..200 }?.let { Navigate(it) } ?: None
+            packet.startsWith("play_query\t") -> packet.substringAfter('\t').takeIf { it.length in 1..160 }?.let { PlayQuery(it) } ?: None
             packet.startsWith("number\t") -> packet.substringAfter('\t').toIntOrNull()
                 ?.takeIf { it in 1..30 }?.let { Number(it) } ?: None
             packet.startsWith("sequence\n") -> {
@@ -609,15 +613,102 @@ class ActwireAccessibilityService : AccessibilityService() {
         } catch (_: Exception) { "Android couldn't open $name." }
     }
 
-    internal fun searchMaps(place: String): String {
+    internal fun searchMaps(place: String, preferredPackage: String? = null): String {
         if (!unlocked()) return "Device locked or accessibility unavailable."
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(place)))
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (EverydayPolicy.blockedTarget(place)) return "Protected destination rejected."
+        val encoded = Uri.encode(place)
+        val scoped = preferredPackage?.takeIf { it.isNotBlank() }?.let { pkg ->
+            Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=$encoded"))
+                .setPackage(pkg)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val intent = if (scoped != null && scoped.resolveActivity(packageManager) != null) scoped
+            else Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=$encoded"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (intent.resolveActivity(packageManager) == null) return "No installed app accepts map search."
         return try {
             CommandTiming.request { startActivity(intent) }
-            "Android accepted map search for “$place”; check the result and start any navigation yourself."
+            "Android accepted map search for “$place”."
         } catch (_: Exception) { "Android couldn't open map search." }
+    }
+
+    internal fun navigateMaps(destination: String, preferredPackage: String? = null): String {
+        if (!unlocked()) return "Device locked or accessibility unavailable."
+        val clean = destination.trim()
+        if (clean.isEmpty() || EverydayPolicy.blockedTarget(clean)) return "Destination unavailable."
+        // If navigating Home and a Maps app is already visible with a "Home" shortcut chip, tap it directly when google.navigation is unavailable.
+        val isHome = clean.equals("home", ignoreCase = true)
+        val query = if (isHome) "Home" else clean
+        val encoded = Uri.encode(query)
+        val navPkg = preferredPackage?.takeIf { it.isNotBlank() } ?: "com.google.android.apps.maps"
+        val scopedNav = Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=$encoded"))
+            .setPackage(navPkg)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val genericNav = Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=$encoded"))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val navIntent = when {
+            scopedNav.resolveActivity(packageManager) != null -> scopedNav
+            genericNav.resolveActivity(packageManager) != null -> genericNav
+            else -> null
+        }
+        if (navIntent != null) {
+            return try {
+                CommandTiming.request { startActivity(navIntent) }
+                if (isHome) "Starting navigation home." else "Starting navigation to “$clean”."
+            } catch (_: Exception) {
+                searchMaps(query, preferredPackage)
+            }
+        }
+        // Fallback: tap a visible "Home" chip if in a maps app, otherwise launch geo: search.
+        if (isHome) {
+            val fg = foregroundPackage().orEmpty().lowercase(Locale.ROOT)
+            if (fg.contains("map") || fg.contains("waze")) {
+                if (clickControlByName("Home").startsWith("Android accepted")) return "Tapped Home in Maps."
+            }
+        }
+        return searchMaps(query, preferredPackage)
+    }
+
+    internal fun clickControlByName(name: String): String {
+        val snap = discover() ?: return "No eligible controls visible."
+        val ranked = SpokenMatch.rank(name, snap.controls) { it.label }
+        val target = ranked.direct ?: ranked.matches.firstOrNull {
+            EverydayPolicy.normLabel(it.label) == EverydayPolicy.normLabel(name)
+        } ?: return "No unique “$name” control found."
+        val res = numbered(snap, target.id)
+        val proposal = res.proposal ?: return res.message
+        return confirm(proposal)
+    }
+
+    internal fun clickMediaControl(command: MediaCommand): Boolean {
+        val snap = discover() ?: return false
+        val wanted = when (command) {
+            MediaCommand.PLAY -> listOf("play", "resume", "play music", "play/pause", "play pause")
+            MediaCommand.PAUSE -> listOf("pause", "stop", "play/pause", "play pause")
+            MediaCommand.TOGGLE -> listOf("play/pause", "play pause", "play", "pause")
+            MediaCommand.NEXT -> listOf("next", "next track", "next song", "skip", "skip to next")
+            MediaCommand.PREVIOUS -> listOf("previous", "prev", "previous track", "previous song", "skip to previous")
+        }
+        for (candidate in wanted) {
+            val exact = snap.controls.firstOrNull { EverydayPolicy.normLabel(it.label) == candidate }
+            if (exact != null) {
+                val res = numbered(snap, exact.id)
+                val proposal = res.proposal ?: continue
+                if (confirm(proposal).startsWith("Android accepted")) return true
+            }
+        }
+        for (candidate in wanted) {
+            val prefix = snap.controls.firstOrNull {
+                val n = EverydayPolicy.normLabel(it.label)
+                n.startsWith("$candidate ") || n.endsWith(" $candidate")
+            }
+            if (prefix != null) {
+                val res = numbered(snap, prefix.id)
+                val proposal = res.proposal ?: continue
+                if (confirm(proposal).startsWith("Android accepted")) return true
+            }
+        }
+        return false
     }
 
     @Suppress("DEPRECATION")

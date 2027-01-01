@@ -47,11 +47,23 @@ fn workflow_step(kind: str, arg: str, risk: str, verify: str) -> str {
 fn parse_media_step(clause: str) -> str {
     match clause {
         "play music" => "play",
+        "play media" => "play",
+        "play audio" => "play",
         "resume music" => "play",
+        "resume media" => "play",
+        "resume" => "play",
+        "unpause" => "play",
+        "continue playing" => "play",
+        "start music" => "play",
+        "start playing" => "play",
         "play" => "play",
         "pause music" => "pause",
+        "pause media" => "pause",
+        "pause audio" => "pause",
         "pause" => "pause",
         "stop music" => "pause",
+        "stop media" => "pause",
+        "stop playing" => "pause",
         "stop playback" => "pause",
         "quiet the music" => "pause",
         "silence the music" => "pause",
@@ -59,13 +71,91 @@ fn parse_media_step(clause: str) -> str {
         "next song" => "next",
         "skip track" => "next",
         "skip song" => "next",
+        "skip music" => "next",
+        "skip this song" => "next",
+        "skip" => "next",
+        "next" => "next",
         "previous track" => "previous",
         "previous song" => "previous",
+        "last track" => "previous",
+        "last song" => "previous",
+        "prev track" => "previous",
+        "previous" => "previous",
         _ => ""
     }
 }
 
-fn workflow_clause_step(raw: str) -> str {
+fn is_maps_app_name(name: str) -> bool {
+    let n = normalize_label(name)
+    n == "maps" || n == "google maps" || n == "waze" || n == "map" || n == "osmand" || n == "organic maps"
+}
+
+fn parse_navigate_target(clause: str) -> str {
+    if clause == "navigate home" || clause == "navigate to home" ||
+       clause == "directions home" || clause == "directions to home" ||
+       clause == "get directions home" || clause == "take me home" ||
+       clause == "drive home" || clause == "drive to home" ||
+       clause == "route home" || clause == "route to home" ||
+       clause == "head home" || clause == "start navigation home" ||
+       clause == "start navigating home" || clause == "go to home" {
+        return "home"
+    }
+    let prefixes = [
+        "navigate to ",
+        "directions to ",
+        "get directions to ",
+        "route to ",
+        "drive to ",
+        "take me to ",
+        "start navigation to ",
+        "start navigating to ",
+        "navigate ",
+        "search and navigate to ",
+        "search/navigate to ",
+        "search and go to "
+    ]
+    for prefix in prefixes {
+        if clause.starts_with(prefix) && clause.len() > prefix.len() {
+            let dest = normalize_label(clause[prefix.len()..clause.len()].clone())
+            if dest == "home" || workflow_safe_arg(dest) { return dest }
+            return ""
+        }
+    }
+    ""
+}
+
+fn parse_maps_search_target(clause: str, maps_context: bool) -> str {
+    let explicit = [
+        "search maps for ",
+        "search google maps for ",
+        "search map for "
+    ]
+    for prefix in explicit {
+        if clause.starts_with(prefix) && clause.len() > prefix.len() {
+            let place = normalize_label(clause[prefix.len()..clause.len()].clone())
+            if workflow_safe_arg(place) { return place }
+            return ""
+        }
+    }
+    if maps_context {
+        let contextual = [
+            "search for ",
+            "search ",
+            "look up ",
+            "find "
+        ]
+        for prefix in contextual {
+            if clause.starts_with(prefix) && clause.len() > prefix.len() {
+                let place = normalize_label(clause[prefix.len()..clause.len()].clone())
+                if workflow_safe_arg(place) { return place }
+                return ""
+            }
+        }
+    }
+    ""
+}
+
+fn workflow_clause_step(raw: str, maps_context: bool) -> str {
     let clause = normalize_label(raw)
     if clause.len() == 0 || workflow_has_blocked(clause) { return "" }
     if clause == "go home" || clause == "home" {
@@ -83,9 +173,20 @@ fn workflow_clause_step(raw: str) -> str {
     if shows_hints(clause) || clause == "show what i can tap" || clause == "show available options" || clause == "what can i tap" || clause == "what can i tap here" {
         return workflow_step("show", "", "safe", "display")
     }
+    let nav = parse_navigate_target(clause)
+    if nav.len() > 0 {
+        return workflow_step("navigate", nav, "safe", "foreground")
+    }
     let media = parse_media_step(clause)
     if media.len() > 0 {
         return workflow_step("media", media, "safe", "dispatched")
+    }
+    if clause.starts_with("play ") && clause.len() > 5 {
+        let query = normalize_label(clause[5..clause.len()].clone())
+        if workflow_safe_arg(query) {
+            return workflow_step("play_query", query, "safe", "dispatched")
+        }
+        return ""
     }
     if clause.starts_with("open ") && clause.len() > 5 {
         let name = clause[5..clause.len()].clone()
@@ -101,12 +202,18 @@ fn workflow_clause_step(raw: str) -> str {
         }
         return ""
     }
-    if clause.starts_with("search maps for ") && clause.len() > 16 {
-        let place = clause[16..clause.len()].clone()
-        if workflow_safe_arg(place) {
-            return workflow_step("maps", place, "safe", "foreground")
+    let place = parse_maps_search_target(clause, maps_context)
+    if place.len() > 0 {
+        return workflow_step("maps", place, "safe", "foreground")
+    }
+    if clause.starts_with("search for ") && clause.len() > 11 {
+        let q = normalize_label(clause[11..clause.len()].clone())
+        if workflow_safe_arg(q) {
+            return workflow_step("tap", "search", "safe", "dispatched")
         }
-        return ""
+    }
+    if clause == "search" {
+        return workflow_step("tap", "search", "safe", "dispatched")
     }
     ""
 }
@@ -119,6 +226,9 @@ fn workflow_clause_title(step: str) -> str {
     match kind {
         "open" => "open ${arg}",
         "maps" => "search maps for ${arg}",
+        "navigate" => if arg == "home" { "navigate home" } else { "navigate to ${arg}" },
+        "play_query" => "play ${arg}",
+        "tap" => "tap ${arg}",
         "home" => "go home",
         "back" => "go back",
         "scroll_down" => "scroll down",
@@ -184,6 +294,11 @@ fn nearby_category(text: str) -> str {
 
 fn split_workflow_clauses(normalized: str) -> Vec<str> {
     let separated = normalized
+        .replace(" search and navigate to ", " navigate to ")
+        .replace(" search/navigate to ", " navigate to ")
+        .replace(" search and go to ", " navigate to ")
+        .replace(" search for and navigate to ", " navigate to ")
+        .replace(" navigate and search for ", " navigate to ")
         .replace(", then ", " then ")
         .replace("; then ", " then ")
         .replace(" and then ", " then ")
@@ -238,9 +353,14 @@ pub fn workflow_packet(transcript: [u8], mut out: [u8]) -> u32 {
     let steps: Vec<str> = []
     let titles: Vec<str> = []
     let needs_review = false
+    let maps_context = false
     for part in parts {
-        let step = workflow_clause_step(part)
+        let step = workflow_clause_step(part, maps_context)
         if step.len() == 0 { return 0u32 }
+        if step.starts_with("step\topen\t") {
+            let open_parts = step.split("\t")
+            if open_parts.len() == 5 { maps_context = is_maps_app_name(open_parts[2].clone()) }
+        }
         if step.contains("\treview\t") { needs_review = true }
         let title = workflow_clause_title(step)
         if title.len() == 0 { return 0u32 }

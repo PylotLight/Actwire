@@ -40,6 +40,13 @@ internal object CueManifest {
         DEFAULT -> "Quiet minimal"
         "ruby" -> "Ruby glass"
         "mechanical" -> "Mechanical"
+        "crystal" -> "Crystal chime"
+        "ceramic" -> "Ceramic soft"
+        "brass" -> "Brass studio"
+        "alpaca" -> "Alpaca switches"
+        "topre" -> "Topre thock"
+        "crisp" -> "Crisp compact"
+        "bubble" -> "Pop & bubble"
         else -> title(id)
     }
     private fun cleanMeta(s: String, limit: Int): String? =
@@ -73,7 +80,8 @@ internal object CueManifest {
         val ordered=linkedMapOf<String,Map<String,String>>()
         ordered[OFF]=emptyMap()
         val present=CueEvent.entries.map { it.id }.toSet()
-        for (key in listOf(DEFAULT,"ruby","mechanical").filter(keys::contains)+keys.filterNot { it in listOf(OFF,DEFAULT,"ruby","mechanical") }) {
+        val featured = listOf(DEFAULT, "ruby", "mechanical", "crystal", "ceramic", "brass", "alpaca", "topre", "crisp", "bubble")
+        for (key in featured.filter(keys::contains) + keys.filterNot { it == OFF || it in featured }) {
             val map=packs.getJSONObject(key)
             ordered[key]=map.keys().asSequence().filter { it in present }.associateWith { event ->
                 map.getString(event).also { require(it in seen) }

@@ -49,10 +49,24 @@ fun main() {
     if(actual.isFile) {
         val lib=CueManifest.parse(actual.readText()) ?: error("Actual sound catalog rejected")
         check(lib.clips.size in 35..512)
-        for(e in CueEvent.entries) check(lib.resolve("quiet",e,CueManifest.PACK_DEFAULT) in lib.byId)
-        println("Actual manifest: ${lib.clips.size} clips, ${lib.categories.size} categories")
+        check(lib.packs.size >= 10)
+        for (packKey in lib.packs.keys.filter { it != CueManifest.OFF }) {
+            for (e in CueEvent.entries) {
+                val clipId = lib.resolve(packKey, e, CueManifest.PACK_DEFAULT)
+                check(clipId in lib.byId) { "Missing clip for $packKey.${e.id}" }
+                val clip = lib.byId.getValue(clipId!!)
+                check(CuePickerPolicy.eligible(clip, e)) { "Clip ${clip.id} (${clip.durationMs}ms) ineligible for $packKey.${e.id}" }
+            }
+        }
+        println("Actual manifest: ${lib.clips.size} clips, ${lib.categories.size} categories, ${lib.packs.size - 1} active packs")
     }
     check(CuePolicy.outcome("Android accepted the click request.")==CueEvent.ACKNOWLEDGE)
+    check(CuePolicy.outcome("Playback started.")==CueEvent.ACKNOWLEDGE)
+    check(CuePolicy.outcome("Playback paused.")==CueEvent.ACKNOWLEDGE)
+    check(CuePolicy.outcome("Starting navigation home.")==CueEvent.ACKNOWLEDGE)
+    check(CuePolicy.outcome("Plan complete: 2/2 steps requested.")==CueEvent.ACKNOWLEDGE)
+    check(CuePolicy.outcome("Plan cancelled (1/2).")==CueEvent.CANCEL)
+    check(CuePolicy.outcome("Plan stopped (1/2): failed.")==CueEvent.ERROR)
     check(CuePolicy.outcome("Android rejected the click request.")==CueEvent.ERROR)
     check(CuePolicy.outcome("Cancelled. Nothing clicked.")==CueEvent.CANCEL)
     check(CuePolicy.outcome("No accessibility match · scanning screen with OCR")==null)

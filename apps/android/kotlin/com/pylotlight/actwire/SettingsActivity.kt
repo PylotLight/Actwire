@@ -27,10 +27,11 @@ class SettingsActivity : Activity() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        CueAudio.prepare(this)
         val (scroll, body) = RubyUi.page(this)
         val header = RubyUi.row(this)
         header.addView(RubyUi.heading(this, "Settings"), RubyUi.weighted())
-        val back = RubyUi.quiet(this, "Home")
+        val back = RubyUi.quiet(this, "Home", cue = CueEvent.CANCEL)
         header.addView(back)
         RubyUi.add(body, header)
         back.setOnClickListener {
@@ -69,10 +70,9 @@ class SettingsActivity : Activity() {
         mediaStatus = RubyUi.text(this, MediaAttenuationStatus.text, 13, RubyUi.secondary)
         RubyUi.add(sound, mediaStatus, 8)
         RubyUi.add(body, sound, 8)
-        val cues=RubyUi.button(this,"Sound feedback ›")
+        val cues=RubyUi.button(this,"Sound feedback ›",cue=CueEvent.MENU_OPEN)
         RubyUi.add(body,cues,12)
         cues.setOnClickListener {
-            CueAudio.play(this,CueEvent.MENU_OPEN)
             startActivity(Intent(this,SoundSettingsActivity::class.java))
         }
         val preference = MediaPreferences.get(this)
@@ -87,6 +87,7 @@ class SettingsActivity : Activity() {
         }
         updateMedia()
         mediaSwitch.setOnCheckedChangeListener { _, enabled ->
+            CueAudio.play(this, CueEvent.UI_TAP)
             MediaPreferences.save(this, MediaPreference(enabled, mediaLevel.progress))
             updateMedia()
         }
@@ -96,8 +97,27 @@ class SettingsActivity : Activity() {
                 updateMedia()
             }
             override fun onStartTrackingTouch(seekBar: SeekBar) = Unit
-            override fun onStopTrackingTouch(seekBar: SeekBar) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar) { CueAudio.play(this@SettingsActivity, CueEvent.UI_TAP) }
         })
+
+        RubyUi.section(body, "Click confirmations", 24)
+        val confirmCard = RubyUi.card(this)
+        val confirmRow = RubyUi.row(this)
+        confirmRow.addView(RubyUi.text(this, "Skip click confirmations", 16, RubyUi.ink, true), RubyUi.weighted())
+        val confirmSwitch = Switch(this).apply {
+            contentDescription = "Skip click confirmations"
+            thumbTintList = ColorStateList.valueOf(RubyUi.ruby)
+            isChecked = ConfirmPreferences.skipConfirmations(this@SettingsActivity)
+            minHeight = dp(48)
+        }
+        confirmRow.addView(confirmSwitch)
+        RubyUi.add(confirmCard, confirmRow)
+        RubyUi.add(confirmCard, RubyUi.text(this, "Run voice clicks, dialog buttons and map searches immediately without a Confirm click popup. System, banking, wallet and destructive targets remain protected.", 13, RubyUi.secondary), 4)
+        confirmSwitch.setOnCheckedChangeListener { _, checked ->
+            CueAudio.play(this, CueEvent.UI_TAP)
+            ConfirmPreferences.setSkipConfirmations(this, checked)
+        }
+        RubyUi.add(body, confirmCard, 8)
 
         VisualOcrSettings.addTo(body)
 
@@ -105,10 +125,10 @@ class SettingsActivity : Activity() {
         val setup = RubyUi.card(this)
         permissionsStatus = RubyUi.text(this, "", 14, RubyUi.secondary)
         RubyUi.add(setup, permissionsStatus)
-        permissionsButton = RubyUi.button(this, "Permissions ›")
+        permissionsButton = RubyUi.button(this, "Permissions ›", cue = CueEvent.MENU_OPEN)
         RubyUi.add(setup, permissionsButton, 8)
         permissionsButton.setOnClickListener { openPermissions() }
-        val walkthrough = RubyUi.button(this, "Setup walkthrough ›")
+        val walkthrough = RubyUi.button(this, "Setup walkthrough ›", cue = CueEvent.MENU_OPEN)
         RubyUi.add(setup, walkthrough, 8)
         walkthrough.setOnClickListener { startActivity(Intent(this, OnboardingActivity::class.java)) }
         RubyUi.add(body, setup, 8)
@@ -149,9 +169,12 @@ class SettingsActivity : Activity() {
             minHeight = dp(48)
         }
         RubyUi.add(trace, traceSwitch, 8)
-        traceSwitch.setOnCheckedChangeListener { _, checked -> Diagnostics.setTraceEnabled(this, checked) }
+        traceSwitch.setOnCheckedChangeListener { _, checked ->
+            CueAudio.play(this, CueEvent.UI_TAP)
+            Diagnostics.setTraceEnabled(this, checked)
+        }
         RubyUi.add(body, trace, 8)
-        val diagnostic = RubyUi.button(this, "View diagnostic log")
+        val diagnostic = RubyUi.button(this, "View diagnostic log", cue = CueEvent.MENU_OPEN)
         RubyUi.add(body, diagnostic, 16)
         diagnostic.setOnClickListener { showDiagnostics() }
         setContentView(scroll)

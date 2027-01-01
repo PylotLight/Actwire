@@ -64,3 +64,22 @@ internal object NavigationPolicy {
             (explicitNumber || snapshot.controls.count { EverydayPolicy.normLabel(it.label) == EverydayPolicy.normLabel(target.label) } == 1) &&
             snapshot.controls.singleOrNull { it.id == target.id } == target
 }
+
+/** User preference for skipping physical "Confirm click" overlays on non-protected targets.
+ * Protected packages (settings, banking, wallet, etc.) and destructive targets remain guarded. */
+internal object ConfirmPolicy {
+    const val DEFAULT_SKIP = true
+    fun shouldSkip(skipEnabled: Boolean, packageName: String, label: String): Boolean =
+        skipEnabled && !EverydayPolicy.blockedPackage(packageName) && !EverydayPolicy.blockedTarget(label)
+    fun shouldSkipWorkflow(skipEnabled: Boolean): Boolean = skipEnabled
+}
+
+internal object ConfirmPreferences {
+    private fun store(context: android.content.Context) =
+        context.getSharedPreferences("actwire_confirm_policy", android.content.Context.MODE_PRIVATE)
+    fun skipConfirmations(context: android.content.Context): Boolean =
+        store(context).getBoolean("skip_confirm_clicks", ConfirmPolicy.DEFAULT_SKIP)
+    fun setSkipConfirmations(context: android.content.Context, skip: Boolean) {
+        store(context).edit().putBoolean("skip_confirm_clicks", skip).apply()
+    }
+}

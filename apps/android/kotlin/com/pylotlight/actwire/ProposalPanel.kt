@@ -114,19 +114,19 @@ internal class ProposalPanel(
                     val valid = down && direct && event.x >= 0 && event.y >= 0 && event.x < v.width && event.y < v.height
                     down = false
                     v.isPressed = false
-                    if (valid) { v.performClick(); confirm() }
+                    if (valid) { v.performClick(); CueAudio.play(context, CueEvent.UI_TAP); confirm() }
                 }
             }
             true
         }
-        cancelButton.setOnClickListener { cancel() }
+        cancelButton.setOnClickListener { CueAudio.play(context, CueEvent.CANCEL); cancel() }
         actions.addView(confirmButton, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         actions.addView(cancelButton, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(8) })
         addView(actions, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
         setupActions.orientation = HORIZONTAL
         setupButton.text = "Set up voice clicks"
         RubyUi.styleButton(setupButton, true)
-        setupButton.setOnClickListener { setup() }
+        setupButton.setOnClickListener { CueAudio.play(context, CueEvent.MENU_OPEN); setup() }
         val dismiss = RubyUi.button(context, "Dismiss").apply { setOnClickListener { cancel() } }
         setupActions.addView(setupButton, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         setupActions.addView(dismiss, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(8) })
@@ -135,7 +135,7 @@ internal class ProposalPanel(
         visibility = View.GONE
     }
 
-    fun choices(title: String, items: List<String>, page: Int, pages: Int) {
+    fun choices(title: String, items: List<String>, page: Int, pages: Int, onPick: ((Int) -> Unit)? = null) {
         headerTitle.text = title
         headerPage.text = "${page + 1}/$pages"
         headerRow.visibility = View.VISIBLE
@@ -147,6 +147,14 @@ internal class ProposalPanel(
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(4), dp(4), dp(6), dp(4))
                 background = RubyUi.shape(context, Color.argb(82, 34, 29, 48), 10, Color.argb(36, 224, 212, 255))
+                if (onPick != null) {
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener {
+                        CueAudio.play(context, CueEvent.UI_TAP)
+                        onPick(index)
+                    }
+                }
             }
             val badge = TextView(context).apply {
                 text = (index + 1).toString()
@@ -174,9 +182,9 @@ internal class ProposalPanel(
         }
         choicesList.visibility = View.VISIBLE
         if (pages > 1) {
-            footerHint.text = "Say “next page” or “previous page”"
+            footerHint.text = "Say a number, a name, “next page” or “previous page”"
             footerHint.visibility = View.VISIBLE
-            hint = "Say a number · page ${page + 1}/$pages"
+            hint = "Say a number or name · page ${page + 1}/$pages"
         } else {
             footerHint.visibility = View.GONE
             hint = "Say “two” or a name"

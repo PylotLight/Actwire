@@ -2,7 +2,7 @@ package com.pylotlight.actwire
 
 internal enum class WorkflowRisk { SAFE, REVIEW }
 internal enum class WorkflowVerify { FOREGROUND, DISPATCHED, DISPLAY }
-internal enum class WorkflowKind { OPEN, MAPS, HOME, BACK, SCROLL_DOWN, SCROLL_UP, SHOW, MEDIA }
+internal enum class WorkflowKind { OPEN, MAPS, NAVIGATE, HOME, BACK, SCROLL_DOWN, SCROLL_UP, SHOW, MEDIA, PLAY_QUERY, TAP }
 
 internal data class WorkflowStep(
     val kind: WorkflowKind,
@@ -13,6 +13,9 @@ internal data class WorkflowStep(
     fun label(): String = when (kind) {
         WorkflowKind.OPEN -> "Open $arg"
         WorkflowKind.MAPS -> "Search maps for $arg"
+        WorkflowKind.NAVIGATE -> if (arg == "home") "Navigate home" else "Navigate to $arg"
+        WorkflowKind.PLAY_QUERY -> "Play $arg"
+        WorkflowKind.TAP -> "Tap $arg"
         WorkflowKind.HOME -> "Go home"
         WorkflowKind.BACK -> "Go back"
         WorkflowKind.SCROLL_DOWN -> "Scroll down"
@@ -70,6 +73,9 @@ internal data class WorkflowPlan(
                 val kind = when (fields[1]) {
                     "open" -> WorkflowKind.OPEN
                     "maps" -> WorkflowKind.MAPS
+                    "navigate" -> WorkflowKind.NAVIGATE
+                    "play_query" -> WorkflowKind.PLAY_QUERY
+                    "tap" -> WorkflowKind.TAP
                     "home" -> WorkflowKind.HOME
                     "back" -> WorkflowKind.BACK
                     "scroll_down" -> WorkflowKind.SCROLL_DOWN
@@ -79,11 +85,11 @@ internal data class WorkflowPlan(
                     else -> return null
                 }
                 val arg = fields[2]
-                val needsArg = kind in setOf(WorkflowKind.OPEN, WorkflowKind.MAPS, WorkflowKind.MEDIA)
+                val needsArg = kind in setOf(WorkflowKind.OPEN, WorkflowKind.MAPS, WorkflowKind.NAVIGATE, WorkflowKind.PLAY_QUERY, WorkflowKind.TAP, WorkflowKind.MEDIA)
                 if (needsArg && (arg.isEmpty() || arg.length > MAX_ARG_LEN)) return null
                 if (!needsArg && arg.isNotEmpty()) return null
                 if (kind == WorkflowKind.MEDIA && arg !in setOf("play", "pause", "next", "previous")) return null
-                if ((kind == WorkflowKind.OPEN || kind == WorkflowKind.MAPS) &&
+                if ((kind == WorkflowKind.OPEN || kind == WorkflowKind.MAPS || kind == WorkflowKind.NAVIGATE || kind == WorkflowKind.PLAY_QUERY || kind == WorkflowKind.TAP) &&
                     (EverydayPolicy.blockedTarget(arg) || arg.contains(':') || arg.contains('/') || arg.contains(';'))) {
                     return null
                 }

@@ -59,6 +59,7 @@ class OnboardingActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        CueAudio.prepare(this)
         step = savedInstanceState?.getInt("step")?.coerceIn(0, 2) ?: 0
         practiceCount = savedInstanceState?.getInt("practiceCount", 0) ?: 0
         practiceReceipt = savedInstanceState?.getString("practiceReceipt").orEmpty()
@@ -109,7 +110,7 @@ class OnboardingActivity : Activity() {
         val header = RubyUi.row(this)
         header.addView(RubyUi.text(this, "Step ${step + 1} of 3", 14, RubyUi.secondary, true), RubyUi.weighted())
         header.minimumHeight = RubyUi.dp(this, 48)
-        if (step < 2) header.addView(RubyUi.quiet(this, "Skip for now").apply { setOnClickListener { skip() } })
+        if (step < 2) header.addView(RubyUi.quiet(this, "Skip for now", cue = CueEvent.CANCEL).apply { setOnClickListener { skip() } })
         RubyUi.add(body, header)
         val progress = RubyUi.row(this)
         repeat(3) { index ->
@@ -148,7 +149,7 @@ class OnboardingActivity : Activity() {
             }
         }
         if (step > 0) {
-            val back = RubyUi.quiet(this, "Back")
+            val back = RubyUi.quiet(this, "Back", cue = CueEvent.CANCEL)
             RubyUi.add(body, back, 4)
             back.setOnClickListener { previous() }
         }
@@ -205,7 +206,7 @@ class OnboardingActivity : Activity() {
         val multiCard = RubyUi.card(this)
         RubyUi.add(multiCard, RubyUi.heading(this, "Multi-step flows", 18))
         RubyUi.add(multiCard, RubyUi.text(this, "Try a 3-step verified sequence and preview the reviewable “Find a cafe nearby” plan — no microphone needed.", 14, RubyUi.secondary), 6)
-        val demoBtn = RubyUi.button(this, "Open multi-step demo")
+        val demoBtn = RubyUi.button(this, "Open multi-step demo", cue = CueEvent.MENU_OPEN)
         demoBtn.setOnClickListener {
             @Suppress("DEPRECATION")
             startActivityForResult(Intent(this, CommandTestActivity::class.java)
@@ -220,7 +221,7 @@ class OnboardingActivity : Activity() {
             "Open & navigate" to "“Open Telegram”, “Go home”, “Go back”, “Scroll down”, “Undo”",
             "Find & pick controls" to "“Show controls”, then say “Two”, a name, or “Next page”",
             "Type & media" to "“Type hello there”, “Pause music”, “Next track”",
-            "Multi-step & goals" to "“Open Spotify and pause music”, “Open Telegram then show controls”, “Find a cafe nearby” (reviewed before opening Maps)",
+            "Multi-step & goals" to "“Open Maps and navigate home”, “Open Maps and navigate to Sydney Airport”, “Open Spotify and play jazz”, “Open Telegram then show controls”, “Find a cafe nearby”",
             "Abstract hints" to "“I want to keep reading” suggests “Scroll down” without acting"
         )) {
             RubyUi.add(guide, RubyUi.text(this, group, 14, RubyUi.ink, true), if (guide.childCount == 0) 0 else 10)

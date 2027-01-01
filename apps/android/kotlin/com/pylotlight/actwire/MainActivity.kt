@@ -48,8 +48,8 @@ class MainActivity : Activity() {
             setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_ruby, 0, 0, 0)
             compoundDrawablePadding = RubyUi.dp(context, 8)
         }, RubyUi.weighted())
-        header.addView(RubyUi.quiet(this, "Settings").apply {
-            setOnClickListener { CueAudio.play(context,CueEvent.MENU_OPEN); startActivity(Intent(context, SettingsActivity::class.java)) }
+        header.addView(RubyUi.quiet(this, "Settings", cue = CueEvent.MENU_OPEN).apply {
+            setOnClickListener { startActivity(Intent(context, SettingsActivity::class.java)) }
         })
         RubyUi.add(body, header)
 
@@ -71,7 +71,7 @@ class MainActivity : Activity() {
             if (ListenerStartup.status.run == ListenerRun.ENABLED) CaptureService.current?.toggleFromHome()
             else enable()
         }
-        hide = RubyUi.quiet(this, "Hide ruby and stop listening")
+        hide = RubyUi.quiet(this, "Hide ruby and stop listening", cue = CueEvent.CANCEL)
         hide.setOnClickListener {
             if (!stopService(Intent(this, CaptureService::class.java))) ListenerStartup.reset()
         }
@@ -84,17 +84,18 @@ class MainActivity : Activity() {
         RubyUi.section(body, "Voice commands")
         val commands = RubyUi.card(this)
         for ((phrase, hint) in listOf(
-            "Open Telegram then show controls" to "Chain 2–3 safe steps across apps",
-            "Find a cafe nearby" to "Reviewable map search (you pick the route)",
-            "Show controls" to "Numbered buttons, then say “two” or a name",
+            "Open Maps and navigate home" to "Launch turn-by-turn navigation home in one flow",
+            "Open Maps and navigate to Sydney Airport" to "Auto-search and start navigation to a place",
+            "Open Spotify and play jazz" to "Open your music app and start playing a search or media",
+            "Show controls" to "Numbered list — say a number or the item name",
             "Go back" to "Navigate, scroll or say “undo”",
             "Type hello" to "Insert text in a focused field (never submits)"
         )) {
             RubyUi.add(commands, RubyUi.text(this, "“$phrase”", 16, RubyUi.ink, true), if (commands.childCount == 0) 0 else 12)
             RubyUi.add(commands, RubyUi.text(this, hint, 13, RubyUi.secondary), 2)
         }
-        RubyUi.add(commands, RubyUi.text(this, "Sensitive actions (send, delete, OCR taps) always ask for review first. Abstract phrases like “keep reading” suggest a command without acting.", 12, RubyUi.muted), 12)
-        practice = RubyUi.button(this, "")
+        RubyUi.add(commands, RubyUi.text(this, "Click confirmations can be toggled in Settings (skipped by default for non-protected targets). Abstract phrases like “keep reading” suggest a command without acting.", 12, RubyUi.muted), 12)
+        practice = RubyUi.button(this, "", cue = CueEvent.MENU_OPEN)
         RubyUi.add(commands, practice, 16)
         practice.setOnClickListener {
             val destination = if (RequiredPermissions.canPractice(this)) CommandTestActivity::class.java else PermissionsActivity::class.java
@@ -120,7 +121,10 @@ class MainActivity : Activity() {
                 background = android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x33FFFFFF),
                     RubyUi.shape(context, RubyUi.surface, 16), null)
                 minimumHeight = RubyUi.dp(context, 52)
-                setOnClickListener { Toast.makeText(context, MediaCommands.dispatch(context, command), Toast.LENGTH_SHORT).show() }
+                setOnClickListener {
+                    CueAudio.play(context, CueEvent.UI_TAP)
+                    Toast.makeText(context, MediaCommands.dispatch(context, command), Toast.LENGTH_SHORT).show()
+                }
             }
             media.addView(button, RubyUi.weighted().apply { if (media.childCount > 0) marginStart = RubyUi.dp(this@MainActivity, 8) })
         }
