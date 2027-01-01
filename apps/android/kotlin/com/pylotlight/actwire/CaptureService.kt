@@ -114,6 +114,7 @@ class CaptureService : Service() {
     private fun suspendForScreen() {
         if (!armed || screenSuspended || shuttingDown) return
         screenSuspended = true
+        hudPresentation?.stopMotion()
         CueAudio.stopPlayback()
         Diagnostics.record(this, "Screen locked/off • listener armed, microphone stopped")
         capture?.requestStop(discardSpeech = true)
@@ -301,7 +302,9 @@ class CaptureService : Service() {
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
         }
         val view = StatusChip(context, ::toggle, ::openSettingsFromHud)
+        view.onGrab = { hudPresentation?.stopMotion(save = true) }
         view.onDrag = { dx,dy,finished -> hudPresentation?.drag(dx,dy,finished) }
+        view.onFling = { vx,vy -> hudPresentation?.launchFling(vx,vy) }
         chip = view
         val root = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
         overlayRoot = root

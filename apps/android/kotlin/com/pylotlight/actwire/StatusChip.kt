@@ -3,6 +3,7 @@ package com.pylotlight.actwire
 import android.content.Context
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.accessibility.AccessibilityEvent
@@ -25,8 +26,14 @@ internal class StatusChip(
     private var lastRawX = 0f
     private var lastRawY = 0f
     private var dragging = false
-    private val slop = ViewConfiguration.get(context).scaledTouchSlop
+    private var velocity: VelocityTracker? = null
+    private val config = ViewConfiguration.get(context)
+    private val slop = config.scaledTouchSlop
+    private val minFling = config.scaledMinimumFlingVelocity.toFloat()
+    private val maxFling = config.scaledMaximumFlingVelocity.toFloat()
     var onDrag: ((Float, Float, Boolean) -> Unit)? = null
+    var onGrab: (() -> Unit)? = null
+    var onFling: ((Float, Float) -> Unit)? = null
     private val longPress = Runnable {
         if (gesture.hold()) performLongClick()
     }
@@ -81,6 +88,7 @@ internal class StatusChip(
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                onGrab?.invoke()
                 gesture.down()
                 pointer = event.getPointerId(0)
                 isPressed = true
@@ -88,6 +96,8 @@ internal class StatusChip(
                 downRawX = event.rawX; downRawY = event.rawY
                 lastRawX = downRawX; lastRawY = downRawY
                 dragging = false
+                velocity?.recycle()
+                velocity = VelocityTracker.obtain().apply { addRawMovement(event) }
                 removeCallbacks(longPress)
                 if (hold != null) postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
             }
@@ -96,6 +106,7 @@ internal class StatusChip(
                 if (index < 0) {
                     cancelGesture()
                 } else {
+                    velocity?.addRawMovement(event)
                     val movedX = kotlin.math.abs(event.rawX - downRawX)
                     val movedY = kotlin.math.abs(event.rawY - downRawY)
                     if (movedX > slop || movedY > slop || dragging) {
@@ -113,12 +124,29 @@ internal class StatusChip(
             MotionEvent.ACTION_UP -> {
                 releasePress()
                 val valid = event.x >= 0 && event.y >= 0 && event.x < width && event.y < height
+                val tracker = velocity
+                velocity = null
                 if (dragging) {
-                    onDrag?.invoke(0f,0f,true)
+                    var vx = 0f
+                    var vy = 0f
+                    if (pointer != -1 && tracker != null && onFling != null) {
+                        tracker.addRawMovement(event)
+                        tracker.computeCurrentVelocity(1000, maxFling)
+                        vx = tracker.getXVelocity(pointer)
+                        vy = tracker.getYVelocity(pointer)
+                    }
+                    tracker?.recycle()
+                    val speed = kotlin.math.hypot(vx, vy)
+                    if (onFling != null && speed >= minFling) {
+                        onFling?.invoke(vx, vy)
+                    } else {
+                        onDrag?.invoke(0f,0f,true)
+                    }
                     dragging = false
                     gesture.cancel()
-                } else if (gesture.up(valid)) {
-                    performClick()
+                } else {
+                    tracker?.recycle()
+                    if (gesture.up(valid)) performClick()
                 }
                 pointer = -1
             }
@@ -130,9 +158,17 @@ internal class StatusChip(
         isPressed = false
         alpha = 1f
     }
+    private fun VelocityTracker.addRawMovement(event: MotionEvent) {
+        val shifted = MotionEvent.obtain(event)
+        shifted.offsetLocation(event.rawX - event.x, event.rawY - event.y)
+        addMovement(shifted)
+        shifted.recycle()
+    }
     private fun cancelGesture() {
         releasePress()
         gesture.cancel()
+        velocity?.recycle()
+        velocity = null
         if (dragging) onDrag?.invoke(0f,0f,true)
         dragging = false; pointer = -1
     }

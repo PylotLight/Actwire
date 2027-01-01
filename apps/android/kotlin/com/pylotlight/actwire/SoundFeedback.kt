@@ -40,6 +40,10 @@ internal object CueCatalog {
 
 /** Outcomes are acknowledgement/error categories, never a claim an arbitrary
  * app completed an action. Keep unknown progress/transcript text silent. */
+internal enum class CuePreviewStatus {
+    PLAYED, PLAYED_MEDIA_MUTED, LISTENING, VOLUME_ZERO, MISSING_CLIP, LOAD_FAILED, AUDIO_ERROR, TIMEOUT, CANCELLED
+}
+
 internal object CuePolicy {
     fun outcome(message: String): CueEvent? = when {
         message.startsWith("Cancelled") || message.startsWith("Sequence cancelled") -> CueEvent.CANCEL
@@ -69,6 +73,25 @@ internal object CuePolicy {
     fun guardedDuration(durationMs: Long, duringDecision: Boolean): Long =
         if (durationMs !in 1..MAX_CLIP_MS || (duringDecision && durationMs > MAX_DECISION_CLIP_MS)) 0L
         else durationMs + TAIL_GUARD_MS
+    /** Explicit audition ignores ringer Vibrate/Silent/DND (played via USAGE_MEDIA),
+     * while still refusing playback during active mic reservation or 0% cue volume. */
+    fun previewBlock(reserved: Boolean, volume: Int, knownClip: Boolean): CuePreviewStatus? = when {
+        reserved -> CuePreviewStatus.LISTENING
+        volume <= 0 -> CuePreviewStatus.VOLUME_ZERO
+        !knownClip -> CuePreviewStatus.MISSING_CLIP
+        else -> null
+    }
+    fun previewMessage(status: CuePreviewStatus, label: String): String = when (status) {
+        CuePreviewStatus.PLAYED -> "Preview dispatched · $label"
+        CuePreviewStatus.PLAYED_MEDIA_MUTED -> "Preview dispatched · $label (media volume is 0)"
+        CuePreviewStatus.LISTENING -> "Preview unavailable · stop listening first."
+        CuePreviewStatus.VOLUME_ZERO -> "Preview unavailable · turn up cue volume."
+        CuePreviewStatus.MISSING_CLIP -> "Preview unavailable · sound clip missing."
+        CuePreviewStatus.LOAD_FAILED -> "Preview unavailable · could not load sound."
+        CuePreviewStatus.AUDIO_ERROR -> "Preview unavailable · audio playback failed."
+        CuePreviewStatus.TIMEOUT -> "Preview timed out · try again."
+        CuePreviewStatus.CANCELLED -> "Preview cancelled."
+    }
 }
 
 internal object CuePreferences {
@@ -109,19 +132,26 @@ internal class CueReservations<T> {
  * No audio focus, stream-volume writes, network, microphone, or file import. */
 internal object CueAudio {
     private val main = Handler(Looper.getMainLooper())
+    private const val PREVIEW_MAX_SAMPLES = 8
     private var pool: SoundPool? = null
+    private var previewPool: SoundPool? = null
     private val samples = java.util.LinkedHashMap<String,Int>(32,.75f,true)
+    private val previewSamples = java.util.LinkedHashMap<String,Int>(12,.75f,true)
     private var protectedSamples: Set<String> = emptySet()
     private var activeSample: String? = null
+    private var activePreviewSample: String? = null
     private var activePreview=false
     private val ready = mutableSetOf<Int>()
+    private val previewReady = mutableSetOf<Int>()
     private val failed = mutableSetOf<String>()
+    private val previewFailed = mutableSetOf<String>()
     private var activeStream = 0
+    private var activePreviewStream = 0
     private var guardUntil = 0L
     private val reservations = CueReservations<Context>()
     private val reserved get() = reservations.active
     private var previewWanted: String? = null
-    private var previewReply: ((Boolean)->Unit)? = null
+    private var previewReply: ((CuePreviewStatus)->Unit)? = null
     private var previewContext: Context? = null
 
     private fun engine(c: Context): SoundPool? {
@@ -136,13 +166,6 @@ internal object CueAudio {
                     val failedId=if(status==0) null else samples.entries.firstOrNull { it.value==sample }?.key
                     if (status == 0) ready.add(sample)
                     else failedId?.let { failed.add(it) }
-                    val id = previewWanted
-                    val ctx = previewContext
-                    if (id != null && ctx != null && samples[id] == sample) {
-                        val reply = previewReply
-                        previewWanted=null; previewContext=null; previewReply=null
-                        reply?.invoke(status == 0 && playId(ctx,id,false,preview=true) > 0L)
-                    }
                     if(failedId!=null) {
                         samples.remove(failedId)
                         try { pool?.unload(sample) } catch (_:RuntimeException) {}
@@ -154,14 +177,57 @@ internal object CueAudio {
         } catch (_: RuntimeException) { null }
     }
 
+    private fun previewEngine(): SoundPool? {
+        previewPool?.let { return it }
+        return try {
+            // Explicit in-app audition uses USAGE_MEDIA so Vibrate/Silent/DND
+            // ringer settings do not swallow user-requested previews. Live cues
+            // remain on USAGE_ASSISTANCE_SONIFICATION and respect silent/DND.
+            val p = SoundPool.Builder().setMaxStreams(1)
+                .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()).build()
+            p.setOnLoadCompleteListener { _,sample,status ->
+                main.post {
+                    if (!previewSamples.containsValue(sample)) return@post
+                    val failedId=if(status==0) null else previewSamples.entries.firstOrNull { it.value==sample }?.key
+                    if (status == 0) previewReady.add(sample)
+                    else failedId?.let { previewFailed.add(it) }
+                    val id = previewWanted
+                    val ctx = previewContext
+                    if (id != null && ctx != null && previewSamples[id] == sample) {
+                        val reply = previewReply
+                        previewWanted=null; previewContext=null; previewReply=null
+                        val outcome = if (status == 0) playPreviewId(ctx, id) else CuePreviewStatus.LOAD_FAILED
+                        reply?.invoke(outcome)
+                    }
+                    if(failedId!=null) {
+                        previewSamples.remove(failedId)
+                        try { previewPool?.unload(sample) } catch (_:RuntimeException) {}
+                    }
+                }
+            }
+            previewPool=p
+            p
+        } catch (_: RuntimeException) { null }
+    }
+
     private fun duration(c:Context,id:String)=CueCatalog.library(c).byId[id]?.durationMs ?: 0L
     private fun trimCache() {
         while(samples.size>=CueCachePolicy.MAX_SAMPLES) {
             val current=activeSample?.takeIf { guardUntil>SystemClock.elapsedRealtime() }
-            val victim=CueCachePolicy.evict(samples.keys.toList(),protectedSamples+listOfNotNull(previewWanted),current) ?: break
+            val victim=CueCachePolicy.evict(samples.keys.toList(),protectedSamples,current) ?: break
             val sample=samples.remove(victim) ?: break
             ready.remove(sample)
             try { pool?.unload(sample) } catch (_:RuntimeException) {}
+        }
+    }
+    private fun trimPreviewCache() {
+        while(previewSamples.size>=PREVIEW_MAX_SAMPLES) {
+            val current=activePreviewSample?.takeIf { guardUntil>SystemClock.elapsedRealtime() }
+            val victim=CueCachePolicy.evict(previewSamples.keys.toList(),setOfNotNull(previewWanted),current) ?: break
+            val sample=previewSamples.remove(victim) ?: break
+            previewReady.remove(sample)
+            try { previewPool?.unload(sample) } catch (_:RuntimeException) {}
         }
     }
     private fun load(c: Context,id: String): Int? {
@@ -175,10 +241,26 @@ internal object CueAudio {
             if (sample != 0) { samples[id]=sample; sample } else { failed.add(id); null }
         } catch (_: Exception) { failed.add(id); null }
     }
+    private fun loadPreview(c: Context,id: String): Int? {
+        previewSamples[id]?.let { return it }
+        if (id in previewFailed || duration(c,id)==0L) return null
+        trimPreviewCache()
+        if (previewSamples.size>=PREVIEW_MAX_SAMPLES) return null
+        val p=previewEngine() ?: return null
+        return try {
+            val sample = c.assets.openFd("actwire-sounds/$id.ogg").use { p.load(it,1) }
+            if (sample != 0) { previewSamples[id]=sample; sample } else { previewFailed.add(id); null }
+        } catch (_: Exception) { previewFailed.add(id); null }
+    }
     fun prepare(c: Context) {
         protectedSamples=CueEvent.entries.mapNotNull { CuePreferences.resolved(c,it) }.toSet()
         protectedSamples.forEach { load(c,it) }
     }
+
+    private fun mediaMuted(c: Context): Boolean = try {
+        val manager = c.getSystemService(AudioManager::class.java) ?: return false
+        manager.getStreamVolume(AudioManager.STREAM_MUSIC) == 0
+    } catch (_: RuntimeException) { false }
 
     private fun audible(c: Context): Boolean = try {
         val mode=c.getSystemService(AudioManager::class.java)?.ringerMode
@@ -187,7 +269,29 @@ internal object CueAudio {
             filter == NotificationManager.INTERRUPTION_FILTER_ALL
     } catch (_: RuntimeException) { false }
 
-    private fun playId(c: Context,id: String,duringDecision: Boolean,preview:Boolean=false): Long {
+    private fun playPreviewId(c: Context, id: String): CuePreviewStatus {
+        val block = CuePolicy.previewBlock(reserved, CuePreferences.volume(c), id in CueCatalog.library(c).byId)
+        if (block != null) return block
+        val duration = CuePolicy.guardedDuration(duration(c, id), false)
+        if (duration == 0L) return CuePreviewStatus.MISSING_CLIP
+        val sample = loadPreview(c, id) ?: return CuePreviewStatus.LOAD_FAILED
+        if (sample !in previewReady) return CuePreviewStatus.LOAD_FAILED
+        val p = previewPool ?: return CuePreviewStatus.AUDIO_ERROR
+        return try {
+            if (activeStream != 0) { pool?.stop(activeStream); activeStream = 0; activeSample = null }
+            if (activePreviewStream != 0) p.stop(activePreviewStream)
+            val v = CuePreferences.volume(c) / 100f
+            activePreviewStream = p.play(sample, v, v, 1, 0, 1f)
+            if (activePreviewStream == 0) CuePreviewStatus.AUDIO_ERROR else {
+                guardUntil = SystemClock.elapsedRealtime() + duration
+                activePreviewSample = id
+                activePreview = true
+                if (mediaMuted(c)) CuePreviewStatus.PLAYED_MEDIA_MUTED else CuePreviewStatus.PLAYED
+            }
+        } catch (_: RuntimeException) { CuePreviewStatus.AUDIO_ERROR }
+    }
+
+    private fun playId(c: Context,id: String,duringDecision: Boolean): Long {
         if (!audible(c) || !reservations.allows(c,duringDecision)) return 0
         val duration=CuePolicy.guardedDuration(duration(c,id),duringDecision)
         if (duration == 0L) return 0
@@ -195,13 +299,14 @@ internal object CueAudio {
         if (sample !in ready) return 0
         val p=pool ?: return 0
         return try {
+            if (activePreviewStream != 0) { previewPool?.stop(activePreviewStream); activePreviewStream = 0; activePreviewSample = null; activePreview = false }
             if (activeStream != 0) p.stop(activeStream)
             val v=CuePreferences.volume(c)/100f
             activeStream=p.play(sample,v,v,1,0,1f)
             if (activeStream==0) 0L else {
                 guardUntil=SystemClock.elapsedRealtime()+duration
                 activeSample=id
-                activePreview=preview
+                activePreview=false
                 duration
             }
         } catch (_: RuntimeException) { 0 }
@@ -223,31 +328,55 @@ internal object CueAudio {
     fun release(owner: Context) { reservations.release(owner) }
     fun stopPlayback() {
         cancelPreview()
+        var hadStream = false
         if (activeStream != 0) {
             try { pool?.stop(activeStream) } catch (_: RuntimeException) {}
-            if (guardUntil>SystemClock.elapsedRealtime())
-                guardUntil=SystemClock.elapsedRealtime()+CuePolicy.TAIL_GUARD_MS
+            hadStream = true
         }
+        if (activePreviewStream != 0) {
+            try { previewPool?.stop(activePreviewStream) } catch (_: RuntimeException) {}
+            hadStream = true
+        }
+        if (hadStream && guardUntil>SystemClock.elapsedRealtime())
+            guardUntil=SystemClock.elapsedRealtime()+CuePolicy.TAIL_GUARD_MS
         activeStream=0
+        activePreviewStream=0
         activeSample=null
+        activePreviewSample=null
         activePreview=false
     }
     fun stopPreview() {
         cancelPreview()
-        if(activePreview) stopPlayback()
+        if (activePreviewStream != 0) {
+            try { previewPool?.stop(activePreviewStream) } catch (_: RuntimeException) {}
+            if (guardUntil>SystemClock.elapsedRealtime())
+                guardUntil=SystemClock.elapsedRealtime()+CuePolicy.TAIL_GUARD_MS
+        }
+        activePreviewStream=0
+        activePreviewSample=null
+        if (activePreview) {
+            activePreview=false
+            if (activeStream != 0) {
+                try { pool?.stop(activeStream) } catch (_: RuntimeException) {}
+                activeStream=0
+                activeSample=null
+            }
+        }
     }
-    private fun cancelPreview() {
+    private fun cancelPreview(status: CuePreviewStatus = CuePreviewStatus.CANCELLED) {
         val reply=previewReply
         previewWanted=null; previewReply=null; previewContext=null
-        reply?.invoke(false)
+        reply?.invoke(status)
     }
-    fun preview(c: Context,id: String,reply: (Boolean)->Unit) {
+    fun preview(c: Context,id: String,reply: (CuePreviewStatus)->Unit) {
         cancelPreview()
-        if (reserved || !audible(c) || id !in CueCatalog.library(c).byId) { reply(false); return }
-        val sample=load(c,id) ?: run { reply(false); return }
-        if (sample in ready) { reply(playId(c,id,false,preview=true)>0); return }
+        val block = CuePolicy.previewBlock(reserved, CuePreferences.volume(c), id in CueCatalog.library(c).byId)
+        if (block != null) { reply(block); return }
+        val sample=loadPreview(c,id) ?: run { reply(CuePreviewStatus.LOAD_FAILED); return }
+        if (sample in previewReady) { reply(playPreviewId(c,id)); return }
         previewWanted=id; previewReply=reply; previewContext=c.applicationContext
-        main.postDelayed({ if (previewReply === reply) cancelPreview() },2000L)
+        main.postDelayed({ if (previewReply === reply) cancelPreview(CuePreviewStatus.TIMEOUT) },2000L)
     }
-    fun previewAllowed(c: Context) = !reserved && audible(c)
+    fun previewBlock(c: Context): CuePreviewStatus? = CuePolicy.previewBlock(reserved, CuePreferences.volume(c), true)
+    fun previewAllowed(c: Context) = previewBlock(c) == null
 }

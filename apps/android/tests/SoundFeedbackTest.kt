@@ -82,5 +82,12 @@ fun main() {
     check(gate.beginDecision(2) && gate.mode==SpeechBufferGate.Mode.DECIDING)
     gate.discard(12)
     check(gate.resume()==14 && gate.accepting())
+    check(CuePolicy.previewBlock(false, 30, true) == null)
+    check(CuePolicy.previewBlock(true, 30, true) == CuePreviewStatus.LISTENING)
+    check(CuePolicy.previewBlock(false, 0, true) == CuePreviewStatus.VOLUME_ZERO)
+    check(CuePolicy.previewBlock(false, 30, false) == CuePreviewStatus.MISSING_CLIP)
+    check(CuePolicy.previewMessage(CuePreviewStatus.LISTENING, "").contains("stop listening"))
+    check(CuePolicy.previewMessage(CuePreviewStatus.VOLUME_ZERO, "").contains("volume"))
+    check(CuePolicy.previewMessage(CuePreviewStatus.PLAYED_MEDIA_MUTED, "Tap").contains("media volume is 0"))
     println("Sound pack, per-event off/override, truthful outcome, duration and PCM discard policy tests passed")
 }

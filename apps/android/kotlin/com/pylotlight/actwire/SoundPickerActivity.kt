@@ -165,9 +165,11 @@ class SoundPickerActivity : Activity() {
         summary.text=if(event==null) "${adapter.rows.size} of ${library.clips.size} sounds"
             else "${adapter.rows.size} results · $compatible selectable"
         if(adapter.rows.isEmpty()) status.text="No matches. Clear search or turn off Recommended."
-        else status.text=if(CueAudio.previewAllowed(this))
-            "Preview any sound; long live cues are preview-only." else
-            "Preview unavailable while listening, muted or in quiet mode."
+        else {
+            val block=CueAudio.previewBlock(this)
+            status.text=if(block==null) "Preview any sound; long live cues are preview-only."
+                else CuePolicy.previewMessage(block,"")
+        }
     }
     private fun choose(e:CueEvent,id:String) {
         val clip=library.byId[id]
@@ -181,9 +183,9 @@ class SoundPickerActivity : Activity() {
     private fun audition(clip:CueClip) {
         val ticket=++previewTicket
         status.text="Loading ${clip.label}…"
-        CueAudio.preview(this,clip.id) { played ->
+        CueAudio.preview(this,clip.id) { result ->
             if(active && ticket==previewTicket && !isFinishing)
-                status.text=if(played) "Preview dispatched · ${clip.label}" else "Preview unavailable. Stop listening and check silent mode/volume."
+                status.text=CuePolicy.previewMessage(result,clip.label)
         }
     }
     override fun onStart(){ super.onStart(); active=true }

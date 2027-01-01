@@ -1,7 +1,9 @@
 package com.pylotlight.actwire
 
+import android.animation.ValueAnimator
 import android.os.Handler
 import android.os.SystemClock
+import android.view.Choreographer
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -70,6 +72,36 @@ internal class FloatingHudPresentation(
     private val model = HudPresentation()
     private val prefs = root.context.getSharedPreferences("ruby_dock", android.content.Context.MODE_PRIVATE)
     private var position = DockPosition(prefs.getFloat("x",.5f).coerceIn(0f,1f),prefs.getFloat("y",1f).coerceIn(0f,1f))
+    private var fling: DockFling? = null
+    private var lastFrameNanos = 0L
+    private val choreographer = Choreographer.getInstance()
+    private val flingFrame = object : Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
+            val active = fling ?: return
+            val dt = if (lastFrameNanos == 0L) 1f / 60f else (frameTimeNanos - lastFrameNanos) / 1_000_000_000f
+            lastFrameNanos = frameTimeNanos
+            val area = safeArea()
+            val moving = active.step(dt)
+            position = active.position(area, chip.width.coerceAtLeast(1), chip.height.coerceAtLeast(1))
+            moveWindow(area)
+            if (moving && root.isAttachedToWindow) {
+                choreographer.postFrameCallback(this)
+            } else {
+                fling = null
+                lastFrameNanos = 0L
+                persist()
+            }
+        }
+    }
+    private fun persist() { prefs.edit().putFloat("x",position.x).putFloat("y",position.y).apply() }
+    fun stopMotion(save: Boolean = true) {
+        if (fling != null) {
+            choreographer.removeFrameCallback(flingFrame)
+            fling = null
+            lastFrameNanos = 0L
+            if (save) persist()
+        }
+    }
     private val layoutListener = View.OnLayoutChangeListener { _,l,t,r,b,ol,ot,orr,ob ->
         if (r-l != orr-ol || b-t != ob-ot) relayout()
     }
@@ -90,10 +122,61 @@ internal class FloatingHudPresentation(
         relayout()
     }
     fun drag(dx: Float, dy: Float, finished: Boolean) {
+        stopMotion(save = false)
         val area = safeArea()
         position = position.drag(dx, dy, area, chip.width, chip.height)
-        relayout()
-        if (finished) prefs.edit().putFloat("x",position.x).putFloat("y",position.y).apply()
+        moveWindow(area)
+        if (finished) persist()
+    }
+    fun launchFling(vx: Float, vy: Float) {
+        stopMotion(save = false)
+        if (!ValueAnimator.areAnimatorsEnabled() || !root.isAttachedToWindow) {
+            persist()
+            return
+        }
+        val area = safeArea()
+        val w = chip.width.coerceAtLeast(1)
+        val h = chip.height.coerceAtLeast(1)
+        val rx = w / 2f
+        val ry = h / 2f
+        val minX = area.left + rx
+        val maxX = (area.right - rx).coerceAtLeast(minX)
+        val minY = area.top + ry
+        val maxY = (area.bottom - ry).coerceAtLeast(minY)
+        val (cx, cy) = position.centerIn(area, w, h)
+        fling = DockFling(cx, cy, vx, vy, minX, maxX, minY, maxY)
+        lastFrameNanos = 0L
+        choreographer.postFrameCallback(flingFrame)
+    }
+    private fun moveWindow(area: ControlBounds) {
+        val c = root.context
+        val hasPanel = panel.visibility == View.VISIBLE
+        val available = (area.width / c.resources.displayMetrics.density).toInt().coerceAtLeast(HudLayout.IDLE_WIDTH)
+        val width = RubyUi.dp(c, layout.dockWidth(available, hasPanel)).coerceAtMost(area.width)
+        val childHeight = chip.height.takeIf { it > 0 } ?: RubyUi.dp(c, if ((if (hasPanel) panel.hint else layout.brief).isBlank()) HudLayout.HEIGHT else 56)
+        if (hasPanel) {
+            if (position.y > .5f) { if (root.getChildAt(root.childCount-1) !== chip) root.bringChildToFront(chip) }
+            else if (root.getChildAt(root.childCount-1) !== panel) root.bringChildToFront(panel)
+            val panelParams = panel.layoutParams as LinearLayout.LayoutParams
+            val gap = RubyUi.dp(c, 8)
+            val topGap = if (position.y > .5f) 0 else gap
+            if (panelParams.topMargin != topGap) {
+                panelParams.topMargin = topGap
+                panelParams.bottomMargin = gap - topGap
+                panel.layoutParams = panelParams
+            }
+        }
+        val params = root.layoutParams as? WindowManager.LayoutParams ?: return
+        val edge = Gravity.TOP or Gravity.LEFT
+        val rootHeight = if (hasPanel) root.height.coerceAtLeast(childHeight) else childHeight
+        val (x, y) = position.placed(area, width, rootHeight, childHeight)
+        if (root.isAttachedToWindow && (params.width != width || params.gravity != edge || params.y != y || params.x != x)) {
+            params.width = width
+            params.gravity = edge
+            params.y = y
+            params.x = x
+            try { windows.updateViewLayout(root, params) } catch (e: RuntimeException) { onWindowError(e) }
+        }
     }
     private fun safeArea(): ControlBounds {
         val margin = RubyUi.dp(root.context,8)
@@ -142,5 +225,5 @@ internal class FloatingHudPresentation(
             try { windows.updateViewLayout(root, params) } catch (e: RuntimeException) { onWindowError(e) }
         }
     }
-    fun dispose() { main.removeCallbacks(expire); root.removeOnLayoutChangeListener(layoutListener) }
+    fun dispose() { stopMotion(save = true); main.removeCallbacks(expire); root.removeOnLayoutChangeListener(layoutListener) }
 }

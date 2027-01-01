@@ -69,7 +69,11 @@ class SoundSettingsActivity : Activity() {
             RubyUi.add(card,preview,4)
             preview.isEnabled=resolved!=null
             preview.setOnClickListener { resolved?.let { id ->
-                CueAudio.preview(this,id) { played -> if (!played && !isFinishing) Toast.makeText(this,"Preview unavailable. Stop listening and check silent mode/volume.",Toast.LENGTH_SHORT).show() }
+                val title=CueCatalog.title(this@SoundSettingsActivity,id)
+                CueAudio.preview(this,id) { result ->
+                    if (!isFinishing && result != CuePreviewStatus.PLAYED && result != CuePreviewStatus.CANCELLED)
+                        Toast.makeText(this,CuePolicy.previewMessage(result,title),Toast.LENGTH_SHORT).show()
+                }
             } }
             RubyUi.add(body,card,8)
         }
