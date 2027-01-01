@@ -106,6 +106,12 @@ internal object ClickDecision {
         return if (n in 1..out.size) LocalPlan.fromPacket(String(out, 0, n, Charsets.UTF_8)) else LocalPlan.None
     }
 
+    fun workflow(transcript: String): WorkflowPlan? {
+        val out = ByteArray(2048)
+        val n = Native.workflow(transcript.toByteArray(Charsets.UTF_8), out)
+        return if (n in 1..out.size) WorkflowPlan.fromPacket(String(out, 0, n, Charsets.UTF_8)) else null
+    }
+
 
     private fun decide(transcript: String, candidates: ByteArray): Pair<String, Int> {
         val out = ByteArray(1024)
@@ -551,6 +557,17 @@ class ActwireAccessibilityService : AccessibilityService() {
                 return "Android accepted text insertion. Nothing submitted."
             } finally { root.recycle() }
         } finally { selected?.recycle(); all.forEach { it.recycle() } }
+    }
+
+    @Suppress("DEPRECATION")
+    internal fun foregroundPackage(): String? {
+        if (!unlocked()) return null
+        val all = windows ?: return null
+        return try {
+            val window = applicationWindow(all) ?: return null
+            val root = window.root ?: return null
+            try { root.packageName?.toString() } finally { root.recycle() }
+        } finally { all.forEach { it.recycle() } }
     }
 
     internal fun goHome(): String {

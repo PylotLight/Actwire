@@ -157,6 +157,11 @@ pub fn plan(transcript: [u8], mut out: [u8]) -> u32 {
     actwire.core.plan_packet(transcript, mut out)
 }
 
+@export("actwire_workflow")
+pub fn workflow(transcript: [u8], mut out: [u8]) -> u32 {
+    actwire.core.workflow_packet(transcript, mut out)
+}
+
 // Display-only IDs, separate from the executable plan packet.
 @export("actwire_goal_hint")
 pub fn goal_hint(transcript: [u8]) -> u32 {

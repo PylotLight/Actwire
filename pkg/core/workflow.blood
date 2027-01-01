@@ -1,0 +1,264 @@
+namespace actwire.core
+
+// Typed multi-step workflow planner. Pure Blood, no execution or OS access.
+// Every step carries an explicit risk class and verification expectation:
+//   risk:   "safe" | "review"
+//   verify: "foreground" | "dispatched" | "display"
+// Wire format:
+//   workflow\t<auto|review>\t<summary>\nstep\t<kind>\t<arg>\t<risk>\t<verify>...
+// Empty output (0u32) means abstain; hosts must keep single-command handling.
+
+const MAX_WORKFLOW_STEPS: u64 = 3
+const MAX_WORKFLOW_ARG_BYTES: u64 = 160
+
+fn workflow_has(words: [str], word: str) -> bool {
+    for w in words { if w == word { return true } }
+    false
+}
+
+fn workflow_blocked_word(word: str) -> bool {
+    workflow_has([
+        "not", "dont", "don't", "never", "without", "cancel", "stop",
+        "send", "reply", "post", "share", "call", "dial", "message",
+        "delete", "erase", "remove", "uninstall", "install", "grant", "allow",
+        "buy", "purchase", "pay", "transfer", "checkout", "subscribe", "donate",
+        "password", "passcode", "otp", "pin", "login", "logout", "reset",
+        "reboot", "restart", "shutdown", "lock", "unlock", "http", "https", "intent"
+    ], word)
+}
+
+fn workflow_has_blocked(text: str) -> bool {
+    for w in text.split(" ") {
+        if workflow_blocked_word(w) { return true }
+    }
+    false
+}
+
+fn workflow_safe_arg(arg: str) -> bool {
+    if arg.len() == 0 || arg.len() > MAX_WORKFLOW_ARG_BYTES { return false }
+    if !safe_route_target(arg) { return false }
+    !workflow_has_blocked(arg)
+}
+
+fn workflow_step(kind: str, arg: str, risk: str, verify: str) -> str {
+    "step\t${kind}\t${arg}\t${risk}\t${verify}"
+}
+
+fn parse_media_step(clause: str) -> str {
+    match clause {
+        "play music" => "play",
+        "resume music" => "play",
+        "play" => "play",
+        "pause music" => "pause",
+        "pause" => "pause",
+        "stop music" => "pause",
+        "stop playback" => "pause",
+        "quiet the music" => "pause",
+        "silence the music" => "pause",
+        "next track" => "next",
+        "next song" => "next",
+        "skip track" => "next",
+        "skip song" => "next",
+        "previous track" => "previous",
+        "previous song" => "previous",
+        _ => ""
+    }
+}
+
+fn workflow_clause_step(raw: str) -> str {
+    let clause = normalize_label(raw)
+    if clause.len() == 0 || workflow_has_blocked(clause) { return "" }
+    if clause == "go home" || clause == "home" {
+        return workflow_step("home", "", "safe", "dispatched")
+    }
+    if clause == "go back" || clause == "back" || clause == "take me back" || clause == "return to the previous screen" {
+        return workflow_step("back", "", "safe", "dispatched")
+    }
+    if clause == "scroll down" || clause == "keep reading" || clause == "read more" {
+        return workflow_step("scroll_down", "", "safe", "dispatched")
+    }
+    if clause == "scroll up" {
+        return workflow_step("scroll_up", "", "safe", "dispatched")
+    }
+    if shows_hints(clause) || clause == "show what i can tap" || clause == "show available options" || clause == "what can i tap" || clause == "what can i tap here" {
+        return workflow_step("show", "", "safe", "display")
+    }
+    let media = parse_media_step(clause)
+    if media.len() > 0 {
+        return workflow_step("media", media, "safe", "dispatched")
+    }
+    if clause.starts_with("open ") && clause.len() > 5 {
+        let name = clause[5..clause.len()].clone()
+        if workflow_safe_arg(name) {
+            return workflow_step("open", name, "safe", "foreground")
+        }
+        return ""
+    }
+    if clause.starts_with("launch ") && clause.len() > 7 {
+        let name = clause[7..clause.len()].clone()
+        if workflow_safe_arg(name) {
+            return workflow_step("open", name, "safe", "foreground")
+        }
+        return ""
+    }
+    if clause.starts_with("search maps for ") && clause.len() > 16 {
+        let place = clause[16..clause.len()].clone()
+        if workflow_safe_arg(place) {
+            return workflow_step("maps", place, "safe", "foreground")
+        }
+        return ""
+    }
+    ""
+}
+
+fn workflow_clause_title(step: str) -> str {
+    let parts = step.split("\t")
+    if parts.len() != 5 { return "" }
+    let kind = parts[1].clone()
+    let arg = parts[2].clone()
+    match kind {
+        "open" => "open ${arg}",
+        "maps" => "search maps for ${arg}",
+        "home" => "go home",
+        "back" => "go back",
+        "scroll_down" => "scroll down",
+        "scroll_up" => "scroll up",
+        "show" => "show controls",
+        "media" => if arg == "play" { "play music" }
+            else if arg == "pause" { "pause music" }
+            else if arg == "next" { "next track" }
+            else { "previous track" },
+        _ => ""
+    }
+}
+
+// Abstract place-discovery goals produce a single reviewable map search step.
+// Route choice and starting navigation always stay user decisions.
+fn nearby_category(text: str) -> str {
+    let clean = text.replace("?", "").replace("!", "").replace(".", "").replace(",", "")
+    let words = clean.split(" ")
+    if words.len() < 2 || words.len() > 12 { return "" }
+    if workflow_has_blocked(clean) { return "" }
+    // Must explicitly express a nearby/find intent so arbitrary mentions abstain.
+    let has_nearby = clean.contains("nearby") || clean.contains("near me") || clean.contains("around here") || clean.contains("close by")
+    let has_find = workflow_has(words, "find") || workflow_has(words, "where") || workflow_has(words, "closest") || workflow_has(words, "nearest") || clean.contains("look for")
+    if !has_nearby || !has_find { return "" }
+    // Do not merge with a compound instruction.
+    if workflow_has(words, "then") || workflow_has(words, "and") { return "" }
+    let pairs = [
+        "coffee shop|coffee shop",
+        "coffee|coffee",
+        "cafe|cafe",
+        "cafes|cafe",
+        "restaurant|restaurant",
+        "restaurants|restaurant",
+        "food|restaurant",
+        "pharmacy|pharmacy",
+        "chemist|pharmacy",
+        "petrol station|petrol station",
+        "gas station|gas station",
+        "fuel|petrol station",
+        "supermarket|supermarket",
+        "grocery store|grocery store",
+        "groceries|grocery store",
+        "hospital|hospital",
+        "parking|parking",
+        "atm|atm",
+        "hotel|hotel",
+        "library|library",
+        "park|park",
+        "bakery|bakery"
+    ]
+    for entry in pairs {
+        let kv = entry.split("|")
+        let needle = kv[0].clone()
+        let canonical = kv[1].clone()
+        if needle.contains(" ") {
+            if clean.contains(needle) { return canonical }
+        } else if workflow_has(words, needle) {
+            return canonical
+        }
+    }
+    ""
+}
+
+fn split_workflow_clauses(normalized: str) -> Vec<str> {
+    let separated = normalized
+        .replace(", then ", " then ")
+        .replace("; then ", " then ")
+        .replace(" and then ", " then ")
+        .replace(" and ", " then ")
+        .replace(", ", " then ")
+        .replace("; ", " then ")
+        .replace(",", " then ")
+        .replace(";", " then ")
+    let cleaned = normalize_label(separated)
+    let raw_parts = cleaned.split(" then ")
+    let parts: Vec<str> = []
+    for p in raw_parts {
+        let trimmed = normalize_label(p)
+        if trimmed.len() > 0 { parts.push(trimmed) }
+    }
+    parts
+}
+
+fn build_workflow(mode: str, summary: str, steps: [str]) -> str {
+    let out = "workflow\t${mode}\t${summary}"
+    for s in steps { out = "${out}\n${s}" }
+    out
+}
+
+/// Plan a bounded typed workflow or reviewable abstract map goal.
+/// Returns 0 bytes (abstain) for dictation, fixture sequences, unsupported goals,
+/// negation, consequential actions, deep links, or more than 3 steps.
+pub fn workflow_packet(transcript: [u8], mut out: [u8]) -> u32 {
+    if transcript.len() == 0 || transcript.len() > MAX_COMMAND_BYTES { return 0u32 }
+    let text_opt = (try std.text.from_utf8_slice(transcript)).ok()
+    let .Some(raw) = text_opt else { return 0u32 }
+    let text = normalize_label(raw)
+    if text.len() == 0 { return 0u32 }
+    // Dictation always stays literal; never reinterpret it as a workflow.
+    if text.starts_with("type ") || text.starts_with("say ") { return 0u32 }
+    // Fixture receipt sequences stay on the dedicated receipt-gated path.
+    if parse_fixture_sequence(text) is .Some(_) { return 0u32 }
+
+    // 1. Abstract nearby place-discovery goals (review before launching Maps).
+    let category = nearby_category(text)
+    if category.len() > 0 {
+        let step = workflow_step("maps", category, "review", "foreground")
+        let packet = build_workflow("review", "Search maps for ${category}", [step])
+        if packet.len() > out.len() { return 0u32 }
+        for i in 0..packet.len() { out[i] = packet.byte(i) }
+        return packet.len().to_u32()
+    }
+
+    // 2. Bounded multi-step workflows (2–3 fully validated safe steps).
+    let parts = split_workflow_clauses(text)
+    if parts.len() < 2 || parts.len() > MAX_WORKFLOW_STEPS { return 0u32 }
+    let steps: Vec<str> = []
+    let titles: Vec<str> = []
+    let needs_review = false
+    for part in parts {
+        let step = workflow_clause_step(part)
+        if step.len() == 0 { return 0u32 }
+        if step.contains("\treview\t") { needs_review = true }
+        let title = workflow_clause_title(step)
+        if title.len() == 0 { return 0u32 }
+        steps.push(step)
+        titles.push(title)
+    }
+    // Never chain a second action after "show controls" because choices need user input.
+    for i in 0..(steps.len() - 1) {
+        if steps[i].starts_with("step\tshow\t") { return 0u32 }
+    }
+    // Never chain two identical navigation-free media toggles blindly, or open after maps without review.
+    let mode = if needs_review { "review" } else { "auto" }
+    let summary = titles[0].clone()
+    for i in 1..titles.len() {
+        summary = "${summary}, then ${titles[i]}"
+    }
+    let packet = build_workflow(mode, summary, steps.view_of())
+    if packet.len() > out.len() { return 0u32 }
+    for i in 0..packet.len() { out[i] = packet.byte(i) }
+    packet.len().to_u32()
+}

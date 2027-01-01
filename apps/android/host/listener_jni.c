@@ -18,6 +18,7 @@ extern uint32_t actwire_listener_phase(uint64_t);
 extern uint32_t actwire_pcm_peak(const int16_t *, size_t);
 extern uint32_t actwire_rank(const uint8_t *, size_t, const uint8_t *, size_t, uint8_t *, size_t);
 extern uint32_t actwire_plan(const uint8_t *, size_t, uint8_t *, size_t);
+extern uint32_t actwire_workflow(const uint8_t *, size_t, uint8_t *, size_t);
 extern uint32_t actwire_goal_hint(const uint8_t *, size_t);
 extern uint32_t actwire_decide(const uint8_t *, size_t, const uint8_t *, size_t, uint8_t *, size_t);
 
@@ -104,6 +105,19 @@ JAVA(jint, plan)(JNIEnv *env, jclass klass, jbyteArray transcript, jbyteArray ou
     jbyte *t = (*env)->GetByteArrayElements(env, transcript, NULL);
     jbyte *o = (*env)->GetByteArrayElements(env, out, NULL);
     uint32_t n = t && o ? actwire_plan((const uint8_t *)t, (size_t)len, (uint8_t *)o, (size_t)cap) : 0;
+    if (t) (*env)->ReleaseByteArrayElements(env, transcript, t, JNI_ABORT);
+    if (o) (*env)->ReleaseByteArrayElements(env, out, o, n && n <= (uint32_t)cap ? 0 : JNI_ABORT);
+    return n <= (uint32_t)cap ? (jint)n : 0;
+}
+
+JAVA(jint, workflow)(JNIEnv *env, jclass klass, jbyteArray transcript, jbyteArray out) {
+    (void)klass;
+    if (!transcript || !out) return 0;
+    jsize len = (*env)->GetArrayLength(env, transcript), cap = (*env)->GetArrayLength(env, out);
+    if (len <= 0 || len > 1024 || cap <= 0) return 0;
+    jbyte *t = (*env)->GetByteArrayElements(env, transcript, NULL);
+    jbyte *o = (*env)->GetByteArrayElements(env, out, NULL);
+    uint32_t n = t && o ? actwire_workflow((const uint8_t *)t, (size_t)len, (uint8_t *)o, (size_t)cap) : 0;
     if (t) (*env)->ReleaseByteArrayElements(env, transcript, t, JNI_ABORT);
     if (o) (*env)->ReleaseByteArrayElements(env, out, o, n && n <= (uint32_t)cap ? 0 : JNI_ABORT);
     return n <= (uint32_t)cap ? (jint)n : 0;
@@ -259,6 +273,7 @@ int32_t actwire_android_register(uint64_t raw_vm) {
         {"decide", "([B[B[B)I", aw_decide},
         {"rank", "([B[B[B)I", aw_rank},
         {"plan", "([B[B)I", aw_plan},
+        {"workflow", "([B[B)I", aw_workflow},
         {"goalHint", "([B)I", aw_goalHint},
         {"asrThreadEnter", "()Z", aw_asrThreadEnter},
         {"asrThreadLeave", "()V", aw_asrThreadLeave},

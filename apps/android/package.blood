@@ -12,7 +12,7 @@ Package {
         symbols: [
             "actwire_goal_hint",
             "JNI_OnLoad", "actwire_android_register", "blood_android_open", "blood_android_close", "blood_android_event", "blood_android_snapshot",
-            "actwire_listener_open", "actwire_listener_close", "actwire_listener_request", "actwire_listener_started", "actwire_listener_stopped", "actwire_listener_complete", "actwire_listener_fail", "actwire_listener_cancel", "actwire_listener_phase", "actwire_pcm_peak", "actwire_decide", "actwire_rank", "actwire_plan",
+            "actwire_listener_open", "actwire_listener_close", "actwire_listener_request", "actwire_listener_started", "actwire_listener_stopped", "actwire_listener_complete", "actwire_listener_fail", "actwire_listener_cancel", "actwire_listener_phase", "actwire_pcm_peak", "actwire_decide", "actwire_rank", "actwire_plan", "actwire_workflow",
         ]
         common: Link {
             c_sources: [

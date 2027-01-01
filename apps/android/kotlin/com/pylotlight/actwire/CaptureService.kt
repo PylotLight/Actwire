@@ -56,6 +56,8 @@ class CaptureService : Service() {
     private var proposalPanel: ProposalPanel? = null
     private var pending: ClickProposal? = null
     private var pendingVisual: OcrSelection? = null
+    private data class PendingWorkflow(val plan: WorkflowPlan, val expiresAt: Long)
+    private var pendingWorkflow: PendingWorkflow? = null
     private var ocrRequest: OcrRequest? = null
     private var visualMarker: View? = null
     private var visualWatcher: Runnable? = null
@@ -480,6 +482,7 @@ class CaptureService : Service() {
         hideResult = null
         pending = null
         pendingVisual = null
+        pendingWorkflow = null
         ocrRequest?.cancel()
         ocrRequest = null
         visualWatcher?.let { main.removeCallbacks(it) }; visualWatcher=null
@@ -511,6 +514,135 @@ class CaptureService : Service() {
         }
         expiry = task
         main.postDelayed(task, (proposal.expiresAt - SystemClock.elapsedRealtime()).coerceAtLeast(0L))
+    }
+
+    private fun offerWorkflow(plan: WorkflowPlan) {
+        Diagnostics.record(this, "Awaiting plan confirmation • ${plan.steps.size} step(s)")
+        clearProposal()
+        val proposal = PendingWorkflow(plan, SystemClock.elapsedRealtime() + 15_000L)
+        pendingWorkflow = proposal
+        proposalPanel?.workflowProposal(plan)
+        activeFixture?.showResult("Review plan: ${plan.summary}\nConfirm from the floating ruby or cancel.")
+        val task = Runnable {
+            if (pendingWorkflow === proposal) reportProposal("Plan expired. Nothing started.")
+        }
+        expiry = task
+        main.postDelayed(task, 15_000L)
+    }
+
+    /** Execute a bounded 1–3 step safe workflow one step at a time.
+     * Foreground steps wait up to 2.4 s for the foreground package to change/match
+     * before advancing; any failure, disconnect, lock, or Stop aborts cleanly. */
+    private fun startWorkflow(plan: WorkflowPlan, service: ActwireAccessibilityService, done: () -> Unit): Boolean {
+        val activeSession = capture
+        if (sequenceCancel != null) return false
+        activeSession?.executingSequence = true
+        val cursor = WorkflowCursor(plan)
+        var finished = false
+        fun live(): Boolean = !shuttingDown && !screenSuspended && screenAccessible() &&
+            (activeSession == null || (capture === activeSession && activeSession.isRunning())) &&
+            ActwireAccessibilityService.current === service &&
+            AccessibilitySetup.state(this) == AccessibilitySetup.State.CONNECTED
+        fun finish(message: String) {
+            if (finished) return
+            finished = true
+            cursor.cancel()
+            sequenceCancel = null
+            if (!shuttingDown && message.isNotEmpty()) reportProposal(message)
+            done()
+        }
+        sequenceCancel = { finish("Plan cancelled (${cursor.completed}/${plan.steps.size}).") }
+        fun stepShowControls(): String? {
+            val discovery = service.discoverWithBounds()
+            return if (discovery == null) "No eligible controls to show."
+            else {
+                val items = if (TelegramLabels.supported(discovery.snapshot.packageName))
+                    discovery.snapshot.controls.sortedWith(compareBy<Control> { discovery.bounds[it.id]?.top ?: Int.MAX_VALUE }
+                        .thenBy { discovery.bounds[it.id]?.left ?: Int.MAX_VALUE })
+                else discovery.snapshot.controls
+                showHintPage(controls(service, discovery.snapshot, items, explicitNavigation = true, bounds = discovery.bounds))
+                null
+            }
+        }
+        fun advance() {
+            if (finished) return
+            if (!live()) { finish("Plan stopped (${cursor.completed}/${plan.steps.size}); screen or listener changed."); return }
+            val step = cursor.current()
+            if (step == null) { finish("Plan complete: ${cursor.completed}/${plan.steps.size} steps requested."); return }
+            val stepNum = cursor.completed + 1
+            val beforePkg = if (step.verify == WorkflowVerify.FOREGROUND) service.foregroundPackage() else null
+            var expectedPkg: String? = null
+            val outcome = try {
+                when (step.kind) {
+                    WorkflowKind.OPEN -> {
+                        val appRank = service.appMatches(step.arg)
+                        val app = appRank.direct?.takeIf { NavigationPolicy.strongMatch(step.arg, it.first) }
+                        if (app == null) {
+                            finish("Plan stopped ($stepNum/${plan.steps.size}); app “${step.arg}” not uniquely matched."); return
+                        }
+                        expectedPkg = app.second.packageName
+                        service.openApp(app)
+                    }
+                    WorkflowKind.MAPS -> service.searchMaps(step.arg)
+                    WorkflowKind.HOME -> service.goHome()
+                    WorkflowKind.BACK -> service.goBack()
+                    WorkflowKind.SCROLL_DOWN -> service.scroll(true)
+                    WorkflowKind.SCROLL_UP -> service.scroll(false)
+                    WorkflowKind.MEDIA -> {
+                        val cmd = step.mediaCommand()
+                        if (cmd == null) { finish("Plan stopped ($stepNum/${plan.steps.size}); invalid media action."); return }
+                        MediaCommands.dispatch(this, cmd)
+                    }
+                    WorkflowKind.SHOW -> {
+                        val err = stepShowControls()
+                        cursor.advance()
+                        if (err != null) finish(err)
+                        else finish("")
+                        return
+                    }
+                }
+            } catch (_: Exception) {
+                finish("Plan stopped ($stepNum/${plan.steps.size}); step failed.")
+                return
+            }
+            val rejected = outcome.startsWith("Android rejected") || outcome.startsWith("Android couldn't") ||
+                outcome.startsWith("No installed") || outcome.startsWith("App changed") ||
+                outcome.startsWith("Device locked") || outcome.startsWith("Screen unavailable") ||
+                outcome.startsWith("Protected screen") || outcome.startsWith("Media control unavailable")
+            if (rejected) { finish("Plan stopped ($stepNum/${plan.steps.size}): $outcome"); return }
+            Diagnostics.record(this, "Workflow step $stepNum/${plan.steps.size} • ${step.kind.name}")
+            if (cursor.completed + 1 >= plan.steps.size) {
+                cursor.advance()
+                finish(if (plan.steps.size == 1) outcome else "$outcome (${cursor.completed}/${plan.steps.size} steps)")
+                return
+            }
+            if (step.verify == WorkflowVerify.FOREGROUND) {
+                cursor.expectForeground(beforePkg, expectedPkg)
+                val deadline = SystemClock.elapsedRealtime() + 2_400L
+                fun awaitForeground() {
+                    if (finished) return
+                    if (!live()) { finish("Plan stopped (${cursor.completed}/${plan.steps.size}); listener changed."); return }
+                    val nowPkg = service.foregroundPackage()
+                    if (cursor.matchesForeground(nowPkg)) {
+                        cursor.advance()
+                        main.postDelayed({ advance() }, 250L)
+                    } else if (SystemClock.elapsedRealtime() >= deadline) {
+                        finish("Plan stopped ($stepNum/${plan.steps.size}); expected screen did not open.")
+                    } else {
+                        main.postDelayed({ awaitForeground() }, 120L)
+                    }
+                }
+                reportProposal("Step $stepNum/${plan.steps.size}: ${step.label()}…")
+                main.postDelayed({ awaitForeground() }, 250L)
+            } else {
+                cursor.advance()
+                reportProposal("Step $stepNum/${plan.steps.size}: ${step.label()}…")
+                main.postDelayed({ advance() }, 450L)
+            }
+        }
+        Diagnostics.record(this, "Workflow started • ${plan.steps.size} step(s)")
+        main.post { advance() }
+        return true
     }
 
     /** A whole, exact local plan is validated before its first action. Every
@@ -744,6 +876,35 @@ class CaptureService : Service() {
         // A type/say payload remains literal; never parse it as a sequence or hint.
         val plan = if (command is VoiceCommand.Type) LocalPlan.None else ClickDecision.plan(finalText)
         if (plan != LocalPlan.Undo) clearUndo()
+        // Evaluate bounded multi-step workflows and abstract nearby goals before falling back to
+        // single-step Open/Maps (so "open telegram and show controls" isn't treated as one app name)
+        // or single-step goal hints.
+        val workflowEligible = command !is VoiceCommand.Type && !visualCommand && !showChats && options == null &&
+            plan !is LocalPlan.Sequence && plan !is LocalPlan.Number && plan !is LocalPlan.Show &&
+            plan !is LocalPlan.Hide && plan !is LocalPlan.Home && plan !is LocalPlan.Back &&
+            plan !is LocalPlan.Undo && plan !is LocalPlan.ScrollDown && plan !is LocalPlan.ScrollUp &&
+            plan !is LocalPlan.Send && plan !is LocalPlan.PageNext && plan !is LocalPlan.PagePrevious
+        val workflow = if (workflowEligible) ClickDecision.workflow(finalText) else null
+        if (workflow != null) {
+            Diagnostics.record(this, "Workflow • ${if (workflow.requiresReview) "review" else "auto"} • ${workflow.steps.size} step(s)")
+            val service = ActwireAccessibilityService.current
+            val setupState = AccessibilitySetup.state(this)
+            if (service == null || setupState != AccessibilitySetup.State.CONNECTED) {
+                showVoiceSetup(setupState)
+                return false
+            }
+            if (workflow.requiresReview) {
+                offerWorkflow(workflow)
+                return false
+            }
+            return try {
+                startWorkflow(workflow, service, sequenceDone)
+            } catch (e: Exception) {
+                Diagnostics.record(this, "Workflow failed • ${Diagnostics.failure(e)}")
+                reportProposal("Plan unavailable; nothing started.")
+                false
+            }
+        }
         Diagnostics.record(this, "Command • " + if (plan == LocalPlan.None) command.javaClass.simpleName else plan.javaClass.simpleName)
         if (!visualCommand && !showChats && options == null && command == VoiceCommand.Unknown && plan == LocalPlan.None) {
             val hint = when (Native.goalHint(finalText.toByteArray(Charsets.UTF_8))) {
@@ -1086,6 +1247,20 @@ class CaptureService : Service() {
         if (screenSuspended || !screenAccessible() || shuttingDown) { clearProposal(); return }
         val visual = pendingVisual
         if (visual != null) { confirmVisual(visual); return }
+        val workflow = pendingWorkflow
+        if (workflow != null) {
+            pendingWorkflow = null
+            expiry?.let { main.removeCallbacks(it) }
+            expiry = null
+            val service = ActwireAccessibilityService.current
+            if (SystemClock.elapsedRealtime() >= workflow.expiresAt || service == null || shuttingDown ||
+                AccessibilitySetup.state(this) != AccessibilitySetup.State.CONNECTED) {
+                reportProposal("Plan expired or accessibility unavailable. Nothing started.")
+                return
+            }
+            startWorkflow(workflow.plan, service) {}
+            return
+        }
         val proposal = pending ?: return
         // Consume the proposal before dispatch; the panel is still visible during re-resolution.
         pending = null

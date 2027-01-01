@@ -1,0 +1,54 @@
+namespace actwire.core
+
+fn wf_bytes(text: str) -> Vec<u8> { [text.byte(i) for i in 0..text.len()] }
+
+fn wf_test(transcript: str) -> str {
+    let t = wf_bytes(transcript)
+    let out = Vec.filled(2048, 0u8)
+    let n = workflow_packet(t.view_of(), mut out)
+    (try std.text.from_utf8_slice(out.view_of()[0..n.to_u64()])).ok() ?? ""
+}
+
+test "workflow plans bounded safe multi-step flows" {
+    assert wf_test("Open Telegram then show controls.") ==
+        "workflow\tauto\topen telegram, then show controls\nstep\topen\ttelegram\tsafe\tforeground\nstep\tshow\t\tsafe\tdisplay"
+    assert wf_test("Go home and open Spotify.") ==
+        "workflow\tauto\tgo home, then open spotify\nstep\thome\t\tsafe\tdispatched\nstep\topen\tspotify\tsafe\tforeground"
+    assert wf_test("Pause music, go home, then open Maps.") ==
+        "workflow\tauto\tpause music, then go home, then open maps\nstep\tmedia\tpause\tsafe\tdispatched\nstep\thome\t\tsafe\tdispatched\nstep\topen\tmaps\tsafe\tforeground"
+    assert wf_test("Keep reading then show what I can tap.") ==
+        "workflow\tauto\tscroll down, then show controls\nstep\tscroll_down\t\tsafe\tdispatched\nstep\tshow\t\tsafe\tdisplay"
+}
+
+test "workflow turns nearby place goals into reviewable map searches" {
+    assert wf_test("Find a cafe nearby.") ==
+        "workflow\treview\tSearch maps for cafe\nstep\tmaps\tcafe\treview\tforeground"
+    assert wf_test("Where can I get coffee near me?") ==
+        "workflow\treview\tSearch maps for coffee\nstep\tmaps\tcoffee\treview\tforeground"
+    assert wf_test("Find the closest pharmacy around here") ==
+        "workflow\treview\tSearch maps for pharmacy\nstep\tmaps\tpharmacy\treview\tforeground"
+    assert wf_test("Find a coffee shop nearby") ==
+        "workflow\treview\tSearch maps for coffee shop\nstep\tmaps\tcoffee shop\treview\tforeground"
+}
+
+test "workflow rejects unsafe, negated, compound, dictation and fixture sequences" {
+    for prompt in [
+        "",
+        "Open Telegram",
+        "Type open Telegram then show controls",
+        "Say find a cafe nearby",
+        "Click next, click previous, click show status.",
+        "Open Telegram then send message",
+        "Open Telegram then delete chat",
+        "Go home then buy coffee",
+        "Don't pause music and go home",
+        "Show controls then open Spotify",
+        "Open https://example.com then show controls",
+        "Open Maps then go home then scroll down then show controls",
+        "Find a cafe nearby and call them",
+        "Don't find a cafe nearby",
+        "I like coffee nearby"
+    ] {
+        assert wf_test(prompt) == ""
+    }
+}

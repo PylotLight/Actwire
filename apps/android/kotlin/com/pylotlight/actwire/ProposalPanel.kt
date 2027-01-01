@@ -216,6 +216,54 @@ internal class ProposalPanel(
         onPresentationChanged()
     }
 
+    fun workflowProposal(plan: WorkflowPlan) {
+        headerRow.visibility = View.VISIBLE
+        headerTitle.text = "Review plan"
+        headerPage.text = if (plan.steps.size == 1) "1 step" else "${plan.steps.size} steps"
+        choicesList.removeAllViews()
+        plan.steps.forEachIndexed { index, step ->
+            val row = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(4), dp(4), dp(6), dp(4))
+                background = RubyUi.shape(context, Color.argb(82, 34, 29, 48), 10, Color.argb(36, 224, 212, 255))
+            }
+            val badge = TextView(context).apply {
+                text = (index + 1).toString()
+                textSize = 11.5f
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                setTextColor(RubyUi.ink)
+                gravity = Gravity.CENTER
+                minWidth = dp(22)
+                height = dp(22)
+                background = RubyUi.glassBadge(context)
+                setPadding(dp(6), 0, dp(6), 0)
+            }
+            val copy = TextView(context).apply {
+                text = step.label()
+                textSize = 13.5f
+                setTextColor(RubyUi.ink)
+                maxLines = 2
+                ellipsize = TextUtils.TruncateAt.END
+            }
+            row.addView(badge, LayoutParams(LayoutParams.WRAP_CONTENT, dp(22)))
+            row.addView(copy, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(10) })
+            choicesList.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                if (index > 0) topMargin = dp(4)
+            })
+        }
+        choicesList.visibility = View.VISIBLE
+        message.visibility = View.VISIBLE
+        message.text = "Route choices and navigation start remain up to you. Confirm within 15 seconds."
+        footerHint.visibility = View.GONE
+        confirmButton.text = "Run plan"
+        hint = "Review and confirm"
+        setupActions.visibility = View.GONE
+        actions.visibility = View.VISIBLE
+        visibility = View.VISIBLE
+        onPresentationChanged()
+    }
+
     fun setupRequired(state: AccessibilitySetup.State) {
         headerRow.visibility = View.GONE
         choicesList.visibility = View.GONE
