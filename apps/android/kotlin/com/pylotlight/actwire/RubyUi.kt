@@ -87,12 +87,18 @@ internal object RubyUi {
         button.isAllCaps = false
         button.minHeight = dp(c, 48)
         button.minimumHeight = dp(c, 48)
+        button.isSoundEffectsEnabled = false
         button.minWidth = 0
         button.setPadding(dp(c, 12), dp(c, 8), dp(c, 12), dp(c, 8))
         button.gravity = Gravity.CENTER
         button.stateListAnimator = null
     }
-    fun button(c: Context, title: String, prominent: Boolean = false): Button = Button(c).apply {
+    fun button(c: Context, title: String, prominent: Boolean = false): Button = object : Button(c) {
+        override fun performClick(): Boolean {
+            if(isEnabled && hasOnClickListeners()) CueAudio.play(context,CueEvent.UI_TAP)
+            return super.performClick()
+        }
+    }.apply {
         text = title
         styleButton(this, prominent)
     }

@@ -101,6 +101,13 @@ class CaptureService : Service() {
         if (isEnabled() && activeFixture == null && displayPhase != Native.PROCESSING) toggle()
     }
 
+    private fun cue(event: CueEvent) {
+        if (screenSuspended || !screenAccessible() || shuttingDown) return
+        val active=capture
+        if(active!=null) active.decisionCue(event)
+        else CueAudio.play(this,event)
+    }
+
     private fun screenAccessible(): Boolean =
         getSystemService(android.os.PowerManager::class.java)?.isInteractive == true &&
             getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == false
@@ -108,6 +115,7 @@ class CaptureService : Service() {
     private fun suspendForScreen() {
         if (!armed || screenSuspended || shuttingDown) return
         screenSuspended = true
+        CueAudio.stopPlayback()
         Diagnostics.record(this, "Screen locked/off • listener armed, microphone stopped")
         capture?.requestStop(discardSpeech = true)
         sequenceCancel?.invoke()
@@ -229,6 +237,7 @@ class CaptureService : Service() {
             else registerReceiver(screenOff, filter)
             receiverRegistered = true
             showChip()
+            CueAudio.prepare(this)
             armed = true
             current = this
             CommandTestActivity.current?.let { showFixture(it) }
@@ -236,6 +245,7 @@ class CaptureService : Service() {
             if (!shuttingDown) {
                 update(0)
                 ListenerStartup.enabled()
+                cue(CueEvent.ARM)
                 if (fixtureToggle && activeFixture === fixture) toggle()
             }
         } catch (e: RuntimeException) {
@@ -246,6 +256,7 @@ class CaptureService : Service() {
         return START_NOT_STICKY
     }
     private fun startupFailed(reason: String) {
+        cue(CueEvent.ERROR)
         Diagnostics.record(this, "Startup failed • ${stage.name} • $reason")
         shuttingDown = true
         ListenerStartup.failed(stage, reason)
@@ -254,6 +265,7 @@ class CaptureService : Service() {
         stopSelf()
     }
     private fun startupFailed(error: Throwable) {
+        cue(CueEvent.ERROR)
         Diagnostics.record(this, "Startup failed • ${stage.name} • ${Diagnostics.failure(error)}")
         shuttingDown = true
         ListenerStartup.failed(stage, error)
@@ -444,29 +456,34 @@ class CaptureService : Service() {
         startCapture(SystemClock.elapsedRealtime() + MAX_CAPTURE_MS, 0)
     }
     private fun startCapture(deadline: Long, attempt: Int) {
-        if (screenSuspended || !screenAccessible()) { media.end(); return }
+        if (screenSuspended || !screenAccessible()) { media.end(); CueAudio.release(); return }
         val epoch = Native.request(handle)
-        if (epoch == 0L) { media.end(); return }
+        if (epoch == 0L) { media.end(); CueAudio.release(); return }
         if (attempt == 0) media.begin()
+        val cueDelay=if(attempt==0) CueAudio.reserve(this) else 0L
         val session = Capture(epoch, deadline, attempt)
         Diagnostics.record(this, "Capture $epoch • " + if (attempt == 0) "starting" else "retry $attempt of 2")
         transcript = if (attempt == 0) "" else "Restarting listener…"
         capture = session
         updatePhase()
-        if (attempt == 0) Thread(session, "actwire-pcm").start()
+        val delay=if(attempt==0) cueDelay else attempt*600L
+        if(delay==0L) Thread(session,"actwire-pcm").start()
         else main.postDelayed({
             if (capture !== session || shuttingDown || handle == 0L) return@postDelayed
             if (!session.isRunning() || SystemClock.elapsedRealtime() >= deadline ||
                 checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED ||
                 screenSuspended || !screenAccessible()) {
-                Diagnostics.record(this, "Capture $epoch • retry cancelled")
+                Diagnostics.record(this, "Capture $epoch • start cancelled")
                 media.end()
                 capture = null
+                CueAudio.stopPlayback()
+                CueAudio.release()
                 transcript = ""
                 Native.cancel(handle)
                 updatePhase()
+                cue(CueEvent.LISTEN_STOP)
             } else Thread(session, "actwire-pcm").start()
-        }, attempt * 600L)
+        }, delay)
     }
     internal fun telegramScrolled(windowId: Int) {
         if (options?.telegramWindow == windowId) {
@@ -496,6 +513,7 @@ class CaptureService : Service() {
     }
     private fun reportProposal(message: String, duration: Long = 6_000L) {
         Diagnostics.outcome(message)?.let { Diagnostics.record(this, it) }
+        CuePolicy.outcome(message)?.let(::cue)
         clearProposal()
         proposalPanel?.result(message)
         activeFixture?.showResult(message)
@@ -505,6 +523,7 @@ class CaptureService : Service() {
     }
     private fun offer(proposal: ClickProposal) {
         Diagnostics.record(this, "Awaiting physical confirmation • ${proposal.choice.status}")
+        cue(CueEvent.CHOICE)
         clearProposal()
         pending = proposal
         proposalPanel?.proposal(proposal)
@@ -518,6 +537,7 @@ class CaptureService : Service() {
 
     private fun offerWorkflow(plan: WorkflowPlan) {
         Diagnostics.record(this, "Awaiting plan confirmation • ${plan.steps.size} step(s)")
+        cue(CueEvent.CHOICE)
         clearProposal()
         val proposal = PendingWorkflow(plan, SystemClock.elapsedRealtime() + 15_000L)
         pendingWorkflow = proposal
@@ -805,6 +825,7 @@ class CaptureService : Service() {
         val pages = EverydayPolicy.pageCount(list.labels.size)
         val page = requested.coerceIn(0, pages - 1)
         Diagnostics.record(this, "Showing ${list.labels.size} choices • page ${page + 1}")
+        cue(CueEvent.CHOICE)
         val range = EverydayPolicy.pageRange(list.labels.size, page) ?: return
         val pageLabels = range.map { list.labels[it] }
         val badges = range.mapIndexedNotNull { index, offset ->
@@ -1165,6 +1186,7 @@ class CaptureService : Service() {
         visualMarker = null
     }
     private fun offerVisual(selection: OcrSelection) {
+        cue(CueEvent.CHOICE)
         clearProposal()
         pendingVisual = selection
         ActwireAccessibilityService.current?.let { watchVisual(it, selection.snapshot.window) }
@@ -1212,6 +1234,7 @@ class CaptureService : Service() {
 
     private fun showVoiceSetup(state: AccessibilitySetup.State) {
         Diagnostics.record(this, "Accessibility unavailable • ${state.name}")
+        cue(CueEvent.ERROR)
         clearProposal()
         proposalPanel?.setupRequired(state)
         activeFixture?.showSetup(state)
@@ -1224,6 +1247,7 @@ class CaptureService : Service() {
     private fun openSettingsFromHud() {
         if (shuttingDown || handle == 0L || screenSuspended || !screenAccessible()) return
         Diagnostics.record(this, "Settings opened from ruby hold")
+        cue(CueEvent.MENU_OPEN)
         capture?.requestStop(discardSpeech = true)
         sequenceCancel?.invoke()
         clearProposal()
@@ -1287,8 +1311,10 @@ class CaptureService : Service() {
     }
     override fun onDestroy() {
         Diagnostics.record(this, "Listener service stopped")
+        val wasArmed=armed
         shuttingDown = true
         armed = false
+        CueAudio.stopPlayback()
         media.end()
         clearUndo()
         sequenceCancel?.invoke()
@@ -1298,6 +1324,8 @@ class CaptureService : Service() {
         if (current === this) current = null
         capture?.requestStop(discardSpeech = true)
         capture = null
+        CueAudio.release()
+        if(wasArmed && !screenSuspended && screenAccessible()) CueAudio.play(this,CueEvent.DISARM)
         transcript = ""
         if (handle != 0L) {
             Native.cancel(handle)
@@ -1334,6 +1362,15 @@ class CaptureService : Service() {
         private val gate = UtteranceGate()
         private val bufferLock = Any()
         private val bufferGate = SpeechBufferGate()
+        private var cueUntil=0L
+        private var cueWindowClosed=true
+        fun decisionCue(event: CueEvent) {
+            synchronized(bufferLock) {
+                if(cancelled || discard || cueWindowClosed || bufferGate.mode!=SpeechBufferGate.Mode.DECIDING) return
+                val wait=CueAudio.play(this@CaptureService,event,duringDecision=true)
+                if(wait>0) cueUntil=maxOf(cueUntil,SystemClock.elapsedRealtime()+wait)
+            }
+        }
         private fun drainAudio() { while (true) { (queue.poll() ?: break).fill(0) } }
         private fun acceptingAudio() = synchronized(bufferLock) { bufferGate.accepting() }
         private fun overflowed() = synchronized(bufferLock) { bufferGate.mode == SpeechBufferGate.Mode.OVERFLOW }
@@ -1343,6 +1380,7 @@ class CaptureService : Service() {
         fun requestStop(discardSpeech: Boolean = true) {
             main.post {
                 if (capture === this) {
+                    CueAudio.stopPlayback()
                     media.end()
                     clearUndo()
                 }
@@ -1455,7 +1493,7 @@ class CaptureService : Service() {
                             // A full queue during inference invalidates this phrase.
                             val decisionStarted = synchronized(bufferLock) {
                                 if (!bufferGate.beginDecision(queue.size)) false
-                                else { drainAudio(); true }
+                                else { drainAudio(); cueUntil=0L; cueWindowClosed=false; true }
                             }
                             if (!decisionStarted) continue
                             val id = ++speechId
@@ -1484,12 +1522,28 @@ class CaptureService : Service() {
                                 }
                             }
                             if (cancelled) { ticket.expire(); break }
+                            // Keep the existing decision discard gate closed
+                            // through the last permitted cue and playback tail.
+                            // A lock-protected close prevents a late UI cue from
+                            // racing the worker's transition back to PCM.
+                            var playedCue=false
+                            while(!cancelled) {
+                                val remaining=synchronized(bufferLock) {
+                                    playedCue=playedCue || cueUntil>0L
+                                    val wait=(cueUntil-SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+                                    if(wait==0L) cueWindowClosed=true
+                                    wait
+                                }
+                                if(remaining==0L) break
+                                Thread.sleep(minOf(remaining,40L))
+                            }
+                            if(cancelled) break
                             synchronized(bufferLock) { drainAudio() }
                             resetSpeech(); clearPre(); endpoint.reset()
                             check(Native.vadReset(vad)) { "Cannot reset neural VAD" }
                             executingSequence = false
                             val dropped = synchronized(bufferLock) { bufferGate.resume() }
-                            if (dropped != null && dropped > 0) {
+                            if ((dropped != null && dropped > 0) || playedCue) {
                                 rearm.requireSilence()
                                 event("Decision audio discarded • dropped=$dropped")
                                 publish("Working done · wait for quiet")
@@ -1666,14 +1720,16 @@ class CaptureService : Service() {
                         return@post
                     }
                     media.end()
+                    CueAudio.release()
                     if (failed && !stopRequested) {
                         transcript = ""
                         reportProposal(if (asrFailed) "Speech recognition stopped. Tap to retry."
                             else "Audio capture stopped. Tap to retry.")
                         Native.fail(handle, epoch)
-                    } else if (hadCapture) {
-                        Native.complete(handle, epoch)
-                    } else Native.cancel(handle)
+                    } else {
+                        if (hadCapture) Native.complete(handle,epoch) else Native.cancel(handle)
+                        cue(CueEvent.LISTEN_STOP)
+                    }
                     updatePhase()
                 }
             }

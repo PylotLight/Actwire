@@ -40,6 +40,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        CueAudio.prepare(this)
         Native.ensureLoaded()
         val (scroll, body) = RubyUi.page(this)
         val header = RubyUi.row(this)
@@ -48,7 +49,7 @@ class MainActivity : Activity() {
             compoundDrawablePadding = RubyUi.dp(context, 8)
         }, RubyUi.weighted())
         header.addView(RubyUi.quiet(this, "Settings").apply {
-            setOnClickListener { startActivity(Intent(context, SettingsActivity::class.java)) }
+            setOnClickListener { CueAudio.play(context,CueEvent.MENU_OPEN); startActivity(Intent(context, SettingsActivity::class.java)) }
         })
         RubyUi.add(body, header)
 

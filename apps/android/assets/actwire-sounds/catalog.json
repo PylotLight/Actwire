@@ -1,0 +1,255 @@
+{
+  "schema": 1,
+  "revision": "d3fc09dfab26c4670f48fbea5712dce90874d855",
+  "clips": [
+    {
+      "id": "ui_click",
+      "file": "ui_click.ogg",
+      "duration_ms": 160,
+      "sha256": "bd0a38aaec87f731673de47bc731705896a72d791945216fbe7072c81e63d136"
+    },
+    {
+      "id": "detent",
+      "file": "detent.ogg",
+      "duration_ms": 120,
+      "sha256": "fee2d6706e98aa7ae862589285fca5c141a20e84884c6cca46a25abbf972f04c"
+    },
+    {
+      "id": "toggle_on",
+      "file": "toggle_on.ogg",
+      "duration_ms": 180,
+      "sha256": "cede6d8a0d317568b62dccd24ccb5d7865303f6da101d40008295f63928c2288"
+    },
+    {
+      "id": "toggle_off",
+      "file": "toggle_off.ogg",
+      "duration_ms": 180,
+      "sha256": "2d0421308f04a342c05fa78982aa4e788d2b56d96a1772791bc4acda8daf0f5f"
+    },
+    {
+      "id": "lock_latch",
+      "file": "lock_latch.ogg",
+      "duration_ms": 420,
+      "sha256": "906e78f063de9825c8c0f835378edf848592f958dc940f1bb127c4cc5d5e4157"
+    },
+    {
+      "id": "shutter",
+      "file": "shutter.ogg",
+      "duration_ms": 260,
+      "sha256": "7fda5676154829df7c4d8d37bfc12a2b8133ac6bd2d3534ca4b5bcbf7d7819b8"
+    },
+    {
+      "id": "pop_bubble",
+      "file": "pop_bubble.ogg",
+      "duration_ms": 260,
+      "sha256": "3facc802d92377cab3438adab2137567ffef8e6f10d230fa4ac08b6fae3e535d"
+    },
+    {
+      "id": "pop_in",
+      "file": "pop_in.ogg",
+      "duration_ms": 180,
+      "sha256": "390b3d00ca3b80b0227d69b889f383381d79e3580f0a6165bcd332bc45aa8d82"
+    },
+    {
+      "id": "pop_out",
+      "file": "pop_out.ogg",
+      "duration_ms": 180,
+      "sha256": "eec8afada17653053ff1ec155befe206d5201fdbea9f99c1bec504b0243584eb"
+    },
+    {
+      "id": "wood_tap",
+      "file": "wood_tap.ogg",
+      "duration_ms": 420,
+      "sha256": "c599bf124333e63d7d3018e5b2d3d7915b7850659a3824da3c18c0e18419084e"
+    },
+    {
+      "id": "glass_tap",
+      "file": "glass_tap.ogg",
+      "duration_ms": 580,
+      "sha256": "487e3aae94567577d3b103658581e1078cdfc07b3eba8866ba87933605e2326d"
+    },
+    {
+      "id": "metal_tap",
+      "file": "metal_tap.ogg",
+      "duration_ms": 420,
+      "sha256": "bc93f5e896a2ba5054b56f733b1b5aeb6401992aa32789992a8e77837890ac84"
+    },
+    {
+      "id": "soft_thud",
+      "file": "soft_thud.ogg",
+      "duration_ms": 380,
+      "sha256": "b10fcc1e30e04858480a792ae25c428cdb16c869e5623f1948915a0a9c7bae35"
+    },
+    {
+      "id": "paper_slide",
+      "file": "paper_slide.ogg",
+      "duration_ms": 540,
+      "sha256": "95384ad9c498688f45fb2425dbdab892e9b229b6290255012a3a1dac788ce50a"
+    },
+    {
+      "id": "sub_drop",
+      "file": "sub_drop.ogg",
+      "duration_ms": 1450,
+      "sha256": "b6a7c2681b8b134496b37c9fff26572228c61c6fff554183bcc09619428af4b9"
+    },
+    {
+      "id": "micro_riser",
+      "file": "micro_riser.ogg",
+      "duration_ms": 780,
+      "sha256": "18e68768c7dfa4bedc3e74c4a4061d95173e691e02fc1d7a18a7221a6e653e4f"
+    },
+    {
+      "id": "bgrep_thock",
+      "file": "bgrep_thock.ogg",
+      "duration_ms": 320,
+      "sha256": "a025a3a65a3c5e65c2dbb32e301c1ac0a4508b7d2538288bd1fbd119d979f903"
+    },
+    {
+      "id": "tab_switch",
+      "file": "tab_switch.ogg",
+      "duration_ms": 220,
+      "sha256": "e6c8c08208e1d5638a3cf7d991b2b378bedd8582424805461d6ba7fa193acc6b"
+    },
+    {
+      "id": "whoosh",
+      "file": "whoosh.ogg",
+      "duration_ms": 770,
+      "sha256": "6a89db6092abffe6cad1b2ffa8398f21ac8cbd497eecc667db808e467526c42d"
+    },
+    {
+      "id": "swish",
+      "file": "swish.ogg",
+      "duration_ms": 500,
+      "sha256": "465b286ce97db7b04dba7ede64613d8c3d377e82d8f66526828334875e892bd7"
+    },
+    {
+      "id": "zip",
+      "file": "zip.ogg",
+      "duration_ms": 400,
+      "sha256": "bdb33ed5fd002a16630dd71d8b52d78cf2ef4de6f42d03a968c647e1822f3e99"
+    },
+    {
+      "id": "swipe",
+      "file": "swipe.ogg",
+      "duration_ms": 540,
+      "sha256": "d08d9e393a41eb46c5c38c04032caa04694f4ba14687b7dc1415b39934d1bef1"
+    },
+    {
+      "id": "reverse_whoosh",
+      "file": "reverse_whoosh.ogg",
+      "duration_ms": 870,
+      "sha256": "de27ec13a3f5a930f58ceb6088de03e365f57f1949d3c52e56594b4e776a1c7b"
+    },
+    {
+      "id": "bgrep_motion",
+      "file": "bgrep_motion.ogg",
+      "duration_ms": 620,
+      "sha256": "84c0a7708b5cdd539d5efa68067d284daeb52cdf65249f5dc0fb3f8af5b603a3"
+    },
+    {
+      "id": "silk_cloth",
+      "file": "silk_cloth.ogg",
+      "duration_ms": 820,
+      "sha256": "3924afe59f3523f4cbf81bbb941a8a2353ffd98e67d56628770cc7bfee0b504a"
+    },
+    {
+      "id": "whip_snap",
+      "file": "whip_snap.ogg",
+      "duration_ms": 570,
+      "sha256": "4518fcbf61f842f1e0e836b88d473feee2d84ca2c858627c988008b66a991fa6"
+    },
+    {
+      "id": "deep_sub_pass",
+      "file": "deep_sub_pass.ogg",
+      "duration_ms": 1270,
+      "sha256": "2e8add2304f1e04ef3973f78ab73abde1ebf5dc2e35b44191522b70437390e5f"
+    },
+    {
+      "id": "glass_sweep",
+      "file": "glass_sweep.ogg",
+      "duration_ms": 970,
+      "sha256": "9610f95c9c5840f8f66bc97f2b2833110991d18392d69627e56fa0b860b5ac95"
+    },
+    {
+      "id": "single_drip",
+      "file": "single_drip.ogg",
+      "duration_ms": 450,
+      "sha256": "60399666343c4958021d64feb374e83b410c80595ca8b8555242f029d872f210"
+    },
+    {
+      "id": "finger_snap",
+      "file": "finger_snap.ogg",
+      "duration_ms": 255,
+      "sha256": "6a38c6ddc56dc4c2303e1f07aa39720e4d303533a9040e85b07711a5f3546e1e"
+    },
+    {
+      "id": "clock_tick",
+      "file": "clock_tick.ogg",
+      "duration_ms": 450,
+      "sha256": "82d299bd89b8695aa9d194e3e0753ab104aee62f0a3b5bb441d9dbdc2fbed87b"
+    },
+    {
+      "id": "power_up",
+      "file": "power_up.ogg",
+      "duration_ms": 1500,
+      "sha256": "dc861d00ec9cf829b16902f32c09f40dc7dc727e9a647c264cd74d1620df51d9"
+    },
+    {
+      "id": "power_down",
+      "file": "power_down.ogg",
+      "duration_ms": 1500,
+      "sha256": "c20a03c48e643d711738ef4a6170b59fc433cc9d81b71bd72bf275022ceb0279"
+    },
+    {
+      "id": "alarm_beep",
+      "file": "alarm_beep.ogg",
+      "duration_ms": 1200,
+      "sha256": "36fae692c7f87087b7544b10d24bec9b29eab048f3983f8b6bd64dce44c2a1a3"
+    },
+    {
+      "id": "small_pop",
+      "file": "small_pop.ogg",
+      "duration_ms": 750,
+      "sha256": "676b30de9dd6a07063130087d98aa65d9f3c8fffa181d305d6f79b95973ded1f"
+    }
+  ],
+  "packs": {
+    "quiet": {
+      "ui_tap": "ui_click",
+      "menu_open": "paper_slide",
+      "arm": "toggle_on",
+      "disarm": "toggle_off",
+      "listen_start": "pop_in",
+      "listen_stop": "pop_out",
+      "choice": "detent",
+      "acknowledge": "glass_tap",
+      "error": "soft_thud",
+      "cancel": "small_pop"
+    },
+    "ruby": {
+      "ui_tap": "glass_tap",
+      "menu_open": "glass_sweep",
+      "arm": "power_up",
+      "disarm": "power_down",
+      "listen_start": "toggle_on",
+      "listen_stop": "pop_out",
+      "choice": "single_drip",
+      "acknowledge": "pop_bubble",
+      "error": "soft_thud",
+      "cancel": "reverse_whoosh"
+    },
+    "mechanical": {
+      "ui_tap": "wood_tap",
+      "menu_open": "tab_switch",
+      "arm": "lock_latch",
+      "disarm": "toggle_off",
+      "listen_start": "toggle_on",
+      "listen_stop": "toggle_off",
+      "choice": "detent",
+      "acknowledge": "bgrep_thock",
+      "error": "metal_tap",
+      "cancel": "pop_out"
+    },
+    "off": {}
+  }
+}

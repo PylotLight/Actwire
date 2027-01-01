@@ -35,6 +35,7 @@
             <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
             <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="true" />
         </service>
+        <activity android:name=".SoundSettingsActivity" android:label="Actwire sounds" android:exported="false" />
         <activity android:name=".SettingsActivity" android:label="Actwire settings" android:exported="false" />
         <activity android:name=".OnboardingActivity" android:label="Actwire setup" android:exported="false" />
         <activity android:name=".PermissionsActivity" android:label="Actwire permissions" android:exported="false" />

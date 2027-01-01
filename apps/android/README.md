@@ -208,3 +208,24 @@ Drag the ruby in any direction, tap to listen/stop, or hold to open settings. Dr
 
 ### Media controls
 The Home card has previous, play/pause and skip buttons. Final spoken “play music”, “pause music”, “next track”, “previous track” and “play pause” dispatch standard Android media keys to the OS-selected active media session without accessibility, storing media metadata, or changing the listening-volume preference. Bare “next” is not treated as media. A request being dispatched is not proof that an app complied. Test against the actual media player; current background session ownership and OEM handling remain device gates.
+
+### Native sound feedback
+Settings → **Sound feedback** selects Off, Quiet minimal (default, 30% cue volume), Ruby glass or Mechanical. Every event accepts pack default, Off or any of 35 short local Blood Sound presets. Browse and preview the full curated sound palette, adjust volume, or reset event overrides. SoundPool uses native assistance-sonification audio attributes; no focus forcing, media-volume adjustment, cloud audio calls, recording or imported user files. Silent mode and Do Not Disturb are respected; the device may still choose its normal sonification route/volume. A sound being dispatched does not establish that audio was audible.
+
+The shipped event map uses stable logical IDs:
+
+| Event | When it may play |
+|---|---|
+| ui_tap | Explicit tap on an Actwire-styled button; no stock Android button click layered on top. |
+| menu_open | Opening sound/settings menus or holding the idle ruby. |
+| arm / disarm | The floating foreground service actually enables / stops while the screen is accessible. |
+| listen_start | Explicit new capture reservation, **before** model/PCM start; skipped for overrides longer than 500 ms. |
+| listen_stop | A capture actually ends or a pending start is cancelled; no cue while locked. |
+| choice | A numbered choice or review proposal is presented, including visual and workflow proposals. |
+| acknowledge | Explicit OS acceptance / media request dispatch / verified local fixture receipt; not a guarantee that another app completed its requested action. |
+| error | Startup failure, rejection, missing/expired target, accessibility or recognition failure; no progress/partial transcript cues. |
+| cancel | Explicit proposal or sequence cancellation. |
+
+Playback is silent during normal listening. The activation cue is allowed only before PCM starts; an existing cue is stopped and a 250 ms tail guard is observed before recording. While the microphone is live, short decision cues (maximum 1200 ms) may play **only** in the existing main-thread decision discard window: the worker holds the PCM acceptance gate closed until the cue duration plus 250 ms tail have elapsed, then requires neural silence before recognizing another phrase. Longer decision overrides are skipped rather than feeding sounds into ASR. No sounds on screen-lock or background preview; no replay after a failed load. Native device latency, Bluetooth audio paths and acoustic leakage still need physical validation. Stop listening before auditioning the palette.
+
+The app packages the checksum-verified 35 mono Ogg assets and source notices under `assets/actwire-sounds/`; they are generated from the standalone Blood Sound palette, not a runtime music/sound generator. Build-time SHA-256 verification and ZIP-stored Ogg assets permit low-latency `AssetManager.openFd` + SoundPool playback.
