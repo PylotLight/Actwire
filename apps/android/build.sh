@@ -97,6 +97,11 @@ mkdir -p "$BUILD/apk/assets/actwire-ocr/tessdata"
 cp "$OCR_OUT/eng.traineddata" "$BUILD/apk/assets/actwire-ocr/tessdata/"
 cp "$APP/ocr-notices/"*.txt "$BUILD/apk/assets/actwire-ocr/"
 cp "$OCR_OUT/jni/arm64-v8a/"*.so "$BUILD/apk/lib/arm64-v8a/"
+# Generated, local Blood Sound palette. Ogg files must be ZIP-stored so native
+# AssetManager.openFd/SoundPool can load them without extraction.
+"$ROOT/tools/verify-sound-assets.py" "$APP/assets/actwire-sounds"
+mkdir -p "$BUILD/apk/assets/actwire-sounds"
+cp "$APP/assets/actwire-sounds/"* "$BUILD/apk/assets/actwire-sounds/"
 "$BLOOD" build actwire.android.main --release --emit cdylib --target android-arm64 -o "$BUILD/apk/lib/arm64-v8a/libactwire.so"
 # zipalign checks APK offsets only. Each ELF segment also needs 16 KB support.
 for elf in "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/*/bin/llvm-readelf; do
@@ -114,7 +119,7 @@ done
 # D8 packages the Kotlin stdlib with the host; never load it dynamically.
 "$TOOLS/aapt2" compile --dir "$APP/res" -o "$BUILD/apk/res.zip"
 "$TOOLS/aapt2" link -I "$JAR" --manifest "$APP/AndroidManifest.xml" --min-sdk-version "$ACTWIRE_ANDROID_MIN_SDK" --target-sdk-version "$ACTWIRE_ANDROID_PLATFORM" \
-    --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" -A "$BUILD/apk/assets" --java "$BUILD/apk/gen" -o "$BUILD/apk/unsigned.apk" "$BUILD/apk/res.zip"
+    --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" -0 ogg -A "$BUILD/apk/assets" --java "$BUILD/apk/gen" -o "$BUILD/apk/unsigned.apk" "$BUILD/apk/res.zip"
 sources=()
 while IFS= read -r -d '' source; do sources+=("$source"); done < <(find "$ANDROID_UI/java" "$BUILD/apk/gen" -name '*.java' -print0)
 javac -source 8 -target 8 -classpath "$JAR" -d "$BUILD/apk/classes" "${sources[@]}"

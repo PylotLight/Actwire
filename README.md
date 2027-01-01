@@ -46,7 +46,7 @@ The design is **small intelligence first**: realtime local speech recognition, n
 
 **Quick Settings:** add the Actwire tile through Settings → Quick Settings or manually edit Android's tiles. It arms/disables the floating control; it never starts the microphone. Screen timeout or lock stops recording and hides the ruby, but keeps the service armed so the idle ruby returns after unlock. An actual force-stop, OS kill or permission revocation can still end the service.
 
-**Optional:** lower media volume while listening to a configurable absolute target, enable local **Screen OCR** for screens with poor accessibility, and turn on the temporary diagnostic matching trace if debugging.
+**Optional:** lower media volume while listening to a configurable absolute target, enable local **Screen OCR** for screens with poor accessibility, and turn on the temporary diagnostic matching trace if debugging. The current source adds **Sound feedback** in Settings: 190 original, local UI sound effects, three packs, adjustable volume and searchable per-event overrides, or Off. See [sound feedback](docs/SOUND_FEEDBACK.md).
 
 Actwire is a personal sideloaded development app, not a Play Store release.
 
@@ -158,6 +158,7 @@ If Android explicitly rejects a semantic navigation click, Actwire may attempt o
 | **Android releases** | Signed v0.0.19 ARM64 preview published; build/signing checks passed. In-place GitHub Releases/Komi updates; latest changes awaiting phone testing. |
 | **Android listener** | Live neural endpoint recognition, draggable ruby, edge glow, permission walkthrough, Quick Settings, armed lock suspension. Source and host regression checks passed; latest behavior needs phone verification. |
 | **Android commands** | App launch, navigation, numbered discovery, strong spoken matching, eligible dictation, bounded undo, map search, media keys and guarded selection. Individual app compatibility remains under test. |
+| **Android sound feedback** | Source: native SoundPool, 190 offline effects with configurable packs, previews and per-event choices. Live cues are guarded against ASR input; physical speaker/Bluetooth validation pending. |
 | **Android screen OCR** | Local English OCR, opt-in, explicit visual review. Device qualification ongoing. |
 | **Mac v0.5.2** | Separate native local-ASR/menu-bar/HUD PoC with live endpoints, fixture receipts, exact/semantic controls and browser navigation. Some author testing; full native device qualification remains open. |
 | **Native validation** | Linux BloodASR test audio produced real streaming partials and final text. Blood VM tests and Android Kotlin host regression suites exercise parsing, matching, safety, lifecycle, OCR policy, dock geometry and media grammar. They are not substitutes for OS/device integration tests. |

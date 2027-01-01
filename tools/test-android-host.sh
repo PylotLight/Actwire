@@ -19,6 +19,19 @@ case $(uname -s) in
     *) echo 'Expected macOS or Linux.' >&2; exit 1 ;;
 esac
 mkdir -p "$out"
+# The platform android.jar is a compile-time stub. The manifest parser test
+# requires a real org.json implementation, only on the host JVM, never in APK.
+json="$out/json-20250517.jar"
+json_sha=3ea61b2a06e31edf1c91134fe9106b0ebb16628be169f3db75bc7a2b06b45796
+json_checksum() {
+    if command -v sha256sum >/dev/null; then sha256sum "$1" | awk '{print $1}'
+    else shasum -a 256 "$1" | awk '{print $1}'; fi
+}
+if [[ ! -f "$json" || "$(json_checksum "$json")" != "$json_sha" ]]; then
+    curl -fLSs --retry 2 https://repo.maven.apache.org/maven2/org/json/json/20250517/json-20250517.jar -o "$json.tmp"
+    [[ "$(json_checksum "$json.tmp")" == "$json_sha" ]] || { rm -f "$json.tmp"; echo "Host JSON test dependency checksum mismatch." >&2; exit 1; }
+    mv "$json.tmp" "$json"
+fi
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 cp pkg/core/spoken.blood "$app"/tests/host/*.blood "$stage/"
@@ -31,6 +44,6 @@ cc -std=c11 -Wall -Wextra -Werror "$app/tests/AsrVariantTest.c" -o "$out/variant
 "$KOTLIN_HOME/bin/kotlinc" -Xfriend-paths="$classes" -classpath "$classes:$jar" "$app"/tests/*.kt -d "$out/tests.jar"
 for file in "$app"/tests/*.kt; do
     name=$(basename "$file" .kt)
-    java -Djava.library.path="$out" -classpath "$classes:$out/tests.jar:$KOTLIN_HOME/lib/kotlin-stdlib.jar:$jar" \
+    java -Djava.library.path="$out" -classpath "$classes:$out/tests.jar:$KOTLIN_HOME/lib/kotlin-stdlib.jar:$json:$jar" \
         "com.pylotlight.actwire.${name}Kt"
 done

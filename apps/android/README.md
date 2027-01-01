@@ -212,3 +212,26 @@ Drag the ruby in any direction, tap to listen/stop, or hold to open settings. Dr
 
 ### Media controls
 The Home card has previous, play/pause and skip buttons. Final spoken “play music”, “pause music”, “next track”, “previous track” and “play pause” dispatch standard Android media keys to the OS-selected active media session without accessibility, storing media metadata, or changing the listening-volume preference. Bare “next” is not treated as media. A request being dispatched is not proof that an app complied. Test against the actual media player; current background session ownership and OEM handling remain device gates.
+
+### Native sound feedback
+Settings → **Sound feedback** selects Off, Quiet minimal (default, 30% cue volume), Ruby glass or Mechanical. Every event accepts pack default, Off or any compatible clip in the 190-sound local Blood Sound palette. Browse by category (tap, keyboard, activation, confirmation, alert and motion), search names/IDs/tags, or choose the event's recommended list. Preview is separate from Use, so auditioning never changes an override. Long clips are preview-only for activation (>500 ms) or live decision events (>1200 ms). Adjust volume or reset event overrides. SoundPool uses native assistance-sonification audio attributes; no focus forcing, media-volume adjustment, cloud audio calls, recording or imported user files. Silent mode and Do Not Disturb are respected; the device may still choose its normal sonification route/volume. A sound being dispatched does not establish that audio was audible.
+
+The shipped event map uses stable logical IDs:
+
+| Event | When it may play |
+|---|---|
+| ui_tap | Explicit tap on an Actwire-styled button; no stock Android button click layered on top. |
+| menu_open | Opening sound/settings menus or holding the idle ruby. |
+| arm / disarm | The floating foreground service actually enables / stops while the screen is accessible; disarm is silent if PCM teardown is still pending. |
+| listen_start | Explicit new capture reservation, **before** model/PCM start; skipped for overrides longer than 500 ms. |
+| listen_stop | A capture actually ends or a pending start is cancelled; no cue while locked. |
+| choice | A numbered choice or review proposal is presented, including visual and workflow proposals. |
+| acknowledge | Explicit OS acceptance / media request dispatch / verified local fixture receipt; not a guarantee that another app completed its requested action. |
+| error | Startup failure, rejection, missing/expired target, accessibility or recognition failure; no progress/partial transcript cues. |
+| cancel | Explicit proposal, sequence or workflow cancellation. |
+
+Playback is silent during normal listening. The activation cue is allowed only before PCM starts; an existing cue is stopped and a 250 ms tail guard is observed before recording. While the microphone is live, short decision cues (maximum 1200 ms) may play **only** in the existing main-thread decision discard window: the worker holds the PCM acceptance gate closed until the cue duration plus 250 ms tail have elapsed, then uses Blood's native stream reset to require neural silence before recognizing another phrase. A captured session retains exclusive cue ownership until its PCM/audio worker is stopped, even when Android destroys the service. Longer decision overrides are skipped rather than feeding sounds into ASR. No sounds on screen-lock or background preview; no replay after a failed load. Native device latency, Bluetooth audio paths and acoustic leakage still need physical validation. Stop listening before auditioning the palette.
+
+The app packages 190 checksum-verified mono Ogg effects (35 legacy clips preserved byte-for-byte plus 155 new procedural effects) and source notices under `assets/actwire-sounds/`; they are generated from the standalone Blood Sound palette, not a runtime music/sound generator. A manifest drives IDs, human names, categories, tags, durations and pack defaults. Build-time SHA-256 and Ogg granule-duration verification (with bounded codec padding tolerance) and ZIP-stored Ogg assets permit low-latency `AssetManager.openFd` + SoundPool playback.
+
+The searchable native list reuses rows; SoundPool preloads only resolved event sounds (up to ten) and maintains at most 24 loaded samples, evicting inactive audition samples as needed. The library does not load decoded sound merely by displaying search results. No voice personas, music or third-party user import are included in this runtime library.

@@ -1,0 +1,3114 @@
+{
+  "schema": 1,
+  "revision": "d3fc09dfab26c4670f48fbea5712dce90874d855",
+  "clips": [
+    {
+      "id": "ui_click",
+      "file": "ui_click.ogg",
+      "duration_ms": 160,
+      "sha256": "bd0a38aaec87f731673de47bc731705896a72d791945216fbe7072c81e63d136",
+      "category": "tap",
+      "label": "Ui Click",
+      "tags": [
+        "tap",
+        "selection",
+        "short"
+      ]
+    },
+    {
+      "id": "detent",
+      "file": "detent.ogg",
+      "duration_ms": 120,
+      "sha256": "fee2d6706e98aa7ae862589285fca5c141a20e84884c6cca46a25abbf972f04c",
+      "category": "tap",
+      "label": "Detent",
+      "tags": [
+        "tap",
+        "selection",
+        "short"
+      ]
+    },
+    {
+      "id": "toggle_on",
+      "file": "toggle_on.ogg",
+      "duration_ms": 180,
+      "sha256": "cede6d8a0d317568b62dccd24ccb5d7865303f6da101d40008295f63928c2288",
+      "category": "activation",
+      "label": "Toggle On",
+      "tags": [
+        "activate",
+        "deactivate",
+        "short"
+      ]
+    },
+    {
+      "id": "toggle_off",
+      "file": "toggle_off.ogg",
+      "duration_ms": 180,
+      "sha256": "2d0421308f04a342c05fa78982aa4e788d2b56d96a1772791bc4acda8daf0f5f",
+      "category": "activation",
+      "label": "Toggle Off",
+      "tags": [
+        "activate",
+        "deactivate",
+        "short"
+      ]
+    },
+    {
+      "id": "lock_latch",
+      "file": "lock_latch.ogg",
+      "duration_ms": 420,
+      "sha256": "906e78f063de9825c8c0f835378edf848592f958dc940f1bb127c4cc5d5e4157",
+      "category": "activation",
+      "label": "Lock Latch",
+      "tags": [
+        "activate",
+        "deactivate",
+        "short"
+      ]
+    },
+    {
+      "id": "shutter",
+      "file": "shutter.ogg",
+      "duration_ms": 260,
+      "sha256": "7fda5676154829df7c4d8d37bfc12a2b8133ac6bd2d3534ca4b5bcbf7d7819b8",
+      "category": "tap",
+      "label": "Shutter",
+      "tags": [
+        "tap",
+        "selection",
+        "short"
+      ]
+    },
+    {
+      "id": "pop_bubble",
+      "file": "pop_bubble.ogg",
+      "duration_ms": 260,
+      "sha256": "3facc802d92377cab3438adab2137567ffef8e6f10d230fa4ac08b6fae3e535d",
+      "category": "tap",
+      "label": "Pop Bubble",
+      "tags": [
+        "tap",
+        "selection",
+        "short"
+      ]
+    },
+    {
+      "id": "pop_in",
+      "file": "pop_in.ogg",
+      "duration_ms": 180,
+      "sha256": "390b3d00ca3b80b0227d69b889f383381d79e3580f0a6165bcd332bc45aa8d82",
+      "category": "activation",
+      "label": "Pop In",
+      "tags": [
+        "activate",
+        "deactivate",
+        "short"
+      ]
+    },
+    {
+      "id": "pop_out",
+      "file": "pop_out.ogg",
+      "duration_ms": 180,
+      "sha256": "eec8afada17653053ff1ec155befe206d5201fdbea9f99c1bec504b0243584eb",
+      "category": "activation",
+      "label": "Pop Out",
+      "tags": [
+        "activate",
+        "deactivate",
+        "short"
+      ]
+    },
+    {
+      "id": "wood_tap",
+      "file": "wood_tap.ogg",
+      "duration_ms": 420,
+      "sha256": "c599bf124333e63d7d3018e5b2d3d7915b7850659a3824da3c18c0e18419084e",
+      "category": "tap",
+      "label": "Wood Tap",
+      "tags": [
+        "tap",
+        "selection",
+        "short"
+      ]
+    },
+    {
+      "id": "glass_tap",
+      "file": "glass_tap.ogg",
+      "duration_ms": 580,
+      "sha256": "487e3aae94567577d3b103658581e1078cdfc07b3eba8866ba87933605e2326d",
+      "category": "tap",
+      "label": "Glass Tap",
+      "tags": [
+        "tap",
+        "selection"
+      ]
+    },
+    {
+      "id": "metal_tap",
+      "file": "metal_tap.ogg",
+      "duration_ms": 420,
+      "sha256": "bc93f5e896a2ba5054b56f733b1b5aeb6401992aa32789992a8e77837890ac84",
+      "category": "tap",
+      "label": "Metal Tap",
+      "tags": [
+        "tap",
+        "selection",
+        "short"
+      ]
+    },
+    {
+      "id": "soft_thud",
+      "file": "soft_thud.ogg",
+      "duration_ms": 380,
+      "sha256": "b10fcc1e30e04858480a792ae25c428cdb16c869e5623f1948915a0a9c7bae35",
+      "category": "alert",
+      "label": "Soft Thud",
+      "tags": [
+        "error",
+        "warning",
+        "cancel",
+        "short"
+      ]
+    },
+    {
+      "id": "paper_slide",
+      "file": "paper_slide.ogg",
+      "duration_ms": 540,
+      "sha256": "95384ad9c498688f45fb2425dbdab892e9b229b6290255012a3a1dac788ce50a",
+      "category": "motion",
+      "label": "Paper Slide",
+      "tags": [
+        "navigation",
+        "open",
+        "close"
+      ]
+    },
+    {
+      "id": "sub_drop",
+      "file": "sub_drop.ogg",
+      "duration_ms": 1450,
+      "sha256": "b6a7c2681b8b134496b37c9fff26572228c61c6fff554183bcc09619428af4b9",
+      "category": "alert",
+      "label": "Sub Drop",
+      "tags": [
+        "error",
+        "warning",
+        "cancel"
+      ]
+    },
+    {
+      "id": "micro_riser",
+      "file": "micro_riser.ogg",
+      "duration_ms": 780,
+      "sha256": "18e68768c7dfa4bedc3e74c4a4061d95173e691e02fc1d7a18a7221a6e653e4f",
+      "category": "activation",
+      "label": "Micro Riser",
+      "tags": [
+        "activate",
+        "deactivate"
+      ]
+    },
+    {
+      "id": "bgrep_thock",
+      "file": "bgrep_thock.ogg",
+      "duration_ms": 320,
+      "sha256": "a025a3a65a3c5e65c2dbb32e301c1ac0a4508b7d2538288bd1fbd119d979f903",
+      "category": "tap",
+      "label": "Bgrep Thock",
+      "tags": [
+        "tap",
+        "selection",
+        "short"
+      ]
+    },
+    {
+      "id": "tab_switch",
+      "file": "tab_switch.ogg",
+      "duration_ms": 220,
+      "sha256": "e6c8c08208e1d5638a3cf7d991b2b378bedd8582424805461d6ba7fa193acc6b",
+      "category": "tap",
+      "label": "Tab Switch",
+      "tags": [
+        "tap",
+        "selection",
+        "short"
+      ]
+    },
+    {
+      "id": "whoosh",
+      "file": "whoosh.ogg",
+      "duration_ms": 770,
+      "sha256": "6a89db6092abffe6cad1b2ffa8398f21ac8cbd497eecc667db808e467526c42d",
+      "category": "motion",
+      "label": "Whoosh",
+      "tags": [
+        "navigation",
+        "open",
+        "close"
+      ]
+    },
+    {
+      "id": "swish",
+      "file": "swish.ogg",
+      "duration_ms": 500,
+      "sha256": "465b286ce97db7b04dba7ede64613d8c3d377e82d8f66526828334875e892bd7",
+      "category": "motion",
+      "label": "Swish",
+      "tags": [
+        "navigation",
+        "open",
+        "close",
+        "short"
+      ]
+    },
+    {
+      "id": "zip",
+      "file": "zip.ogg",
+      "duration_ms": 400,
+      "sha256": "bdb33ed5fd002a16630dd71d8b52d78cf2ef4de6f42d03a968c647e1822f3e99",
+      "category": "motion",
+      "label": "Zip",
+      "tags": [
+        "navigation",
+        "open",
+        "close",
+        "short"
+      ]
+    },
+    {
+      "id": "swipe",
+      "file": "swipe.ogg",
+      "duration_ms": 540,
+      "sha256": "d08d9e393a41eb46c5c38c04032caa04694f4ba14687b7dc1415b39934d1bef1",
+      "category": "motion",
+      "label": "Swipe",
+      "tags": [
+        "navigation",
+        "open",
+        "close"
+      ]
+    },
+    {
+      "id": "reverse_whoosh",
+      "file": "reverse_whoosh.ogg",
+      "duration_ms": 870,
+      "sha256": "de27ec13a3f5a930f58ceb6088de03e365f57f1949d3c52e56594b4e776a1c7b",
+      "category": "motion",
+      "label": "Reverse Whoosh",
+      "tags": [
+        "navigation",
+        "open",
+        "close"
+      ]
+    },
+    {
+      "id": "bgrep_motion",
+      "file": "bgrep_motion.ogg",
+      "duration_ms": 620,
+      "sha256": "84c0a7708b5cdd539d5efa68067d284daeb52cdf65249f5dc0fb3f8af5b603a3",
+      "category": "motion",
+      "label": "Bgrep Motion",
+      "tags": [
+        "navigation",
+        "open",
+        "close"
+      ]
+    },
+    {
+      "id": "silk_cloth",
+      "file": "silk_cloth.ogg",
+      "duration_ms": 820,
+      "sha256": "3924afe59f3523f4cbf81bbb941a8a2353ffd98e67d56628770cc7bfee0b504a",
+      "category": "motion",
+      "label": "Silk Cloth",
+      "tags": [
+        "navigation",
+        "open",
+        "close"
+      ]
+    },
+    {
+      "id": "whip_snap",
+      "file": "whip_snap.ogg",
+      "duration_ms": 570,
+      "sha256": "4518fcbf61f842f1e0e836b88d473feee2d84ca2c858627c988008b66a991fa6",
+      "category": "motion",
+      "label": "Whip Snap",
+      "tags": [
+        "navigation",
+        "open",
+        "close"
+      ]
+    },
+    {
+      "id": "deep_sub_pass",
+      "file": "deep_sub_pass.ogg",
+      "duration_ms": 1270,
+      "sha256": "2e8add2304f1e04ef3973f78ab73abde1ebf5dc2e35b44191522b70437390e5f",
+      "category": "motion",
+      "label": "Deep Sub Pass",
+      "tags": [
+        "navigation",
+        "open",
+        "close"
+      ]
+    },
+    {
+      "id": "glass_sweep",
+      "file": "glass_sweep.ogg",
+      "duration_ms": 970,
+      "sha256": "9610f95c9c5840f8f66bc97f2b2833110991d18392d69627e56fa0b860b5ac95",
+      "category": "motion",
+      "label": "Glass Sweep",
+      "tags": [
+        "navigation",
+        "open",
+        "close"
+      ]
+    },
+    {
+      "id": "single_drip",
+      "file": "single_drip.ogg",
+      "duration_ms": 450,
+      "sha256": "60399666343c4958021d64feb374e83b410c80595ca8b8555242f029d872f210",
+      "category": "tap",
+      "label": "Single Drip",
+      "tags": [
+        "tap",
+        "selection",
+        "short"
+      ]
+    },
+    {
+      "id": "finger_snap",
+      "file": "finger_snap.ogg",
+      "duration_ms": 255,
+      "sha256": "6a38c6ddc56dc4c2303e1f07aa39720e4d303533a9040e85b07711a5f3546e1e",
+      "category": "tap",
+      "label": "Finger Snap",
+      "tags": [
+        "tap",
+        "selection",
+        "short"
+      ]
+    },
+    {
+      "id": "clock_tick",
+      "file": "clock_tick.ogg",
+      "duration_ms": 450,
+      "sha256": "82d299bd89b8695aa9d194e3e0753ab104aee62f0a3b5bb441d9dbdc2fbed87b",
+      "category": "tap",
+      "label": "Clock Tick",
+      "tags": [
+        "tap",
+        "selection",
+        "short"
+      ]
+    },
+    {
+      "id": "power_up",
+      "file": "power_up.ogg",
+      "duration_ms": 1500,
+      "sha256": "dc861d00ec9cf829b16902f32c09f40dc7dc727e9a647c264cd74d1620df51d9",
+      "category": "activation",
+      "label": "Power Up",
+      "tags": [
+        "activate",
+        "deactivate"
+      ]
+    },
+    {
+      "id": "power_down",
+      "file": "power_down.ogg",
+      "duration_ms": 1500,
+      "sha256": "c20a03c48e643d711738ef4a6170b59fc433cc9d81b71bd72bf275022ceb0279",
+      "category": "activation",
+      "label": "Power Down",
+      "tags": [
+        "activate",
+        "deactivate"
+      ]
+    },
+    {
+      "id": "alarm_beep",
+      "file": "alarm_beep.ogg",
+      "duration_ms": 1200,
+      "sha256": "36fae692c7f87087b7544b10d24bec9b29eab048f3983f8b6bd64dce44c2a1a3",
+      "category": "alert",
+      "label": "Alarm Beep",
+      "tags": [
+        "error",
+        "warning",
+        "cancel"
+      ]
+    },
+    {
+      "id": "small_pop",
+      "file": "small_pop.ogg",
+      "duration_ms": 750,
+      "sha256": "676b30de9dd6a07063130087d98aa65d9f3c8fffa181d305d6f79b95973ded1f",
+      "category": "alert",
+      "label": "Small Pop",
+      "tags": [
+        "error",
+        "warning",
+        "cancel"
+      ]
+    },
+    {
+      "id": "chime_brass_done_clear",
+      "label": "Chime Brass Done Clear",
+      "category": "confirmation",
+      "tags": [
+        "success",
+        "acknowledge",
+        "chime",
+        "short"
+      ],
+      "file": "chime_brass_done_clear.ogg",
+      "duration_ms": 377,
+      "sha256": "cd808271a25c2426cd33789eb11e7c92941887c940a0e79fbf9b4b68ce70b2ab",
+      "decoded_sha256": "a39d33999b429e2a2b8f16e47177baaaf96d0db3221ad86f32bcb8d1780790e2",
+      "decoded_peak_dbfs": -14.38,
+      "wav_sha256": "cc91f2abce8a814d9536cbf878dc2cd4e962d76e7ef6d30b35a609b467bdc59b"
+    },
+    {
+      "id": "chime_brass_done_low",
+      "label": "Chime Brass Done Low",
+      "category": "confirmation",
+      "tags": [
+        "success",
+        "acknowledge",
+        "chime",
+        "short"
+      ],
+      "file": "chime_brass_done_low.ogg",
+      "duration_ms": 377,
+      "sha256": "678a23b97d376b533cd0bdac3d47057dac80deb156570d5b7b6da4200625a4c7",
+      "decoded_sha256": "138eadddc8fb0a811fac6817f712c54f04eaecf11a0c79aaa63706184f7cbace",
+      "decoded_peak_dbfs": -14.33,
+      "wav_sha256": "14907387b13765435401ff48e91d56ff275699b12af638e6896d65c6c7b68e9d"
+    },
+    {
+      "id": "chime_brass_done_mid",
+      "label": "Chime Brass Done Mid",
+      "category": "confirmation",
+      "tags": [
+        "success",
+        "acknowledge",
+        "chime",
+        "short"
+      ],
+      "file": "chime_brass_done_mid.ogg",
+      "duration_ms": 377,
+      "sha256": "e543a234622f0a90344b54f231059a92ca121aa85e0ad3e9929fe9a14ae576b4",
+      "decoded_sha256": "4a3c9d64d3ab3f82df3566cff59dfaee3a711d2fd7ed641633e6952d1309da84",
+      "decoded_peak_dbfs": -15.1,
+      "wav_sha256": "0ab82e2f6d40f1f569d20030eb3753496400ae00d3e5cb6960c5d329f46e78c3"
+    },
+    {
+      "id": "chime_brass_error_clear",
+      "label": "Chime Brass Error Clear",
+      "category": "alert",
+      "tags": [
+        "error",
+        "cancel",
+        "chime",
+        "short"
+      ],
+      "file": "chime_brass_error_clear.ogg",
+      "duration_ms": 377,
+      "sha256": "8cc7b02276a095a141e98d88a9efde05fc7fa7c2f78d28997e9607463ebf981b",
+      "decoded_sha256": "2e5be6422767462854ac631f82676f0aa86592aa2317a887b24bc939bd0335af",
+      "decoded_peak_dbfs": -14.61,
+      "wav_sha256": "cadacfd6cfa913077e3836c7a18e14539d9734f883b1b1e81edc48ae8952b4b3"
+    },
+    {
+      "id": "chime_brass_error_low",
+      "label": "Chime Brass Error Low",
+      "category": "alert",
+      "tags": [
+        "error",
+        "cancel",
+        "chime",
+        "short"
+      ],
+      "file": "chime_brass_error_low.ogg",
+      "duration_ms": 377,
+      "sha256": "826681a0b02baae22dde228c79fa262e4967c618d76f3e22d134ed72cf31949d",
+      "decoded_sha256": "59da9c021d121cfd9fcf19028e4ca4aaf0037d9fd3c0a30751682d97dbda2518",
+      "decoded_peak_dbfs": -14.48,
+      "wav_sha256": "856a0af71709f674be1faa5d026e9af90bee16d6d3f3bcbc565b8149350a471e"
+    },
+    {
+      "id": "chime_brass_error_mid",
+      "label": "Chime Brass Error Mid",
+      "category": "alert",
+      "tags": [
+        "error",
+        "cancel",
+        "chime",
+        "short"
+      ],
+      "file": "chime_brass_error_mid.ogg",
+      "duration_ms": 377,
+      "sha256": "1114c15fae11b38f1b40bdfdf260372d931794de8345ad70569f29c300f7eeb1",
+      "decoded_sha256": "a009657e82754fa47038d0348c914381febf196d8acf5bc63fe412f5f81468f8",
+      "decoded_peak_dbfs": -14.28,
+      "wav_sha256": "1578258c4b931a132717548b94809afda27979dde021c69cd83f6292edbc1173"
+    },
+    {
+      "id": "chime_brass_notice_clear",
+      "label": "Chime Brass Notice Clear",
+      "category": "alert",
+      "tags": [
+        "notification",
+        "choice",
+        "chime",
+        "short"
+      ],
+      "file": "chime_brass_notice_clear.ogg",
+      "duration_ms": 377,
+      "sha256": "a839f29cc31544f7f0ae9e62bb860318915b402e12e0f2a2c85295147d0045b1",
+      "decoded_sha256": "04f2559f5981bff58dc0dfa8f91179d64a86b1242cbe2c72f2e5043b0c0991d9",
+      "decoded_peak_dbfs": -14.23,
+      "wav_sha256": "3b7b27abff5a2a957a89950c84195ba280de679b9fdb8bb19c82d98a9ddb149f"
+    },
+    {
+      "id": "chime_brass_notice_low",
+      "label": "Chime Brass Notice Low",
+      "category": "alert",
+      "tags": [
+        "notification",
+        "choice",
+        "chime",
+        "short"
+      ],
+      "file": "chime_brass_notice_low.ogg",
+      "duration_ms": 377,
+      "sha256": "89e91e048c52d41b4c19894465cccda2d615b3790cceb0ce3c9003a3c4ef6177",
+      "decoded_sha256": "6befdb6323d87e3e881533b1c711854303f047e76d116ab2143d8186d193aaeb",
+      "decoded_peak_dbfs": -14.62,
+      "wav_sha256": "45f6d1163a149267b19d96524b45c93a655a55524496b9ea90b576c1ece5fe48"
+    },
+    {
+      "id": "chime_brass_notice_mid",
+      "label": "Chime Brass Notice Mid",
+      "category": "alert",
+      "tags": [
+        "notification",
+        "choice",
+        "chime",
+        "short"
+      ],
+      "file": "chime_brass_notice_mid.ogg",
+      "duration_ms": 377,
+      "sha256": "89fd18c71f761c3e32b3981c9f47fc445e2f5ca3b2aba7332123bd4199af42ef",
+      "decoded_sha256": "f4fe79acc17c03b5f30061ccc4d198de60db7044105f49ca5826b24b686416e6",
+      "decoded_peak_dbfs": -14.47,
+      "wav_sha256": "6884ee53f65eacadd4eb0a9b411b905daa4a0a1d0fbf024717ff50d96d783fa0"
+    },
+    {
+      "id": "chime_brass_ready_clear",
+      "label": "Chime Brass Ready Clear",
+      "category": "activation",
+      "tags": [
+        "activate",
+        "listen_start",
+        "chime",
+        "short"
+      ],
+      "file": "chime_brass_ready_clear.ogg",
+      "duration_ms": 377,
+      "sha256": "0f96c43eeda881a7c159f5c6d290c0539005c8b2235be2580e6d98104db0ea66",
+      "decoded_sha256": "0934ed6b1559ee494443de834326f6c855c9d1126b94c18efded48aff435223b",
+      "decoded_peak_dbfs": -14.36,
+      "wav_sha256": "8677ea362011f930402afbffb764612c9b460fdf4812a6bf5d877b9d39404172"
+    },
+    {
+      "id": "chime_brass_ready_low",
+      "label": "Chime Brass Ready Low",
+      "category": "activation",
+      "tags": [
+        "activate",
+        "listen_start",
+        "chime",
+        "short"
+      ],
+      "file": "chime_brass_ready_low.ogg",
+      "duration_ms": 377,
+      "sha256": "b7d609d8cfb7e0b0e6abce5c79d684e9680ed92208453d87419b0d908e8d069d",
+      "decoded_sha256": "f5fdd39132705e24f13d6ce42ef51efa8d3e49df701b94dcec38ec2e5f3a22ae",
+      "decoded_peak_dbfs": -14.7,
+      "wav_sha256": "e853699ef4cb1e53e2054b3905a67835f616619ec27c3fe1aa4776b67d652b1e"
+    },
+    {
+      "id": "chime_brass_ready_mid",
+      "label": "Chime Brass Ready Mid",
+      "category": "activation",
+      "tags": [
+        "activate",
+        "listen_start",
+        "chime",
+        "short"
+      ],
+      "file": "chime_brass_ready_mid.ogg",
+      "duration_ms": 377,
+      "sha256": "8511ecf06c15be121314b341ebb215944c2cdbe05213028af3a2746d3cf51bb0",
+      "decoded_sha256": "1537539dacf5a37ec94d46361b85816a9d1793922eb0b1adb1643d9793347946",
+      "decoded_peak_dbfs": -14.17,
+      "wav_sha256": "2fe664e55fe2822f93c6f7b53ba3d9fa4c438dd304bd55abd071131c1f13205d"
+    },
+    {
+      "id": "chime_brass_warning_clear",
+      "label": "Chime Brass Warning Clear",
+      "category": "alert",
+      "tags": [
+        "warning",
+        "error",
+        "chime",
+        "short"
+      ],
+      "file": "chime_brass_warning_clear.ogg",
+      "duration_ms": 540,
+      "sha256": "2c8fa288910bf12eef48a7239cf161a8c30cd6fa88f84179e17373bc7e32b19c",
+      "decoded_sha256": "9c21fb404fbb7844fca7550ba0ffd98d131c2f8ef81976e89088bc2be288f78a",
+      "decoded_peak_dbfs": -14.78,
+      "wav_sha256": "96d7abc612a38fb667921eaba4e5c569e20a50da57aaa8d4e7abede4a0bb1d47"
+    },
+    {
+      "id": "chime_brass_warning_low",
+      "label": "Chime Brass Warning Low",
+      "category": "alert",
+      "tags": [
+        "warning",
+        "error",
+        "chime",
+        "short"
+      ],
+      "file": "chime_brass_warning_low.ogg",
+      "duration_ms": 540,
+      "sha256": "6fa9e503730d86c7af2135f332c3e43e9f515b9bfa9ced82ef53ee5e7a36bf31",
+      "decoded_sha256": "0715e3418f577b74bef99d6828b356a750c501225e25d824872784b6d713b928",
+      "decoded_peak_dbfs": -14.32,
+      "wav_sha256": "3768b4b34040d6c4b9d27abdd6fdc401479ea7a88a454c80ee7bcc98b19554f8"
+    },
+    {
+      "id": "chime_brass_warning_mid",
+      "label": "Chime Brass Warning Mid",
+      "category": "alert",
+      "tags": [
+        "warning",
+        "error",
+        "chime",
+        "short"
+      ],
+      "file": "chime_brass_warning_mid.ogg",
+      "duration_ms": 540,
+      "sha256": "d9f96aa22edbb5623e22f2af50553b0cd5eb0b0e3bde6e60d59ce12651ac2746",
+      "decoded_sha256": "f809ae080dd2ab37d06c8c04e8d96327198c899043362108fa8031da1afbb798",
+      "decoded_peak_dbfs": -14.53,
+      "wav_sha256": "dd8b43256a9603f192e333a969eae11908b9bffa9963ce43097612cd74bd6638"
+    },
+    {
+      "id": "chime_ceramic_done_clear",
+      "label": "Chime Ceramic Done Clear",
+      "category": "confirmation",
+      "tags": [
+        "success",
+        "acknowledge",
+        "chime",
+        "short"
+      ],
+      "file": "chime_ceramic_done_clear.ogg",
+      "duration_ms": 377,
+      "sha256": "907a4c4961d543caccbb888918cc795cd09f2ee0b61de09a162d6a5314648e10",
+      "decoded_sha256": "f63df9a16a50b123a7ed13e10ea7440a5795f98f038198434fc908b5f10ed289",
+      "decoded_peak_dbfs": -14.56,
+      "wav_sha256": "249906497a0b9e5ad174b4017348adc0e0db5cc43cb35a8a66bbeb00b8eb3f0d"
+    },
+    {
+      "id": "chime_ceramic_done_low",
+      "label": "Chime Ceramic Done Low",
+      "category": "confirmation",
+      "tags": [
+        "success",
+        "acknowledge",
+        "chime",
+        "short"
+      ],
+      "file": "chime_ceramic_done_low.ogg",
+      "duration_ms": 377,
+      "sha256": "e2409fa3c83a0756b4bc0fad30c2b4baf76641ca7d3db7b95ff37d0b735126c0",
+      "decoded_sha256": "f17877e9f0f8d19f00abc216f7e6fd42c98031b1ecc290f823a45fd15712164b",
+      "decoded_peak_dbfs": -14.38,
+      "wav_sha256": "2baec7402b45296999a238e0b1cd688fdbe0c9956ed323a7050fdea070a42e16"
+    },
+    {
+      "id": "chime_ceramic_done_mid",
+      "label": "Chime Ceramic Done Mid",
+      "category": "confirmation",
+      "tags": [
+        "success",
+        "acknowledge",
+        "chime",
+        "short"
+      ],
+      "file": "chime_ceramic_done_mid.ogg",
+      "duration_ms": 377,
+      "sha256": "cacebc08766f51d665b4e1f52f48e4edfbdadc67b561a6f528b7cf7d4e98c837",
+      "decoded_sha256": "0455a1670e106e34162c3f8f5e390754f9a29144311d35636d4ab8a45e26f0af",
+      "decoded_peak_dbfs": -14.58,
+      "wav_sha256": "f1fe4fdeb310f82d34bd9538788e21fb280496970d4a2b9978dece1fb0996909"
+    },
+    {
+      "id": "chime_ceramic_error_clear",
+      "label": "Chime Ceramic Error Clear",
+      "category": "alert",
+      "tags": [
+        "error",
+        "cancel",
+        "chime",
+        "short"
+      ],
+      "file": "chime_ceramic_error_clear.ogg",
+      "duration_ms": 377,
+      "sha256": "f3f4bc416490518cbf77c8918648ccff1b12844cf7003f18c789bf0a13c6dfc5",
+      "decoded_sha256": "3b9b65bc9f1a0969d14b21df91308ca5427f9cf5e3bf81c881cdf545de334285",
+      "decoded_peak_dbfs": -14.6,
+      "wav_sha256": "be7a6a7f44cab7bec16ec94a96a8067eca49d82e8ce2619809231a709021f508"
+    },
+    {
+      "id": "chime_ceramic_error_low",
+      "label": "Chime Ceramic Error Low",
+      "category": "alert",
+      "tags": [
+        "error",
+        "cancel",
+        "chime",
+        "short"
+      ],
+      "file": "chime_ceramic_error_low.ogg",
+      "duration_ms": 377,
+      "sha256": "37aa6aa677122e9c57339177e9de0b50e6dbb2b1769af9498b903d04505f3f25",
+      "decoded_sha256": "cb8933c7ae38967ece595643ca71dcb568c81d9484a86f24dfb1d565fe6ea304",
+      "decoded_peak_dbfs": -14.47,
+      "wav_sha256": "2e8f5172688a2f48704c493eb320974cdca851433bbbe9d45c312ed6d8f4d4cd"
+    },
+    {
+      "id": "chime_ceramic_error_mid",
+      "label": "Chime Ceramic Error Mid",
+      "category": "alert",
+      "tags": [
+        "error",
+        "cancel",
+        "chime",
+        "short"
+      ],
+      "file": "chime_ceramic_error_mid.ogg",
+      "duration_ms": 377,
+      "sha256": "51aa296e12177fac53e9b5fbec9b88df48d0263d314fae5fc7d5f8deb042eb6d",
+      "decoded_sha256": "f39c9b8de945af3b752bfb1fb3d2ca94a9fd1ad64210345344ef489ce7dc1db3",
+      "decoded_peak_dbfs": -14.25,
+      "wav_sha256": "5d117f9db5d99c82a2e06bba69b3eed1523e96817763eb19b29a341d8b275430"
+    },
+    {
+      "id": "chime_ceramic_notice_clear",
+      "label": "Chime Ceramic Notice Clear",
+      "category": "alert",
+      "tags": [
+        "notification",
+        "choice",
+        "chime",
+        "short"
+      ],
+      "file": "chime_ceramic_notice_clear.ogg",
+      "duration_ms": 377,
+      "sha256": "840f09d8d16919e328c318e643249ffa73e85224058cd24294cb5b2b66df1484",
+      "decoded_sha256": "ed4b8902cef02864cd1de406eb6de3f5f0fbe2e0389c58b83fe16f0cdce4022d",
+      "decoded_peak_dbfs": -14.62,
+      "wav_sha256": "7efa93e59dace340d87758788f2817d6acf91736ac513fc3a16f7b3b23b04d9e"
+    },
+    {
+      "id": "chime_ceramic_notice_low",
+      "label": "Chime Ceramic Notice Low",
+      "category": "alert",
+      "tags": [
+        "notification",
+        "choice",
+        "chime",
+        "short"
+      ],
+      "file": "chime_ceramic_notice_low.ogg",
+      "duration_ms": 377,
+      "sha256": "b55bb29f23696fb420f6e70d5682a0843c9dcd999d2ddf9205becbb16877b5ac",
+      "decoded_sha256": "21ff25788be2e21c3e35c1483ade3f22c92c72dda9dbcc2707d89d9475e77f0d",
+      "decoded_peak_dbfs": -14.43,
+      "wav_sha256": "e2e45b609f13c2625211d15d29a3b915fda5114d23ba463a074b49fdc6565c1b"
+    },
+    {
+      "id": "chime_ceramic_notice_mid",
+      "label": "Chime Ceramic Notice Mid",
+      "category": "alert",
+      "tags": [
+        "notification",
+        "choice",
+        "chime",
+        "short"
+      ],
+      "file": "chime_ceramic_notice_mid.ogg",
+      "duration_ms": 377,
+      "sha256": "1eba88e6038da4c890b6584fea9a2fb117dc73d3e4705f5638bcb12c0ed2f57c",
+      "decoded_sha256": "1b34631b12198f77968ac36545251834a00ea8249f1396d643e7117cdeff57a9",
+      "decoded_peak_dbfs": -14.44,
+      "wav_sha256": "3b361a465bb19ab1a34ef4266391a16cbdb774195a1bff0f72bc57ae22b22da2"
+    },
+    {
+      "id": "chime_ceramic_ready_clear",
+      "label": "Chime Ceramic Ready Clear",
+      "category": "activation",
+      "tags": [
+        "activate",
+        "listen_start",
+        "chime",
+        "short"
+      ],
+      "file": "chime_ceramic_ready_clear.ogg",
+      "duration_ms": 377,
+      "sha256": "042f74c793dbb205fab9af5800ac1cd68ce1b5f6df60c18b551e60a6c3f55b40",
+      "decoded_sha256": "f70dc9fab9d94d3d0ce9cda1c23ccc6ae85f04daf4c5b75c6dd2ec123d53aefd",
+      "decoded_peak_dbfs": -14.14,
+      "wav_sha256": "c88149bdbec1a65bc2379877fdf55d14c02dfe3447c2c758db3861a4c89e6b94"
+    },
+    {
+      "id": "chime_ceramic_ready_low",
+      "label": "Chime Ceramic Ready Low",
+      "category": "activation",
+      "tags": [
+        "activate",
+        "listen_start",
+        "chime",
+        "short"
+      ],
+      "file": "chime_ceramic_ready_low.ogg",
+      "duration_ms": 377,
+      "sha256": "5ccdd839904463b674c2a69dfae3069d19eeea79fbcafd34617d4bed22987c61",
+      "decoded_sha256": "028fd8b568a91a68e4f3feb32bdf7d4eb06640103a6b74dbfd31897bac58f758",
+      "decoded_peak_dbfs": -14.52,
+      "wav_sha256": "d6949834ef062351fc5ffedc389d369095c2b2d4c24f7464c79a60495110ee6a"
+    },
+    {
+      "id": "chime_ceramic_ready_mid",
+      "label": "Chime Ceramic Ready Mid",
+      "category": "activation",
+      "tags": [
+        "activate",
+        "listen_start",
+        "chime",
+        "short"
+      ],
+      "file": "chime_ceramic_ready_mid.ogg",
+      "duration_ms": 377,
+      "sha256": "8828bceda4fe45138eb1056ffeebd462bdc081d92677200c76f92ab09d65badb",
+      "decoded_sha256": "d6d0abbe314c743987f456cda62c54d3f222a7068973a41deaa228cc49340dff",
+      "decoded_peak_dbfs": -14.47,
+      "wav_sha256": "701c8539d0e2b6119c25b10d3d61132d64dd483dd6c077eee2ec98100f7e27bf"
+    },
+    {
+      "id": "chime_ceramic_warning_clear",
+      "label": "Chime Ceramic Warning Clear",
+      "category": "alert",
+      "tags": [
+        "warning",
+        "error",
+        "chime",
+        "short"
+      ],
+      "file": "chime_ceramic_warning_clear.ogg",
+      "duration_ms": 540,
+      "sha256": "4756d02ce0fc63f72c41276e45664a887046742f3d37ca1845c716002b2f1b31",
+      "decoded_sha256": "537797c0917525224482096cb656ea9d95e2197fd970a149fb16bb0109701a5e",
+      "decoded_peak_dbfs": -14.26,
+      "wav_sha256": "d797ec76d9cf6f831a76ff1b27515cacb51553100ea4d881dad2b81ce311aad5"
+    },
+    {
+      "id": "chime_ceramic_warning_low",
+      "label": "Chime Ceramic Warning Low",
+      "category": "alert",
+      "tags": [
+        "warning",
+        "error",
+        "chime",
+        "short"
+      ],
+      "file": "chime_ceramic_warning_low.ogg",
+      "duration_ms": 540,
+      "sha256": "01cff8be3b93c608622066691bedef86a275089e84e210bde15fce8596ffd6f5",
+      "decoded_sha256": "d562f0c4bbafa0f2a08a4f56c520e99c646af92c8b10ce435c3d8c5a57fdcabc",
+      "decoded_peak_dbfs": -14.35,
+      "wav_sha256": "715400969526274fd30f1e7ffc713c0aa97640b248774f064044cb68980d0bf1"
+    },
+    {
+      "id": "chime_ceramic_warning_mid",
+      "label": "Chime Ceramic Warning Mid",
+      "category": "alert",
+      "tags": [
+        "warning",
+        "error",
+        "chime",
+        "short"
+      ],
+      "file": "chime_ceramic_warning_mid.ogg",
+      "duration_ms": 540,
+      "sha256": "98cff4b879b57d833bbc3a083e9722aaaec716a2c6765d70ec020a72a7ee6ef4",
+      "decoded_sha256": "ed6ec2e688d31f6447a228d9b94643e66f4b2fd5bb95d6f44ce83123dc830d68",
+      "decoded_peak_dbfs": -14.39,
+      "wav_sha256": "ed8bc6c3fb6a8c97d20ae1f0244ec321d44a70712b33bcebcf47e9c108ac1ff4"
+    },
+    {
+      "id": "chime_crystal_done_clear",
+      "label": "Chime Crystal Done Clear",
+      "category": "confirmation",
+      "tags": [
+        "success",
+        "acknowledge",
+        "chime",
+        "short"
+      ],
+      "file": "chime_crystal_done_clear.ogg",
+      "duration_ms": 377,
+      "sha256": "f8dd9481cf05ab3a14839a18bfcf3a6c74ec8c62cd49d4488d52606ffcbb8b69",
+      "decoded_sha256": "c9d7d6771b666b3b716d1dd6902ea4132fc1a576b88c93b83a7bb3b57d9ef674",
+      "decoded_peak_dbfs": -14.33,
+      "wav_sha256": "62e877d153d061bdefded1897715b7fd14335b981fc8c317e15d7a61eccc640a"
+    },
+    {
+      "id": "chime_crystal_done_low",
+      "label": "Chime Crystal Done Low",
+      "category": "confirmation",
+      "tags": [
+        "success",
+        "acknowledge",
+        "chime",
+        "short"
+      ],
+      "file": "chime_crystal_done_low.ogg",
+      "duration_ms": 377,
+      "sha256": "452ea01f6509671f5acd1dd4e522d1c59b6d90f0a519f292f3b05bd26aa8364c",
+      "decoded_sha256": "59336c8a3b8be085d768d57613602f7b95764cbf616dc117d24846bbdb36ae15",
+      "decoded_peak_dbfs": -14.57,
+      "wav_sha256": "33e5947d817f3dce3392dad06075822030d79ee8eb1cc95f171e8575dbd31618"
+    },
+    {
+      "id": "chime_crystal_done_mid",
+      "label": "Chime Crystal Done Mid",
+      "category": "confirmation",
+      "tags": [
+        "success",
+        "acknowledge",
+        "chime",
+        "short"
+      ],
+      "file": "chime_crystal_done_mid.ogg",
+      "duration_ms": 377,
+      "sha256": "792560ab8e9b0a889d88f006b24f50eff3307ad5d523113e3972dff0c354f110",
+      "decoded_sha256": "aeac4e345a6a212d9f2680640804477af4a4c46031110afcd54b80bab19bc5b7",
+      "decoded_peak_dbfs": -14.24,
+      "wav_sha256": "d478f77b82fa45962d4fdaad7142e62b326ffcf6ad6fab91ed22249059ab8ee5"
+    },
+    {
+      "id": "chime_crystal_error_clear",
+      "label": "Chime Crystal Error Clear",
+      "category": "alert",
+      "tags": [
+        "error",
+        "cancel",
+        "chime",
+        "short"
+      ],
+      "file": "chime_crystal_error_clear.ogg",
+      "duration_ms": 377,
+      "sha256": "c07928697e7316e70f2444ae0fa5a8482a62439ff75a7c5c446987db1462f812",
+      "decoded_sha256": "13c8b7c90f1c39d985b10abea4ff88edcaf52e1052f8807951de94c8bcc85767",
+      "decoded_peak_dbfs": -14.42,
+      "wav_sha256": "dfff7cc031b727abd392a79cf467819278611cb7043af1907d28dd7b08a8cf95"
+    },
+    {
+      "id": "chime_crystal_error_low",
+      "label": "Chime Crystal Error Low",
+      "category": "alert",
+      "tags": [
+        "error",
+        "cancel",
+        "chime",
+        "short"
+      ],
+      "file": "chime_crystal_error_low.ogg",
+      "duration_ms": 377,
+      "sha256": "3359a54c28490b4061a8bb33616fb0833c4ba2d7fce449daf35e3517ec3cbf83",
+      "decoded_sha256": "7569e42010f208443f8a0a3cf58139615cdfb61991666719023b199c62d212a6",
+      "decoded_peak_dbfs": -14.43,
+      "wav_sha256": "7da313a551e4d970dda2c52f7efa7a5e3f116936b35866f47a658eb89b95ca6d"
+    },
+    {
+      "id": "chime_crystal_error_mid",
+      "label": "Chime Crystal Error Mid",
+      "category": "alert",
+      "tags": [
+        "error",
+        "cancel",
+        "chime",
+        "short"
+      ],
+      "file": "chime_crystal_error_mid.ogg",
+      "duration_ms": 377,
+      "sha256": "d0819961a6d28dacfe9f3fa01fa39bd1e5c7ad6167e7a012820fc08e11108069",
+      "decoded_sha256": "05098747c98b466493059fe4c9efeece43005e40716a4b8c2470f37b87b75257",
+      "decoded_peak_dbfs": -14.61,
+      "wav_sha256": "be7e1668f68375e8a2e897216c0601223b3402a9bb217477e65af2b830b1d1f8"
+    },
+    {
+      "id": "chime_crystal_notice_clear",
+      "label": "Chime Crystal Notice Clear",
+      "category": "alert",
+      "tags": [
+        "notification",
+        "choice",
+        "chime",
+        "short"
+      ],
+      "file": "chime_crystal_notice_clear.ogg",
+      "duration_ms": 377,
+      "sha256": "01be011201aab6e09f325bfd762ffd087d285c792112fba42ebe23ed04571e98",
+      "decoded_sha256": "3248cca133e571acb30e1c0954e648199e2fc6fbd65820ea16cc82d184aea898",
+      "decoded_peak_dbfs": -14.6,
+      "wav_sha256": "9cb98717db78befd70baff1a4b99d32f957666cece3c83f2d55eb443af70eb90"
+    },
+    {
+      "id": "chime_crystal_notice_low",
+      "label": "Chime Crystal Notice Low",
+      "category": "alert",
+      "tags": [
+        "notification",
+        "choice",
+        "chime",
+        "short"
+      ],
+      "file": "chime_crystal_notice_low.ogg",
+      "duration_ms": 377,
+      "sha256": "1506dcd8d092ebd31043f6398dfc7f4f830c9c2b974a947d8a1a359974f1b5dc",
+      "decoded_sha256": "a8c28157cf0d9365d8538b5756d9118ec66d556fb0a31d46f441ece7b22d5ef8",
+      "decoded_peak_dbfs": -14.51,
+      "wav_sha256": "494c525de1be432e16c7a32e86332f836e94f3f53c6c49b6b39d9cdbce2c745a"
+    },
+    {
+      "id": "chime_crystal_notice_mid",
+      "label": "Chime Crystal Notice Mid",
+      "category": "alert",
+      "tags": [
+        "notification",
+        "choice",
+        "chime",
+        "short"
+      ],
+      "file": "chime_crystal_notice_mid.ogg",
+      "duration_ms": 377,
+      "sha256": "4f09fe6cd0deeae76f1fa871c66e52ddcf5389bdd740cc08f523d7faf9201e59",
+      "decoded_sha256": "b739974d226c4671d421ab13a84c8aa85b37db67d251e1dee4448d4a87cf1da4",
+      "decoded_peak_dbfs": -14.47,
+      "wav_sha256": "45c3c2206f7aac15bf6a3f55983889c68fad0e716b010e6c364a892cec4b444d"
+    },
+    {
+      "id": "chime_crystal_ready_clear",
+      "label": "Chime Crystal Ready Clear",
+      "category": "activation",
+      "tags": [
+        "activate",
+        "listen_start",
+        "chime",
+        "short"
+      ],
+      "file": "chime_crystal_ready_clear.ogg",
+      "duration_ms": 377,
+      "sha256": "c8e4c6c6839d5c3812d9d3f3b5211db799624a92ef8a79232c50415d10ca284c",
+      "decoded_sha256": "84803c33b3a453d1244dae957f35163a95e0c5c736de876c22aff9eaaeaeb581",
+      "decoded_peak_dbfs": -14.55,
+      "wav_sha256": "2de6bbcbc76b8bd0eb82226277e1d95489a89e0fae9852dc6b49c2736a964c9f"
+    },
+    {
+      "id": "chime_crystal_ready_low",
+      "label": "Chime Crystal Ready Low",
+      "category": "activation",
+      "tags": [
+        "activate",
+        "listen_start",
+        "chime",
+        "short"
+      ],
+      "file": "chime_crystal_ready_low.ogg",
+      "duration_ms": 377,
+      "sha256": "3a4ac07864d8c1cfd56c297a090f8433606125a6643d306e742e1e0ae5c2ec1e",
+      "decoded_sha256": "5671d6ef32cd570dfa0ee3fe0578da973d69fccd4d47f91807cbd916875a1fe0",
+      "decoded_peak_dbfs": -14.56,
+      "wav_sha256": "ee9e20ae4d49c572e859648437a92f2818aec5ea7b67d8d8d01afa667d434289"
+    },
+    {
+      "id": "chime_crystal_ready_mid",
+      "label": "Chime Crystal Ready Mid",
+      "category": "activation",
+      "tags": [
+        "activate",
+        "listen_start",
+        "chime",
+        "short"
+      ],
+      "file": "chime_crystal_ready_mid.ogg",
+      "duration_ms": 377,
+      "sha256": "dcbf037d5632c1c8afe84cb783a73e6bd4b44165bdd6b5dbcd7eb9eaa090be96",
+      "decoded_sha256": "e6e1c04dda371427bc797ce350606c41e66a55f572df21da390fb479cef419ed",
+      "decoded_peak_dbfs": -15.03,
+      "wav_sha256": "19b20e594d318694d5f4656f141b1d868406fee3fe714e9f642c6b2db0d41995"
+    },
+    {
+      "id": "chime_crystal_warning_clear",
+      "label": "Chime Crystal Warning Clear",
+      "category": "alert",
+      "tags": [
+        "warning",
+        "error",
+        "chime",
+        "short"
+      ],
+      "file": "chime_crystal_warning_clear.ogg",
+      "duration_ms": 540,
+      "sha256": "b1ec33039333babf25c4f03e5d1c2ef4cea0011d05d420fef1b24c94792f0994",
+      "decoded_sha256": "acf518af65fae74e9c9810383238377d4e2c733564d84d0835d5884cc0c69013",
+      "decoded_peak_dbfs": -14.46,
+      "wav_sha256": "fa029b5d0828b9d3977dee19a2ff12ca041532960eb35f87e954ad4f74e9b797"
+    },
+    {
+      "id": "chime_crystal_warning_low",
+      "label": "Chime Crystal Warning Low",
+      "category": "alert",
+      "tags": [
+        "warning",
+        "error",
+        "chime",
+        "short"
+      ],
+      "file": "chime_crystal_warning_low.ogg",
+      "duration_ms": 540,
+      "sha256": "d72da03fd97562712d9bff43ed28767115da19db52a153577ed2a9093f44e323",
+      "decoded_sha256": "9950f30da4c6ae8f164d87351811add8e13b747c6a43e301e1d8bbcf8acf82cc",
+      "decoded_peak_dbfs": -14.37,
+      "wav_sha256": "cd8bf059ca84fb8755ef79ea187d74f378efcd5663ad2b8880f6bca7481ddc65"
+    },
+    {
+      "id": "chime_crystal_warning_mid",
+      "label": "Chime Crystal Warning Mid",
+      "category": "alert",
+      "tags": [
+        "warning",
+        "error",
+        "chime",
+        "short"
+      ],
+      "file": "chime_crystal_warning_mid.ogg",
+      "duration_ms": 540,
+      "sha256": "5a9938cd976e965213abd77422c20a698f212bca6a6e10159a02670ed2d853d6",
+      "decoded_sha256": "4e1551c567baf5923a04899e1b042491c4140bac729edc868d5af5d4d44457d1",
+      "decoded_peak_dbfs": -14.52,
+      "wav_sha256": "0ac6239ae552f7920001ac4bf8910166b24ce381bb3e7b16547481c8737368c4"
+    },
+    {
+      "id": "gesture_cancel_bright",
+      "label": "Gesture Cancel Bright",
+      "category": "alert",
+      "tags": [
+        "cancel",
+        "error",
+        "short"
+      ],
+      "file": "gesture_cancel_bright.ogg",
+      "duration_ms": 287,
+      "sha256": "eb0d4c9545ec26c592bb0f90d84b68132b4318012d8406b7b9b412716d793633",
+      "decoded_sha256": "acf2e2161916ff06f37b345750bc80f23565168c08dca3d8848c9656011faeed",
+      "decoded_peak_dbfs": -14.92,
+      "wav_sha256": "955a270331d2cb6368a1ff8aa7b357b81e3b60f4de04ef340ff4f45de747fdbc"
+    },
+    {
+      "id": "gesture_cancel_gentle",
+      "label": "Gesture Cancel Gentle",
+      "category": "alert",
+      "tags": [
+        "cancel",
+        "error",
+        "short"
+      ],
+      "file": "gesture_cancel_gentle.ogg",
+      "duration_ms": 312,
+      "sha256": "da63bfe18a4f602393eed894a5b1893a26c33ef43aab1e75a9e15c46f0c073ea",
+      "decoded_sha256": "24c086a4c4e32f4307d97bdb7de3f4afad20063e8b2819c20fbcd548f44e6b64",
+      "decoded_peak_dbfs": -14.55,
+      "wav_sha256": "5ff8a254974aae4183c98beb7f1b485229beaa7e7780ffee3803a7f8c2fb1a23"
+    },
+    {
+      "id": "gesture_cancel_round",
+      "label": "Gesture Cancel Round",
+      "category": "alert",
+      "tags": [
+        "cancel",
+        "error",
+        "short"
+      ],
+      "file": "gesture_cancel_round.ogg",
+      "duration_ms": 332,
+      "sha256": "76d30e8c926f0ff0defd60c980153e3face6f2d6288ee1afd78cac4e729d099b",
+      "decoded_sha256": "18d4ef77a7f5b517466ea706c73fafde95d85ba3d4d00aa136fc1b88b963cbe6",
+      "decoded_peak_dbfs": -14.55,
+      "wav_sha256": "118f411b0aee106b228354d1ecc06e437e6c4f9095d8bd066ef583d8e7149606"
+    },
+    {
+      "id": "gesture_cancel_tight",
+      "label": "Gesture Cancel Tight",
+      "category": "alert",
+      "tags": [
+        "cancel",
+        "error",
+        "short"
+      ],
+      "file": "gesture_cancel_tight.ogg",
+      "duration_ms": 272,
+      "sha256": "d6e1145d8da8cc9fc4a5f83ef6ddc6686b9ce6fa18c2bd28872f222c0811b6d1",
+      "decoded_sha256": "29e9ec2260bdb3e8318d5da2a8d83f460e989ac8abd7dfbb0978b883d85a35da",
+      "decoded_peak_dbfs": -15.14,
+      "wav_sha256": "8f5f374a01abb6aa949688e5da18949ff67a08ec0fd15ef1378d548d2df3bc4d"
+    },
+    {
+      "id": "gesture_confirm_bright",
+      "label": "Gesture Confirm Bright",
+      "category": "confirmation",
+      "tags": [
+        "success",
+        "acknowledge",
+        "short"
+      ],
+      "file": "gesture_confirm_bright.ogg",
+      "duration_ms": 287,
+      "sha256": "75d45a4b5173792e7b84c7753c431be0a69160df702acc8a80f80da13542a2ad",
+      "decoded_sha256": "6a3579e60ef640d1e8700dd6a6eba78d052711f28111ccf1979f41a319569486",
+      "decoded_peak_dbfs": -15.14,
+      "wav_sha256": "44ac311482c44ea658e01845d93bec25141783d52475037eb2c133d21ad6fec8"
+    },
+    {
+      "id": "gesture_confirm_gentle",
+      "label": "Gesture Confirm Gentle",
+      "category": "confirmation",
+      "tags": [
+        "success",
+        "acknowledge",
+        "short"
+      ],
+      "file": "gesture_confirm_gentle.ogg",
+      "duration_ms": 312,
+      "sha256": "2aa00aa5af5560a1556368ceedf4839305e5b4891ce1a32e6caf626f22e0192e",
+      "decoded_sha256": "b9bf37a5ea41c766fefb94cfa5aa8642d475ea177d0687a43c95cc18e8312ec3",
+      "decoded_peak_dbfs": -14.99,
+      "wav_sha256": "649e6549e0a67e4e1aa21af4c78d6b71b4310aa3fed37f52b99d5fc8d098b7ed"
+    },
+    {
+      "id": "gesture_confirm_round",
+      "label": "Gesture Confirm Round",
+      "category": "confirmation",
+      "tags": [
+        "success",
+        "acknowledge",
+        "short"
+      ],
+      "file": "gesture_confirm_round.ogg",
+      "duration_ms": 332,
+      "sha256": "89c7cddd7a25d785d8df36621abc400b370a5eb43c6d1ecd2f03134cfd73c9fc",
+      "decoded_sha256": "2726ab0b03fe4e6e220d6a6b117aa807d74e5d8f9990655681aaeeee8f65d00e",
+      "decoded_peak_dbfs": -15.79,
+      "wav_sha256": "aec55a05c4c4b231684b42b3adcf71efe7b290d84042c1b8a98a8e19b8048194"
+    },
+    {
+      "id": "gesture_confirm_tight",
+      "label": "Gesture Confirm Tight",
+      "category": "confirmation",
+      "tags": [
+        "success",
+        "acknowledge",
+        "short"
+      ],
+      "file": "gesture_confirm_tight.ogg",
+      "duration_ms": 272,
+      "sha256": "824ec3918185045164c1395b26d9ef1d1e7c74ef28fc727df5eff6b582ca1aaa",
+      "decoded_sha256": "6348707431db9706a21c487efa5ffffa18ae92591c63e5e629640b804450e4d2",
+      "decoded_peak_dbfs": -14.93,
+      "wav_sha256": "a6233367c7b583bc4c2b6b0626851d9d4358df484cec760ae4006315bc905301"
+    },
+    {
+      "id": "gesture_reject_bright",
+      "label": "Gesture Reject Bright",
+      "category": "alert",
+      "tags": [
+        "error",
+        "warning",
+        "short"
+      ],
+      "file": "gesture_reject_bright.ogg",
+      "duration_ms": 287,
+      "sha256": "cc6ac6218fcb92f9a0c6c26ed4133958f6555a2c24ad39fbe86067a7a77456ce",
+      "decoded_sha256": "a0cfd6097b9d273fb8ba8bbd0d80c3097f5d6a0cf2f8a626cd20918f868bca9b",
+      "decoded_peak_dbfs": -14.98,
+      "wav_sha256": "42f0720e3448b1984086e6ff4f4e20464345b41146f6fa7b2ea71761c9d0820f"
+    },
+    {
+      "id": "gesture_reject_gentle",
+      "label": "Gesture Reject Gentle",
+      "category": "alert",
+      "tags": [
+        "error",
+        "warning",
+        "short"
+      ],
+      "file": "gesture_reject_gentle.ogg",
+      "duration_ms": 312,
+      "sha256": "d1290693874665ac5acbf36846289f01f35285b258ae4ab0c2b04a682744ebe4",
+      "decoded_sha256": "06dab70e03be70dd4da4b2cfcc6463070f535a54032874bb6ac10cc14a4dc188",
+      "decoded_peak_dbfs": -15.0,
+      "wav_sha256": "5638e166fcbc270798f70b0e1bf1c15bbb25011bcab3bd3d3ae649cca8cb8898"
+    },
+    {
+      "id": "gesture_reject_round",
+      "label": "Gesture Reject Round",
+      "category": "alert",
+      "tags": [
+        "error",
+        "warning",
+        "short"
+      ],
+      "file": "gesture_reject_round.ogg",
+      "duration_ms": 332,
+      "sha256": "4dfdaa65db9722a9173b056f290859f0b5b16df69cc52fe1b8a8905972a4e749",
+      "decoded_sha256": "52321044740471ff9549bcc06fbbc9b90b235481551a54719d170e4ea1c787f2",
+      "decoded_peak_dbfs": -14.9,
+      "wav_sha256": "273ddb72ee01bc9e0ab43f3333bb87b7ed0a7fb855d6ce756f5a34c9cc0c34dc"
+    },
+    {
+      "id": "gesture_reject_tight",
+      "label": "Gesture Reject Tight",
+      "category": "alert",
+      "tags": [
+        "error",
+        "warning",
+        "short"
+      ],
+      "file": "gesture_reject_tight.ogg",
+      "duration_ms": 272,
+      "sha256": "516c027fa42acaccd46623899e9a83c896c6b650bc0674f474e1ef8dc4f7a0d5",
+      "decoded_sha256": "4ed9bc110fbae5c91506281b6b62adcd47cf915612200ae7f0a23eeb947bb757",
+      "decoded_peak_dbfs": -14.7,
+      "wav_sha256": "0111d66507b8e58238affdac0634c679b01528debf48cf7c34a554d47d5ab756"
+    },
+    {
+      "id": "gesture_select_bright",
+      "label": "Gesture Select Bright",
+      "category": "confirmation",
+      "tags": [
+        "choice",
+        "selection",
+        "short"
+      ],
+      "file": "gesture_select_bright.ogg",
+      "duration_ms": 287,
+      "sha256": "70115f3d6a7281818913bba0c7561c7813d88a55d80c999804efcb37d9147fc0",
+      "decoded_sha256": "b9c6ba49f2ce8f593602271a0854a8e16d4129f899dd2067dc8c65600b2004dc",
+      "decoded_peak_dbfs": -14.74,
+      "wav_sha256": "426c5f5a6d036890d8277074e55b8dc0852f342cdf719a151ef9cd1a0cbac173"
+    },
+    {
+      "id": "gesture_select_gentle",
+      "label": "Gesture Select Gentle",
+      "category": "confirmation",
+      "tags": [
+        "choice",
+        "selection",
+        "short"
+      ],
+      "file": "gesture_select_gentle.ogg",
+      "duration_ms": 312,
+      "sha256": "4aadc1cd4e224f41c669e12d406e8ee88ce3cac21af925c1283cc1a1d7d5fe83",
+      "decoded_sha256": "f24716a2515e30759972cca39e7304aadb98c5915ae75276e324dcae8e97cb32",
+      "decoded_peak_dbfs": -14.84,
+      "wav_sha256": "49ad60b328c3844c537c4b14e5c62367236a92c2f6340aec98a5e305684b1604"
+    },
+    {
+      "id": "gesture_select_round",
+      "label": "Gesture Select Round",
+      "category": "confirmation",
+      "tags": [
+        "choice",
+        "selection",
+        "short"
+      ],
+      "file": "gesture_select_round.ogg",
+      "duration_ms": 332,
+      "sha256": "29a53bd332f349d735892dfb8249b669abb07c3da501b71cbee02a8755c37374",
+      "decoded_sha256": "1b91f60526c56cddbb03818237d166535ee90013a13876bc1047b8645c837ff0",
+      "decoded_peak_dbfs": -13.9,
+      "wav_sha256": "6fc02e5d40f5eb4698850023471ff77b7ff3af7b95f66e937e91351ed7e2714e"
+    },
+    {
+      "id": "gesture_select_tight",
+      "label": "Gesture Select Tight",
+      "category": "confirmation",
+      "tags": [
+        "choice",
+        "selection",
+        "short"
+      ],
+      "file": "gesture_select_tight.ogg",
+      "duration_ms": 272,
+      "sha256": "498acfcef213a0a448ba173a00cf938ab3b3303acffa0a744886b80af7187fe4",
+      "decoded_sha256": "15ed802ad087175b5a72f6cb0fd8127f6e3836f6000d618d4af34c83a72f48b8",
+      "decoded_peak_dbfs": -14.9,
+      "wav_sha256": "5dbbf5be7a6d1e51f03877c7d1d162acf04e301daf9ec9a132e3443c05a3ca8a"
+    },
+    {
+      "id": "gesture_sleep_bright",
+      "label": "Gesture Sleep Bright",
+      "category": "activation",
+      "tags": [
+        "deactivate",
+        "listen_stop",
+        "short"
+      ],
+      "file": "gesture_sleep_bright.ogg",
+      "duration_ms": 311,
+      "sha256": "ca360be83fb7fe3b2bff3998628657c3ed19519d25a28b2278b20964215a10a0",
+      "decoded_sha256": "f10483ebe1cf686939d77db3748551dd328bdfc15c3e08943ef3dd909e048d87",
+      "decoded_peak_dbfs": -15.0,
+      "wav_sha256": "68e066b78acee28934478c420add382fd973a2ea9d44c1fab5d4b489fad456d9"
+    },
+    {
+      "id": "gesture_sleep_gentle",
+      "label": "Gesture Sleep Gentle",
+      "category": "activation",
+      "tags": [
+        "deactivate",
+        "listen_stop",
+        "short"
+      ],
+      "file": "gesture_sleep_gentle.ogg",
+      "duration_ms": 335,
+      "sha256": "95812c23e9a825dd1bbfb3da96fce56952f23c4c01138900ba2383a2273641b3",
+      "decoded_sha256": "9e6dea2c437aab4bda0c0ea0f86303782b736b8e24239b9f91ea46e146cb1c21",
+      "decoded_peak_dbfs": -14.6,
+      "wav_sha256": "c1cff07a43143e3f16f7fa003fbaf2f309409da7224eddf5e5b308f72e85c583"
+    },
+    {
+      "id": "gesture_sleep_round",
+      "label": "Gesture Sleep Round",
+      "category": "activation",
+      "tags": [
+        "deactivate",
+        "listen_stop",
+        "short"
+      ],
+      "file": "gesture_sleep_round.ogg",
+      "duration_ms": 356,
+      "sha256": "e16374cb3a89f10259f3e8e26da539db3782e02993c984f9dbd9e520d8d6fdf4",
+      "decoded_sha256": "09fa3e26a2c2165727556874a7ca3e04ca7581009d19573c0954cfeaa3d0500a",
+      "decoded_peak_dbfs": -14.92,
+      "wav_sha256": "ad7712ec74235b71c77583b961d8f9dac969aa5a1ddab5de4825c3e929d40d9c"
+    },
+    {
+      "id": "gesture_sleep_tight",
+      "label": "Gesture Sleep Tight",
+      "category": "activation",
+      "tags": [
+        "deactivate",
+        "listen_stop",
+        "short"
+      ],
+      "file": "gesture_sleep_tight.ogg",
+      "duration_ms": 295,
+      "sha256": "5352e5bbac30b37de067322d552ac08545dafcf6fdc0ebc6ef59386297288894",
+      "decoded_sha256": "785a46b0efb701b6fed9559f30429b1639a8e71ad2347e1262c94c8232d6bded",
+      "decoded_peak_dbfs": -14.92,
+      "wav_sha256": "c779efd2aaf4806d9e6fc9ebcb3ba69e40fdc774edea940ae1d169e8d1d93ebe"
+    },
+    {
+      "id": "gesture_wake_bright",
+      "label": "Gesture Wake Bright",
+      "category": "activation",
+      "tags": [
+        "activate",
+        "listen_start",
+        "short"
+      ],
+      "file": "gesture_wake_bright.ogg",
+      "duration_ms": 287,
+      "sha256": "460107eab2e9f777bfae6cf05a48d72845824bc75f343f60db7373a1b4d9e971",
+      "decoded_sha256": "b250d06948c5ac41794048923b2617066e60f01731bcec69f34dadc3dd8b0619",
+      "decoded_peak_dbfs": -15.41,
+      "wav_sha256": "16102a4d094825b91c17cdea645d7cd64e2341770c96f7e56e679d92b42c3a6d"
+    },
+    {
+      "id": "gesture_wake_gentle",
+      "label": "Gesture Wake Gentle",
+      "category": "activation",
+      "tags": [
+        "activate",
+        "listen_start",
+        "short"
+      ],
+      "file": "gesture_wake_gentle.ogg",
+      "duration_ms": 312,
+      "sha256": "9abb87bb5970e3059fc3a272108318d199d0bca31bab29c8797ae113b2d492e7",
+      "decoded_sha256": "095b27fe002107d8ed6cccafeb47ccc39e2e5d8ba5456a663439d6834f19137b",
+      "decoded_peak_dbfs": -14.68,
+      "wav_sha256": "348d676f63bc7bcc923341dbb0992108ae98b13221d446e77de4f05a7e3d00ea"
+    },
+    {
+      "id": "gesture_wake_round",
+      "label": "Gesture Wake Round",
+      "category": "activation",
+      "tags": [
+        "activate",
+        "listen_start",
+        "short"
+      ],
+      "file": "gesture_wake_round.ogg",
+      "duration_ms": 332,
+      "sha256": "ac82f478aa128b2964453abb912e8686d670ee5aebdaf820f285e9adeda298a2",
+      "decoded_sha256": "83164887fb0188bb1ee6a0f29fce696d41ed57eac172a663199ddbea76017263",
+      "decoded_peak_dbfs": -14.75,
+      "wav_sha256": "29b2aa175ea83c8ee21936dd8ba48c564c06c0cbda7ec20e283aa7c56964c359"
+    },
+    {
+      "id": "gesture_wake_tight",
+      "label": "Gesture Wake Tight",
+      "category": "activation",
+      "tags": [
+        "activate",
+        "listen_start",
+        "short"
+      ],
+      "file": "gesture_wake_tight.ogg",
+      "duration_ms": 272,
+      "sha256": "f31f7e4cf0291b576a39f58c46869aaa9f539bf5ff0ba905b87039dd19d7199c",
+      "decoded_sha256": "afd1eb265fb4435a06c5052d8628e9c8434e355b92fe6a4fa2e42a92436a0219",
+      "decoded_peak_dbfs": -14.93,
+      "wav_sha256": "0a9bb3d32fbb5b5f6f923dc8d9dd4e9b5da31501501809c2687672ce69bf7068"
+    },
+    {
+      "id": "key_alpaca_enter",
+      "label": "Key Alpaca Enter",
+      "category": "keyboard",
+      "tags": [
+        "tap",
+        "key",
+        "mechanical",
+        "short"
+      ],
+      "file": "key_alpaca_enter.ogg",
+      "duration_ms": 257,
+      "sha256": "22f9953ed4be0e0fc75411a31676de4cad62d6404def276baa72fb4f81fdcb81",
+      "decoded_sha256": "777cc18531169d41b75b3f6d4fbe25b9e81956d57c23b70613f9162abb0657bb",
+      "decoded_peak_dbfs": -14.95,
+      "wav_sha256": "2d97b535b6518ae047a5e31c8bd67713946eb4f0daa6803028f4ecc9fb36a7cd"
+    },
+    {
+      "id": "key_alpaca_key",
+      "label": "Key Alpaca Key",
+      "category": "keyboard",
+      "tags": [
+        "tap",
+        "key",
+        "mechanical",
+        "short"
+      ],
+      "file": "key_alpaca_key.ogg",
+      "duration_ms": 257,
+      "sha256": "d49ad15d0aeed852c1fb4575e1c33f67e4ad5eac6ff59648d77050f533b4b51a",
+      "decoded_sha256": "25c86fe25a609107ea6f7dfc413fb09dc2fad88f487ff92fa9d2449bd0476387",
+      "decoded_peak_dbfs": -16.31,
+      "wav_sha256": "b42f60067469bc3b0ce8fab2ca7058dd84394384091c16eb43b9667e702f1ce9"
+    },
+    {
+      "id": "key_blackink_enter",
+      "label": "Key Blackink Enter",
+      "category": "keyboard",
+      "tags": [
+        "tap",
+        "key",
+        "mechanical",
+        "short"
+      ],
+      "file": "key_blackink_enter.ogg",
+      "duration_ms": 257,
+      "sha256": "39339892721db5af731abf5a74e50b337d493926f78fb8805a60633e31e34841",
+      "decoded_sha256": "e45a6214ab5c55817880d60a7cbef65c46b81578ab7e57497998c644fae3214e",
+      "decoded_peak_dbfs": -14.94,
+      "wav_sha256": "834bf6692cc68517db87f1a967fc6a0441f4718d7936ea8991116a63b1ad8807"
+    },
+    {
+      "id": "key_blackink_key",
+      "label": "Key Blackink Key",
+      "category": "keyboard",
+      "tags": [
+        "tap",
+        "key",
+        "mechanical",
+        "short"
+      ],
+      "file": "key_blackink_key.ogg",
+      "duration_ms": 257,
+      "sha256": "a3d04f8ae02a327cfde01c096e21d6dd5370e4eee0a539875143902fbd3c562e",
+      "decoded_sha256": "663a7d66d89f083beb2ca8933c27c9b7bad2ad16b05c5898bdc1d819f16570ed",
+      "decoded_peak_dbfs": -14.96,
+      "wav_sha256": "9f9b6245bbf05f3b2f76cb09cb601da06c8959ca9ffd338cb8d1966057eba328"
+    },
+    {
+      "id": "key_boxnavy_enter",
+      "label": "Key Boxnavy Enter",
+      "category": "keyboard",
+      "tags": [
+        "tap",
+        "key",
+        "mechanical",
+        "short"
+      ],
+      "file": "key_boxnavy_enter.ogg",
+      "duration_ms": 257,
+      "sha256": "a2435420e0618587e960b9ee269609d94fa0e32e203f763784f3bb70720937af",
+      "decoded_sha256": "2e6595ce4f60483e73e87770026f03d699f97230672e6fee0bcf0e670365ff25",
+      "decoded_peak_dbfs": -15.6,
+      "wav_sha256": "a5e46ee208532dd0959d88d2dac2bdb6b89fadc9d90c17bf091762b259cc5e05"
+    },
+    {
+      "id": "key_boxnavy_key",
+      "label": "Key Boxnavy Key",
+      "category": "keyboard",
+      "tags": [
+        "tap",
+        "key",
+        "mechanical",
+        "short"
+      ],
+      "file": "key_boxnavy_key.ogg",
+      "duration_ms": 257,
+      "sha256": "0debcf5ebbca289f72cb2cb7a90c49ac2426b020152a4b6326d55cab17be0b64",
+      "decoded_sha256": "87e22ce2677ce8d3cee1104613708f8a5a1ae2f299fb2bb488a928108acc37cf",
+      "decoded_peak_dbfs": -15.27,
+      "wav_sha256": "7b846adf321b48c06920049b9bdc61539ef1d4b01bad437e7455df06d4ec08fd"
+    },
+    {
+      "id": "key_cream_enter",
+      "label": "Key Cream Enter",
+      "category": "keyboard",
+      "tags": [
+        "tap",
+        "key",
+        "mechanical",
+        "short"
+      ],
+      "file": "key_cream_enter.ogg",
+      "duration_ms": 257,
+      "sha256": "83db0e5368fbed439e4ce6465f1a311c89ca3e2cf8b0140275b7a5e2187c8f17",
+      "decoded_sha256": "915f749b3354c76205f8e496186e73914b743cf9a481bdca8443d21d690f948e",
+      "decoded_peak_dbfs": -15.19,
+      "wav_sha256": "0aae3dd9dc022cc1a6988cb22fbdceeb286fe61e8c86ca43004b2320b42547b0"
+    },
+    {
+      "id": "key_cream_key",
+      "label": "Key Cream Key",
+      "category": "keyboard",
+      "tags": [
+        "tap",
+        "key",
+        "mechanical",
+        "short"
+      ],
+      "file": "key_cream_key.ogg",
+      "duration_ms": 257,
+      "sha256": "9b29399e7d221376720272e442715b84e140045a3eda2d8bc6bf611c290cfd18",
+      "decoded_sha256": "8add96d94866e46ea89be53d8581cde810253751b15754d640939952f3318e8a",
+      "decoded_peak_dbfs": -14.39,
+      "wav_sha256": "a6d4305466eaa1b60e944518bb77b500a46ba616db22d6d1730dff2ecd8c40e3"
+    },
+    {
+      "id": "key_holypanda_enter",
+      "label": "Key Holypanda Enter",
+      "category": "keyboard",
+      "tags": [
+        "tap",
+        "key",
+        "mechanical",
+        "short"
+      ],
+      "file": "key_holypanda_enter.ogg",
+      "duration_ms": 257,
+      "sha256": "0814a55b793a47261fa93ad6b5a745210c518d594757fe8c630b14745eb1a947",
+      "decoded_sha256": "28d309cae487f404e5dd19ecbf75f0c45499c4959b0b90e1e22fb742ac82860e",
+      "decoded_peak_dbfs": -14.41,
+      "wav_sha256": "0e211e3ab5322e59be88d483d32f29ca85af06a15520175ac8578992246b3f5c"
+    },
+    {
+      "id": "key_holypanda_key",
+      "label": "Key Holypanda Key",
+      "category": "keyboard",
+      "tags": [
+        "tap",
+        "key",
+        "mechanical",
+        "short"
+      ],
+      "file": "key_holypanda_key.ogg",
+      "duration_ms": 257,
+      "sha256": "27a64db1e5c6e2ae808c70c0d7cb5e8aa8118daf3b0a83de522486f5bb8d1018",
+      "decoded_sha256": "be9d1835c6e3bc0bb928397eddb73249c134521e735a5ddd7a1ec84d9e976b5d",
+      "decoded_peak_dbfs": -15.65,
+      "wav_sha256": "15d77f0e9ce9071dd35b0e64ac771daa66669ed7c95f2b56be9ab469209a94f0"
+    },
+    {
+      "id": "key_laptop_scissor_enter",
+      "label": "Key Laptop Scissor Enter",
+      "category": "keyboard",
+      "tags": [
+        "tap",
+        "key",
+        "mechanical",
+        "short"
+      ],
+      "file": "key_laptop_scissor_enter.ogg",
+      "duration_ms": 257,
+      "sha256": "7996cd9e65f4d346387d0b001899bcb06969bd98ac57c293223cfd51d967235b",
+      "decoded_sha256": "a07d4bbb7cef1c0d93d07f7e7de774c7a0c8d5909cfc87ec9c66eb7a71edcc88",
+      "decoded_peak_dbfs": -14.91,
+      "wav_sha256": "069a53695a04a9865ef81cec30a010ba3c7e382530da9cb26c37d3e77668ff21"
+    },
+    {
+      "id": "key_laptop_scissor_key",
+      "label": "Key Laptop Scissor Key",
+      "category": "keyboard",
+      "tags": [
+        "tap",
+        "key",
+        "mechanical",
+        "short"
+      ],
+      "file": "key_laptop_scissor_key.ogg",
+      "duration_ms": 257,
+      "sha256": "2d8ca55cccd4e89ab9876556eaa1fdda01fa2b75aabe5b04bc19dc0afe6724d9",
+      "decoded_sha256": "9939fc019ff1699eb25074f150e393392520ae102c7f732f68fed69f3d41773c",
+      "decoded_peak_dbfs": -14.85,
+      "wav_sha256": "3210bcfed4484966e485b058d5e53950546427627ae261f7c8a23b10b3ba8a87"
+    },
+    {
+      "id": "key_mxblue_ks_enter",
+      "label": "Key Mxblue Ks Enter",
+      "category": "keyboard",
+      "tags": [
+        "tap",
+        "key",
+        "mechanical",
+        "short"
+      ],
+      "file": "key_mxblue_ks_enter.ogg",
+      "duration_ms": 257,
+      "sha256": "0da9f6c1cd4b0c569f212f4d1ba783a8e7fdde65554a952cc5b50d88a5de569c",
+      "decoded_sha256": "1278c4c89165bdef21f43530a9954df3b494c5ffbbd170abdecd2a5dbc36561d",
+      "decoded_peak_dbfs": -15.19,
+      "wav_sha256": "d51a09d886915ac4e03493c18c04bf4de7b9aab34917f51c92d1f1b38aca903c"
+    },
+    {
+      "id": "key_mxblue_ks_key",
+      "label": "Key Mxblue Ks Key",
+      "category": "keyboard",
+      "tags": [
+        "tap",
+        "key",
+        "mechanical",
+        "short"
+      ],
+      "file": "key_mxblue_ks_key.ogg",
+      "duration_ms": 257,
+      "sha256": "b2a2037c40ae4b474e934deecef9bc29764a81fdeb0a5f95cb7a8e1c2fb61730",
+      "decoded_sha256": "4e8d9b8a9fc05cb0556c0ac38bce8b8e6fcb227651fd3c889be113e3c344767b",
+      "decoded_peak_dbfs": -15.18,
+      "wav_sha256": "6f276a4f3800880d6f6488fc1ad9138a21a000e219538eb7b3e4aae23c0d438a"
+    },
+    {
+      "id": "key_mxbrown_enter",
+      "label": "Key Mxbrown Enter",
+      "category": "keyboard",
+      "tags": [
+        "tap",
+        "key",
+        "mechanical",
+        "short"
+      ],
+      "file": "key_mxbrown_enter.ogg",
+      "duration_ms": 257,
+      "sha256": "4469ed806cd91480ef5a0bcd1753c1675e24122da84aff213780275bfbd2a471",
+      "decoded_sha256": "c6e3b1fc99d5410c59cd753e738eb49b640cebce609b9434a95000320be22404",
+      "decoded_peak_dbfs": -15.51,
+      "wav_sha256": "fed97589a8b2a025c9f1e4ac838d4a4293276cb7b3e93cd743b59c99b48aa417"
+    },
+    {
+      "id": "key_mxbrown_key",
+      "label": "Key Mxbrown Key",
+      "category": "keyboard",
+      "tags": [
+        "tap",
+        "key",
+        "mechanical",
+        "short"
+      ],
+      "file": "key_mxbrown_key.ogg",
+      "duration_ms": 257,
+      "sha256": "fdff1283379af4b5f00e2693253e7bfd2e6989f1769f98b6ed2ced8b788aa094",
+      "decoded_sha256": "b44c9b16f171366566b64b3ecd956cdadd3dc058976230a07fb778a8926347a7",
+      "decoded_peak_dbfs": -15.4,
+      "wav_sha256": "7a86362c896c7eba07c0c60ce738afa9d84c9625ecd5eba39b6d43fb6aa5d8c8"
+    },
+    {
+      "id": "key_sfxkit_kb_enter",
+      "label": "Key Sfxkit Kb Enter",
+      "category": "keyboard",
+      "tags": [
+        "tap",
+        "key",
+        "mechanical",
+        "short"
+      ],
+      "file": "key_sfxkit_kb_enter.ogg",
+      "duration_ms": 257,
+      "sha256": "f05fe9d0a45c335c45daedabba03b569fd986bec264413f32b1a33ae30b190a0",
+      "decoded_sha256": "68f81dfb5982039da9d33b41e11d0fbb9b1ca3ec2fdab951666201b48d25ed70",
+      "decoded_peak_dbfs": -14.62,
+      "wav_sha256": "9a8cd0e3ca1fef4ca62b99fef4589c1b6ebfc6491b2ef954616f723561f5e438"
+    },
+    {
+      "id": "key_sfxkit_kb_key",
+      "label": "Key Sfxkit Kb Key",
+      "category": "keyboard",
+      "tags": [
+        "tap",
+        "key",
+        "mechanical",
+        "short"
+      ],
+      "file": "key_sfxkit_kb_key.ogg",
+      "duration_ms": 257,
+      "sha256": "bcaf9c46254dcf08555d066f7643c50067bab94c4ffcccf464d4d460fe646e61",
+      "decoded_sha256": "39e46ef6cb6b8071f88a0cab5d8499b4167fb211d85a17036f50204874fbe1e4",
+      "decoded_peak_dbfs": -13.9,
+      "wav_sha256": "043bc1f3dac7810e3d3525511679d0fa5267915313705d775b6581d1394a9886"
+    },
+    {
+      "id": "key_topre_enter",
+      "label": "Key Topre Enter",
+      "category": "keyboard",
+      "tags": [
+        "tap",
+        "key",
+        "mechanical",
+        "short"
+      ],
+      "file": "key_topre_enter.ogg",
+      "duration_ms": 257,
+      "sha256": "cc77a7f7a8f23ec1403aba91bf4531bae340ca61bd8782bfa0d5788930739cba",
+      "decoded_sha256": "c543938bbf9ad516167b2558d4b15e236c043d9134495a494126c6cbc0d51779",
+      "decoded_peak_dbfs": -14.8,
+      "wav_sha256": "e6414b10d2885f0a2f91719afbb7929ffe4e22939921f6bfaeebc261af454b57"
+    },
+    {
+      "id": "key_topre_key",
+      "label": "Key Topre Key",
+      "category": "keyboard",
+      "tags": [
+        "tap",
+        "key",
+        "mechanical",
+        "short"
+      ],
+      "file": "key_topre_key.ogg",
+      "duration_ms": 257,
+      "sha256": "4d29e2da1561a76f51a66ea6936dd6d7ce08b1baeb9dc5cc67b165ee60674fb1",
+      "decoded_sha256": "77015af13284e5f972978ad22bd9c4c9260ac152123a42741ca35363f4b6a64c",
+      "decoded_peak_dbfs": -14.14,
+      "wav_sha256": "301d4d81ad2553b18b8355a03a0bc55d5dede0490aa85dc6a2d75a52250cbf25"
+    },
+    {
+      "id": "motion_air_airy",
+      "label": "Motion Air Airy",
+      "category": "motion",
+      "tags": [
+        "navigation",
+        "open",
+        "close",
+        "short"
+      ],
+      "file": "motion_air_airy.ogg",
+      "duration_ms": 367,
+      "sha256": "aa91fc14e3032efb02c24fd0f45cf4bc2283642b79efafa05443a1c3c2772b03",
+      "decoded_sha256": "29f306016fde868ff49b3611d6fa5c921c95b878f6fd865ee22568771daaadc5",
+      "decoded_peak_dbfs": -14.43,
+      "wav_sha256": "c62e84acb0b0afc84561f47f91e911d5de29646426e14efa8d0ec0481ea783f3"
+    },
+    {
+      "id": "motion_air_compact",
+      "label": "Motion Air Compact",
+      "category": "motion",
+      "tags": [
+        "navigation",
+        "open",
+        "close",
+        "short"
+      ],
+      "file": "motion_air_compact.ogg",
+      "duration_ms": 289,
+      "sha256": "e0cbb6fd9f94bd7aa9fd50077451133e59fe32142b79252c24e97b90b6a245f1",
+      "decoded_sha256": "461e76629c760a6e2d3ba0fbb1f7874c78bcd36b5cebf3fb7f2e87516821b006",
+      "decoded_peak_dbfs": -14.52,
+      "wav_sha256": "39971429f64d3eeecd76b4c1a5522676042c5b391ef31f1da510c48f8d163779"
+    },
+    {
+      "id": "motion_air_micro",
+      "label": "Motion Air Micro",
+      "category": "motion",
+      "tags": [
+        "navigation",
+        "open",
+        "close",
+        "short"
+      ],
+      "file": "motion_air_micro.ogg",
+      "duration_ms": 202,
+      "sha256": "d1dad29845718f0a502969bc7bb12bbf0c44efce67be0c4db50d570e51d4cc31",
+      "decoded_sha256": "392a9756e82be7a765165320edb2d61a81e03a95da7a0d011e0affba394fbfdb",
+      "decoded_peak_dbfs": -14.57,
+      "wav_sha256": "c91bc03b4f759600f572b2c08c07edae00180787f4818ac3cbc1458c856ee942"
+    },
+    {
+      "id": "motion_glass_airy",
+      "label": "Motion Glass Airy",
+      "category": "motion",
+      "tags": [
+        "navigation",
+        "open",
+        "close",
+        "short"
+      ],
+      "file": "motion_glass_airy.ogg",
+      "duration_ms": 367,
+      "sha256": "def1243650ee8f2442e032b342d912c17c32aff4355346adbbbfe2947f8b3c87",
+      "decoded_sha256": "168e1cf3ee48b6fd552fa485f480733a8efbdf06a851a5ba49f610e8a7e73363",
+      "decoded_peak_dbfs": -15.73,
+      "wav_sha256": "e4d11a60a31fc071f9a9f1e7aa563680ecfc206103acab0bdb673adcadd5c5c7"
+    },
+    {
+      "id": "motion_glass_compact",
+      "label": "Motion Glass Compact",
+      "category": "motion",
+      "tags": [
+        "navigation",
+        "open",
+        "close",
+        "short"
+      ],
+      "file": "motion_glass_compact.ogg",
+      "duration_ms": 267,
+      "sha256": "8e7b0206fabf813e57e486ba982a3181452d6a3d472444eaef019be9a166aba2",
+      "decoded_sha256": "108d60e4b84ac507581293ef810722ce2b5463c14a5e05e6e50ec6f021fde97c",
+      "decoded_peak_dbfs": -14.64,
+      "wav_sha256": "cb086955bdc63a026f9bebb217e193860e7aeb3639ec7dd368cff1e97e49fb9b"
+    },
+    {
+      "id": "motion_glass_micro",
+      "label": "Motion Glass Micro",
+      "category": "motion",
+      "tags": [
+        "navigation",
+        "open",
+        "close",
+        "short"
+      ],
+      "file": "motion_glass_micro.ogg",
+      "duration_ms": 202,
+      "sha256": "98daa7fed9567687579fd1a8e507605956df555a7cf02a6f7a8787054194f4bb",
+      "decoded_sha256": "439b158d3a886c44cddac111bafdbe2b76a513d3444c866180701d4590ae8f7b",
+      "decoded_peak_dbfs": -14.83,
+      "wav_sha256": "2bab8713206280f389d76a6e45e02515ee629cd5eba1307bca80e3f404faf035"
+    },
+    {
+      "id": "motion_reverse_airy",
+      "label": "Motion Reverse Airy",
+      "category": "motion",
+      "tags": [
+        "navigation",
+        "open",
+        "close",
+        "short"
+      ],
+      "file": "motion_reverse_airy.ogg",
+      "duration_ms": 367,
+      "sha256": "ff483b3ff67154e9be9147e292fb138bda6d97398158996518feae70c80d8a2e",
+      "decoded_sha256": "cbac1bf6d4761501b8afaca6b0037fba2b188e850d4ae4281927674ed2e1d1a6",
+      "decoded_peak_dbfs": -14.34,
+      "wav_sha256": "03536ae5f8be7697450774344f74e094c09587cd7a7eed7b71c731263b52a3d8"
+    },
+    {
+      "id": "motion_reverse_compact",
+      "label": "Motion Reverse Compact",
+      "category": "motion",
+      "tags": [
+        "navigation",
+        "open",
+        "close",
+        "short"
+      ],
+      "file": "motion_reverse_compact.ogg",
+      "duration_ms": 267,
+      "sha256": "758b6741d7bec1567ff65b8186661e9dd1029af396152c38b406cd61f382113d",
+      "decoded_sha256": "7101c9dff7f3ff698a69b96bc48ad6fb5b4aa34c80165fdf137e74401e933df9",
+      "decoded_peak_dbfs": -14.75,
+      "wav_sha256": "d6c736fb8d291af4cf9978fc5edbbe7cfa4771a12fb2bf609872ea4d298f0f8e"
+    },
+    {
+      "id": "motion_reverse_micro",
+      "label": "Motion Reverse Micro",
+      "category": "motion",
+      "tags": [
+        "navigation",
+        "open",
+        "close",
+        "short"
+      ],
+      "file": "motion_reverse_micro.ogg",
+      "duration_ms": 202,
+      "sha256": "c4d44fb543b0a8e315c4c69ae203c196ae9e333ac9111a840948d810239096dd",
+      "decoded_sha256": "49c9f777773b6b431b4f579779590e83c47ffc800cb794cc21cf634b2f2c8e87",
+      "decoded_peak_dbfs": -14.62,
+      "wav_sha256": "7cacecf155bc82158b70c781481efa7defd2e7d64e0e450cbc4b0948495b3ea8"
+    },
+    {
+      "id": "motion_silk_airy",
+      "label": "Motion Silk Airy",
+      "category": "motion",
+      "tags": [
+        "navigation",
+        "open",
+        "close",
+        "short"
+      ],
+      "file": "motion_silk_airy.ogg",
+      "duration_ms": 367,
+      "sha256": "8d6c32d0401b2e846f4f04e555cdd75badc38c2bfe6c14cb241e87147429d3af",
+      "decoded_sha256": "2a584ae93a6f22f378598cfb9790c43ff70724c03cb20d1a8f2a4a83a4276ad6",
+      "decoded_peak_dbfs": -14.68,
+      "wav_sha256": "b404bc9a333159274b0b52c73068f6250f7205a6aac105a6fb889b4f9a16bc1d"
+    },
+    {
+      "id": "motion_silk_compact",
+      "label": "Motion Silk Compact",
+      "category": "motion",
+      "tags": [
+        "navigation",
+        "open",
+        "close",
+        "short"
+      ],
+      "file": "motion_silk_compact.ogg",
+      "duration_ms": 267,
+      "sha256": "45fb90d799b2c28d32517111489db3869e4c8fae01f3d6df50dc20b0e00e025d",
+      "decoded_sha256": "ff81f934c7b5b461f30185a7d914ca1b80771b435f9759e08be053df347c62b6",
+      "decoded_peak_dbfs": -14.81,
+      "wav_sha256": "33470539f37724ca02c33ceeec4031ff3be4011e97d59f70a5bf17da1eeea7be"
+    },
+    {
+      "id": "motion_silk_micro",
+      "label": "Motion Silk Micro",
+      "category": "motion",
+      "tags": [
+        "navigation",
+        "open",
+        "close",
+        "short"
+      ],
+      "file": "motion_silk_micro.ogg",
+      "duration_ms": 225,
+      "sha256": "92232136b0cf40080a5ead9fd3ef3e7ba1a466600f4f7aa52fdac87b8f5c7a71",
+      "decoded_sha256": "f35f4a9a2a3c84e1371c6cee04327265141f7d84abb144586fb92b49496019a7",
+      "decoded_peak_dbfs": -14.28,
+      "wav_sha256": "0e0402130f17f24e3093bcf57521645ecce04a47ab4276b63433da8bf4e11488"
+    },
+    {
+      "id": "motion_swipe_airy",
+      "label": "Motion Swipe Airy",
+      "category": "motion",
+      "tags": [
+        "navigation",
+        "open",
+        "close",
+        "short"
+      ],
+      "file": "motion_swipe_airy.ogg",
+      "duration_ms": 367,
+      "sha256": "c41c0ce0caf6dd7fd64a5aa3d98e9bd6bb04fd9f362d8d0cba98ebe7d64249ff",
+      "decoded_sha256": "dde561fef629324ae2fb37b2006a2703a109122ccd926160f89d643ddedf52cd",
+      "decoded_peak_dbfs": -15.48,
+      "wav_sha256": "77ed8127050efc45fde5de9890d2e00e9f745c380d77b108611765706c95bd0d"
+    },
+    {
+      "id": "motion_swipe_compact",
+      "label": "Motion Swipe Compact",
+      "category": "motion",
+      "tags": [
+        "navigation",
+        "open",
+        "close",
+        "short"
+      ],
+      "file": "motion_swipe_compact.ogg",
+      "duration_ms": 289,
+      "sha256": "bc92c410fad3718d2402169f5c975db2697898d2cb91fa39f75c3bd2960476c2",
+      "decoded_sha256": "ff59712dcadb2ed89e428b3961adf6c65c0f3219a98280cac62f5298b8315e5e",
+      "decoded_peak_dbfs": -14.7,
+      "wav_sha256": "5fe25491a032efc7065eb615b9049bfbd2a94fefb8e3130eb3f53695c81aaa14"
+    },
+    {
+      "id": "motion_swipe_micro",
+      "label": "Motion Swipe Micro",
+      "category": "motion",
+      "tags": [
+        "navigation",
+        "open",
+        "close",
+        "short"
+      ],
+      "file": "motion_swipe_micro.ogg",
+      "duration_ms": 202,
+      "sha256": "4d6199751be179fd9a00e5729ed306fb72035f09e8b111a63cea7e3b04330b0f",
+      "decoded_sha256": "dc8fc8174b8adbd7e0be3defac78307c795c099e0e07b2cc981ebf64ff24d649",
+      "decoded_peak_dbfs": -14.56,
+      "wav_sha256": "609f42e8da4a01fca1b83b15049a04b4340eee1a9b4a2cf42e0d7772ad3cb865"
+    },
+    {
+      "id": "motion_zip_airy",
+      "label": "Motion Zip Airy",
+      "category": "motion",
+      "tags": [
+        "navigation",
+        "open",
+        "close",
+        "short"
+      ],
+      "file": "motion_zip_airy.ogg",
+      "duration_ms": 367,
+      "sha256": "809df51c946cd145f18abe1fe66a88f49b711a6109d7556f961e44ca3cce2e98",
+      "decoded_sha256": "670360dfad77a101b7b36c46b369db990956aeff4b41ed30a3e873697c1be595",
+      "decoded_peak_dbfs": -14.62,
+      "wav_sha256": "8b00c798cffffd7bde1486f015b00833efa9516f9245c5505254587ecd174613"
+    },
+    {
+      "id": "motion_zip_compact",
+      "label": "Motion Zip Compact",
+      "category": "motion",
+      "tags": [
+        "navigation",
+        "open",
+        "close",
+        "short"
+      ],
+      "file": "motion_zip_compact.ogg",
+      "duration_ms": 289,
+      "sha256": "65769bb3cfa3a46b6374c26c29d21d3dd86f81e2bcd3ac9a7bfccace6cbb8870",
+      "decoded_sha256": "47644188744080f67e732282fe13d965a46ca1c0a58155689863cd01ddbd2496",
+      "decoded_peak_dbfs": -14.89,
+      "wav_sha256": "9592cd7af8fffdcf57652bc1e3277549122bfbaa7242df9a94fb4207f73d8491"
+    },
+    {
+      "id": "motion_zip_micro",
+      "label": "Motion Zip Micro",
+      "category": "motion",
+      "tags": [
+        "navigation",
+        "open",
+        "close",
+        "short"
+      ],
+      "file": "motion_zip_micro.ogg",
+      "duration_ms": 202,
+      "sha256": "699e907724dc99e234c7162d2b48f88530a92d9e6dddc0c6784822635e4b06f4",
+      "decoded_sha256": "86f61187f69898e3c85826830267134fd8f28bf978ecba3c4b35a7ae2e3f60e0",
+      "decoded_peak_dbfs": -14.9,
+      "wav_sha256": "7dc7bcf46b50ba3e0eeab778e63a6d933794671bb6057718d76fdb564fbc3413"
+    },
+    {
+      "id": "tap_bubble_dense",
+      "label": "Tap Bubble Dense",
+      "category": "tap",
+      "tags": [
+        "tap",
+        "touch",
+        "selection",
+        "short"
+      ],
+      "file": "tap_bubble_dense.ogg",
+      "duration_ms": 188,
+      "sha256": "9f3693d3e0092b31164bb4a24030a3ac7fc15b9f38c4a8aceb34f738d83a939f",
+      "decoded_sha256": "5a60e216ae69885eb9cdf292960690fe19fd16ed91e5cb802cb55dcde207d61c",
+      "decoded_peak_dbfs": -14.44,
+      "wav_sha256": "18b284dfb6b6b9c10fa6c8498e72eebe605907877f62ef469ecb7ded1d71e3b4"
+    },
+    {
+      "id": "tap_bubble_light",
+      "label": "Tap Bubble Light",
+      "category": "tap",
+      "tags": [
+        "tap",
+        "touch",
+        "selection",
+        "short"
+      ],
+      "file": "tap_bubble_light.ogg",
+      "duration_ms": 153,
+      "sha256": "bcdfe433d60e0064b1ceb3494ee1165a0676dbd54d8a567a3198a7da9da65be3",
+      "decoded_sha256": "56d30eae80ce46c7e8b3ebd7ac444dc4b6de6917372d6d254316db42b5577d8f",
+      "decoded_peak_dbfs": -14.9,
+      "wav_sha256": "001928f48d1ce8168bcbad67aac88ae6ffaf16a7ce3824c0c78da2a230a7f2eb"
+    },
+    {
+      "id": "tap_bubble_pin",
+      "label": "Tap Bubble Pin",
+      "category": "tap",
+      "tags": [
+        "tap",
+        "touch",
+        "selection",
+        "short"
+      ],
+      "file": "tap_bubble_pin.ogg",
+      "duration_ms": 136,
+      "sha256": "a544237d2917c3bc3919e1223549e36a90834b14ec3028783fdd189c914fbb63",
+      "decoded_sha256": "68aeec8f3c5f55870814a9bc0c4648aa9e4c3ec7290e82a0224b0f846d01aad7",
+      "decoded_peak_dbfs": -14.62,
+      "wav_sha256": "19a8ff890a79446acbd88d712cd98918a826519d31f5016ff2f0dd198b8b5202"
+    },
+    {
+      "id": "tap_bubble_soft",
+      "label": "Tap Bubble Soft",
+      "category": "tap",
+      "tags": [
+        "tap",
+        "touch",
+        "selection",
+        "short"
+      ],
+      "file": "tap_bubble_soft.ogg",
+      "duration_ms": 181,
+      "sha256": "02be8dfe32ba3c7017de455db56e5795cbeb697b2ecfb544c4e87458182dfbd8",
+      "decoded_sha256": "ac83914aeeff939ca5cb6256263cf3790bf5457259c716f7477823171ae5f69b",
+      "decoded_peak_dbfs": -14.49,
+      "wav_sha256": "dfce2890fa3ae7bc6bc9ac49d3d94d083bbe62bec3628895223ad5cb4faf1b1b"
+    },
+    {
+      "id": "tap_click_dense",
+      "label": "Tap Click Dense",
+      "category": "tap",
+      "tags": [
+        "tap",
+        "touch",
+        "selection",
+        "short"
+      ],
+      "file": "tap_click_dense.ogg",
+      "duration_ms": 120,
+      "sha256": "1440f1b4663bbd60d9a67f6ad16e2b3cadf6f674d15c71e7314fe55ab6d0bda6",
+      "decoded_sha256": "1501dba805f50cbbe253999b6d21446f74e8a8e0dd09a5aa75e2b18600c10c50",
+      "decoded_peak_dbfs": -15.4,
+      "wav_sha256": "da43b5e0b3a989b8c96a49a31474d479759cb3a9e3d2020a822eaad4d13dd9eb"
+    },
+    {
+      "id": "tap_click_light",
+      "label": "Tap Click Light",
+      "category": "tap",
+      "tags": [
+        "tap",
+        "touch",
+        "selection",
+        "short"
+      ],
+      "file": "tap_click_light.ogg",
+      "duration_ms": 116,
+      "sha256": "23b0b8e20b8eeabf85dc06b04ff768deb8f701c0b6a8c6e5ff847eb1b6447660",
+      "decoded_sha256": "ead500b780f39593fb3b934770727f586310eba353f99ef1f8759ded3b49174e",
+      "decoded_peak_dbfs": -14.78,
+      "wav_sha256": "59edf77853c72733f8aa2748353d530e2e5706141e41b3418c3b096f596899d2"
+    },
+    {
+      "id": "tap_click_pin",
+      "label": "Tap Click Pin",
+      "category": "tap",
+      "tags": [
+        "tap",
+        "touch",
+        "selection",
+        "short"
+      ],
+      "file": "tap_click_pin.ogg",
+      "duration_ms": 111,
+      "sha256": "12ea9668309e964837c1ccf8041c88024e5300b9170b11ac3ebef07bf40c6f58",
+      "decoded_sha256": "d2444eb037d2c087435911d021e346e7c7ecb43bdbede76a9a639a1d3710ccbb",
+      "decoded_peak_dbfs": -14.74,
+      "wav_sha256": "3c434632c62c49065130127e54f94673894e52c8da570c19a2a1e3e27c64dfb7"
+    },
+    {
+      "id": "tap_click_soft",
+      "label": "Tap Click Soft",
+      "category": "tap",
+      "tags": [
+        "tap",
+        "touch",
+        "selection",
+        "short"
+      ],
+      "file": "tap_click_soft.ogg",
+      "duration_ms": 126,
+      "sha256": "36d082fb84caff0d0ef9de862d2f0010afe5ba33d97519efa354d1a018005d0e",
+      "decoded_sha256": "918e2a5498dfbe0f5359808b3ebf5768d91accc6c193dcfa200a4343de754510",
+      "decoded_peak_dbfs": -14.82,
+      "wav_sha256": "0d1c30c62cdd129ce59997e5b20bf06fd2b315ad2f0404116a2ff4e94219b406"
+    },
+    {
+      "id": "tap_detent_dense",
+      "label": "Tap Detent Dense",
+      "category": "tap",
+      "tags": [
+        "tap",
+        "touch",
+        "selection",
+        "short"
+      ],
+      "file": "tap_detent_dense.ogg",
+      "duration_ms": 112,
+      "sha256": "f34c0d181ba5bff8a8d0f96715945c1f663c81225e5fcc9bc848b919492c47f3",
+      "decoded_sha256": "db2ac1185b1564a886ac846540d93207dd7270237ade7dd55ed9a1089fa99b50",
+      "decoded_peak_dbfs": -15.11,
+      "wav_sha256": "3c8126a9ab3de460406a92c3942fe0ec5a0b0534a2dbb9104f0fa09dc7a8e754"
+    },
+    {
+      "id": "tap_detent_light",
+      "label": "Tap Detent Light",
+      "category": "tap",
+      "tags": [
+        "tap",
+        "touch",
+        "selection",
+        "short"
+      ],
+      "file": "tap_detent_light.ogg",
+      "duration_ms": 109,
+      "sha256": "30a42dd3ecf4c29247d6a573a3356fd9649cfe6fdfeec3f4d8a9acd4b9978445",
+      "decoded_sha256": "c87551ea22c702df5b5b40e6514d0a8fca0e3464b4ae0299c955db9c930ff0fb",
+      "decoded_peak_dbfs": -14.97,
+      "wav_sha256": "79fab8462bfa63795c04b7886b680168391428d3b1923c1a1ebe035cec7d99b3"
+    },
+    {
+      "id": "tap_detent_pin",
+      "label": "Tap Detent Pin",
+      "category": "tap",
+      "tags": [
+        "tap",
+        "touch",
+        "selection",
+        "short"
+      ],
+      "file": "tap_detent_pin.ogg",
+      "duration_ms": 106,
+      "sha256": "d1ecd53f5da60d756977b9ead6d2b78c56b00a835e183dc5fa03480c47800816",
+      "decoded_sha256": "115705d4c92cfe7998069103d3dfc00a83f38d648c167ee662ce6f67892975dd",
+      "decoded_peak_dbfs": -15.04,
+      "wav_sha256": "4fc03620d228eb4f0bfea5eb0d4effad34720e8457305307addcc085e0fda4bd"
+    },
+    {
+      "id": "tap_detent_soft",
+      "label": "Tap Detent Soft",
+      "category": "tap",
+      "tags": [
+        "tap",
+        "touch",
+        "selection",
+        "short"
+      ],
+      "file": "tap_detent_soft.ogg",
+      "duration_ms": 115,
+      "sha256": "e873aeca767a84e1c612a3f339b023f2d95db01b201f72944a86d294fb3e063c",
+      "decoded_sha256": "35e3bc68625d395a01b54930b707312ff47437fe268cae75e77d9f9d8defa2e4",
+      "decoded_peak_dbfs": -14.97,
+      "wav_sha256": "8b4892671afe344aae3ce089729cc4dc7b35ddf828a9bdd3b634f61ff5379893"
+    },
+    {
+      "id": "tap_felt_dense",
+      "label": "Tap Felt Dense",
+      "category": "tap",
+      "tags": [
+        "tap",
+        "touch",
+        "selection",
+        "short"
+      ],
+      "file": "tap_felt_dense.ogg",
+      "duration_ms": 202,
+      "sha256": "8790b83d5c558c8a82a9980bb2fab169420ea45f487edbe865c44cf0fd79aa99",
+      "decoded_sha256": "9ac12bbaccfc9bf971077819d75374a85d7a5b2a9d2c6526fbf65d1d92b053fa",
+      "decoded_peak_dbfs": -14.57,
+      "wav_sha256": "83213e7a25e2a9ffe11c8e3c87ca6a13e70c8a40db86e5e8a586bdb3e04e868d"
+    },
+    {
+      "id": "tap_felt_light",
+      "label": "Tap Felt Light",
+      "category": "tap",
+      "tags": [
+        "tap",
+        "touch",
+        "selection",
+        "short"
+      ],
+      "file": "tap_felt_light.ogg",
+      "duration_ms": 182,
+      "sha256": "7bb9c777bc663a7303c1e7b533178070dea5f1e39cefdcfac475066a28fc66eb",
+      "decoded_sha256": "e2e8ef2ef3e8817d6f09edc50766721b816a08a95bf2b996378149a935beedd0",
+      "decoded_peak_dbfs": -14.41,
+      "wav_sha256": "7aa241e4e1e341bd82679014ce4399eb58c1c8f663d2c4666b61b9b9a0783d6c"
+    },
+    {
+      "id": "tap_felt_pin",
+      "label": "Tap Felt Pin",
+      "category": "tap",
+      "tags": [
+        "tap",
+        "touch",
+        "selection",
+        "short"
+      ],
+      "file": "tap_felt_pin.ogg",
+      "duration_ms": 157,
+      "sha256": "8ce37be8f14164fbf3050393b1e7f4fbec61a6c26f0b65286f5d3c413dfa4c02",
+      "decoded_sha256": "2ed358b31ad3ac8fbef6fef18cab6a4fb0c357f5ce51829220ec072ab0ba1a5c",
+      "decoded_peak_dbfs": -14.5,
+      "wav_sha256": "6fea46c257015c94df548c342f13861e248a96c1acd9e17672b188b0eb61698f"
+    },
+    {
+      "id": "tap_felt_soft",
+      "label": "Tap Felt Soft",
+      "category": "tap",
+      "tags": [
+        "tap",
+        "touch",
+        "selection",
+        "short"
+      ],
+      "file": "tap_felt_soft.ogg",
+      "duration_ms": 225,
+      "sha256": "86e3b13108b13f7ec7406036fb60bcecc2de8b9e8eafae449314f1747e892160",
+      "decoded_sha256": "d5317e70158c7dd5253d8a85621efd34105c3bb5b407a18af1d906e025cf137e",
+      "decoded_peak_dbfs": -14.52,
+      "wav_sha256": "98925e4919338adc9da04486eb1646919f773443c9dd83e7bc8d69acc651804a"
+    },
+    {
+      "id": "tap_glass_dense",
+      "label": "Tap Glass Dense",
+      "category": "tap",
+      "tags": [
+        "tap",
+        "touch",
+        "selection",
+        "short"
+      ],
+      "file": "tap_glass_dense.ogg",
+      "duration_ms": 265,
+      "sha256": "e4db6e76fe6f9629a8f97559b5cb885d329bb4f1cfab284c902e9153d5ea2393",
+      "decoded_sha256": "f7be12c8575fa2b60668a627f10be678d9336bc9a17f334c0e2cc17e0ae046ec",
+      "decoded_peak_dbfs": -14.35,
+      "wav_sha256": "c210143a4898d915738d2bb967dff17c0c9cb413570122e2877c7a55fe511280"
+    },
+    {
+      "id": "tap_glass_light",
+      "label": "Tap Glass Light",
+      "category": "tap",
+      "tags": [
+        "tap",
+        "touch",
+        "selection",
+        "short"
+      ],
+      "file": "tap_glass_light.ogg",
+      "duration_ms": 233,
+      "sha256": "95e0d2c89964cc3fad01be0bc96fd5aaeb4b5f4ed81105039d88df0df04b9884",
+      "decoded_sha256": "1a19b5e35f00c9ed2aa807ded258fcee5298f94c0578b8778c9fc29baa37361e",
+      "decoded_peak_dbfs": -15.51,
+      "wav_sha256": "675195f206a77a2a7600d9ecd54d58207a0b0cd019c3e5e16a9ce7fff1daef2c"
+    },
+    {
+      "id": "tap_glass_pin",
+      "label": "Tap Glass Pin",
+      "category": "tap",
+      "tags": [
+        "tap",
+        "touch",
+        "selection",
+        "short"
+      ],
+      "file": "tap_glass_pin.ogg",
+      "duration_ms": 193,
+      "sha256": "5212fb5baca9a1cadc46d35b1800bf83ac4372d5aabe942b188b229be0323657",
+      "decoded_sha256": "7be2a41b186a8a6c53813c5f9572f41d14475d6b90c9ca1696a029636d7fcfb8",
+      "decoded_peak_dbfs": -14.53,
+      "wav_sha256": "9afd776ab07d85ff4a731c45600f95c1024f6fbf71db7674c170b23950189ef9"
+    },
+    {
+      "id": "tap_glass_soft",
+      "label": "Tap Glass Soft",
+      "category": "tap",
+      "tags": [
+        "tap",
+        "touch",
+        "selection",
+        "short"
+      ],
+      "file": "tap_glass_soft.ogg",
+      "duration_ms": 302,
+      "sha256": "d368d7422de4a3359408f455f97c3cc54deb2ae1eba8c5f082bc3c07500a3401",
+      "decoded_sha256": "4e12c5f3985801659a0b2ed7fb7610222e79b66374a6b4ae8b875ea2dc4e45f7",
+      "decoded_peak_dbfs": -14.72,
+      "wav_sha256": "23f9e7d0c747b3e4834b061e9f1b857050ae362ce872ed2d99b7d9f6acf101ca"
+    },
+    {
+      "id": "tap_metal_dense",
+      "label": "Tap Metal Dense",
+      "category": "tap",
+      "tags": [
+        "tap",
+        "touch",
+        "selection",
+        "short"
+      ],
+      "file": "tap_metal_dense.ogg",
+      "duration_ms": 223,
+      "sha256": "79e1f5af4283d012f28554626dd336070d520bb786a565ea49afcc76f5b2f17e",
+      "decoded_sha256": "93033b212c7b8f53cf032c2b0301860718368d9c18f29c5ab253ef276b2f3c2b",
+      "decoded_peak_dbfs": -15.11,
+      "wav_sha256": "bb96a932523022f218c1b3c5d859dd1c5b1b53bc4aa2d46bd57b83d2da8e24ee"
+    },
+    {
+      "id": "tap_metal_light",
+      "label": "Tap Metal Light",
+      "category": "tap",
+      "tags": [
+        "tap",
+        "touch",
+        "selection",
+        "short"
+      ],
+      "file": "tap_metal_light.ogg",
+      "duration_ms": 199,
+      "sha256": "cb1e4de18326965951b2a7607cdeff1da6febd3813ebc1b6a6d131bf89f17236",
+      "decoded_sha256": "db318e6a5eee7185ddda222a3a08abc37f2b2f99f7db894b4f783ce218f86ff8",
+      "decoded_peak_dbfs": -14.9,
+      "wav_sha256": "f6c705a487ab8b02734519f5723733807d459467734ed50fe884080e418e1ac0"
+    },
+    {
+      "id": "tap_metal_pin",
+      "label": "Tap Metal Pin",
+      "category": "tap",
+      "tags": [
+        "tap",
+        "touch",
+        "selection",
+        "short"
+      ],
+      "file": "tap_metal_pin.ogg",
+      "duration_ms": 169,
+      "sha256": "9fc65770f06a218729721b53cc4d97e5b13700b146adbde4806326d60f7b1fb6",
+      "decoded_sha256": "367c9376bae9372e99ef36633f4d9feccbe182affccfa3f81b59a0a29639b402",
+      "decoded_peak_dbfs": -14.95,
+      "wav_sha256": "75f27e35b43eacb9c0efd334ef1cc9f79a81c2955095732e5cc9def852128bc7"
+    },
+    {
+      "id": "tap_metal_soft",
+      "label": "Tap Metal Soft",
+      "category": "tap",
+      "tags": [
+        "tap",
+        "touch",
+        "selection",
+        "short"
+      ],
+      "file": "tap_metal_soft.ogg",
+      "duration_ms": 273,
+      "sha256": "dd4031942433ebfdf88fd1c3a464298bcb77de8c8904fd8a2ec62b376104aed3",
+      "decoded_sha256": "f9d37dec0ae3bded1ed7f455c177cebacbd848264c55fe6af908b15a6c9b1827",
+      "decoded_peak_dbfs": -14.88,
+      "wav_sha256": "62a4d80de7a53ecb361e1b18b18277bba28495b1bf8540c824131eaf35d55436"
+    },
+    {
+      "id": "tap_pop_in_dense",
+      "label": "Tap Pop In Dense",
+      "category": "tap",
+      "tags": [
+        "tap",
+        "touch",
+        "selection",
+        "short"
+      ],
+      "file": "tap_pop_in_dense.ogg",
+      "duration_ms": 146,
+      "sha256": "44ec8accfc9fcaf4b24a8b05a24380b6670dba581e814befc646960e94483fb4",
+      "decoded_sha256": "9536323fcfd05d967b0f54b3006f6eada61860c2180040c3078f25a66e8f94af",
+      "decoded_peak_dbfs": -14.43,
+      "wav_sha256": "70706e93f5df77149f156ee5fc0d94979d5a47f95af515c9f0731fa110cc26d3"
+    },
+    {
+      "id": "tap_pop_in_light",
+      "label": "Tap Pop In Light",
+      "category": "tap",
+      "tags": [
+        "tap",
+        "touch",
+        "selection",
+        "short"
+      ],
+      "file": "tap_pop_in_light.ogg",
+      "duration_ms": 136,
+      "sha256": "d628036f500cc2a24751113e7d3b6214746cfc27d04d0eb0395d1f3c5f831b21",
+      "decoded_sha256": "93e8f474ad20dac39ab2dbadcd7fc30ec0871a234a076180b886d0019dedbf27",
+      "decoded_peak_dbfs": -14.86,
+      "wav_sha256": "f4f9fe6cb41a05e2b64500e9aeb201acad5690cc1885b5ead799c8728a9f13ad"
+    },
+    {
+      "id": "tap_pop_in_pin",
+      "label": "Tap Pop In Pin",
+      "category": "tap",
+      "tags": [
+        "tap",
+        "touch",
+        "selection",
+        "short"
+      ],
+      "file": "tap_pop_in_pin.ogg",
+      "duration_ms": 125,
+      "sha256": "e95a2671195f74b111b1590ea71750e5073e9a5a481dbfd69cbc092e55a22516",
+      "decoded_sha256": "8f54f361fc4c2a20ad1310635e17078daecd0687e7a74229f79a8d0ca8dfae64",
+      "decoded_peak_dbfs": -14.8,
+      "wav_sha256": "5fa06ad74d4573083da567fe20581ec3e02c5cc381ffd3b7fac70e8872542d81"
+    },
+    {
+      "id": "tap_pop_in_soft",
+      "label": "Tap Pop In Soft",
+      "category": "tap",
+      "tags": [
+        "tap",
+        "touch",
+        "selection",
+        "short"
+      ],
+      "file": "tap_pop_in_soft.ogg",
+      "duration_ms": 156,
+      "sha256": "3b35a645b61fb23b8936ac61f61da6a8002a9d4a7b1fa51ebd322431ffe590b0",
+      "decoded_sha256": "2fe9a7d3384318736c605c521d0449fe2ac7b7e5929c0ee5374d7f2a6aa6222d",
+      "decoded_peak_dbfs": -14.43,
+      "wav_sha256": "17804f494797f00912fbf6af9f2dc0064d4450b3c6ac1f3e37faddc731e5af36"
+    },
+    {
+      "id": "tap_pop_out_dense",
+      "label": "Tap Pop Out Dense",
+      "category": "tap",
+      "tags": [
+        "tap",
+        "touch",
+        "selection",
+        "short"
+      ],
+      "file": "tap_pop_out_dense.ogg",
+      "duration_ms": 167,
+      "sha256": "8f9d9f00b25f77c03c2ec85d00670edcca5081f144d943c27472debed1cb0c06",
+      "decoded_sha256": "182663fa8418a498217506851cc2a69cce7c6e5c01bdbf22d9ec089dbdd21c88",
+      "decoded_peak_dbfs": -14.43,
+      "wav_sha256": "697f84ec9aa828da6464cccdbe5b1e94e70a964bcc628189a113305d7685d35f"
+    },
+    {
+      "id": "tap_pop_out_light",
+      "label": "Tap Pop Out Light",
+      "category": "tap",
+      "tags": [
+        "tap",
+        "touch",
+        "selection",
+        "short"
+      ],
+      "file": "tap_pop_out_light.ogg",
+      "duration_ms": 136,
+      "sha256": "4c5f1591e6355bd562f559f96923f5dd0bf9f88a0f48cefb15c83d7655335830",
+      "decoded_sha256": "73fff7a4289ca6acd3cda4b6fff63310f92235901f30b2bb36984f6d88cc81b2",
+      "decoded_peak_dbfs": -15.05,
+      "wav_sha256": "121802b3862af05d42c5c65577ec0b754e07047d941224202c7ea4b08f5023c6"
+    },
+    {
+      "id": "tap_pop_out_pin",
+      "label": "Tap Pop Out Pin",
+      "category": "tap",
+      "tags": [
+        "tap",
+        "touch",
+        "selection",
+        "short"
+      ],
+      "file": "tap_pop_out_pin.ogg",
+      "duration_ms": 124,
+      "sha256": "da074de5a4277ccf77a45ea680bb426ce854e30ecdddd6c789fc00ab80044869",
+      "decoded_sha256": "44e2f01dc7d12ba9964bb20c3e0b8f1b50eff98d4d0a96057ee84d2eb0a39321",
+      "decoded_peak_dbfs": -14.81,
+      "wav_sha256": "cf87578e14f50490a2292c7dbbf877add6db4ef0ce74a6ed5273b5e1d36b3ee6"
+    },
+    {
+      "id": "tap_pop_out_soft",
+      "label": "Tap Pop Out Soft",
+      "category": "tap",
+      "tags": [
+        "tap",
+        "touch",
+        "selection",
+        "short"
+      ],
+      "file": "tap_pop_out_soft.ogg",
+      "duration_ms": 155,
+      "sha256": "74fa8ea3508de144316998a20fc02359482ddfbc4a72ef63c6118c49113bb2a2",
+      "decoded_sha256": "b2fb3d150e430153001391464b06d3239717a68a2fe7ee71c3ce059307a4aec0",
+      "decoded_peak_dbfs": -14.78,
+      "wav_sha256": "ea3440d1c9dbb0aeb06cec467ba3e9b71ba6809483985294de88b2c1efbdcd05"
+    },
+    {
+      "id": "tap_shutter_dense",
+      "label": "Tap Shutter Dense",
+      "category": "tap",
+      "tags": [
+        "tap",
+        "touch",
+        "selection",
+        "short"
+      ],
+      "file": "tap_shutter_dense.ogg",
+      "duration_ms": 160,
+      "sha256": "0add6e3f022857cc53855b97cfcde725705829358aa5233bcc2950961fbeaa1d",
+      "decoded_sha256": "dccccf3f09a408dbca6a5eede486a40925f8d9cd676b554885b99a8a6ba54b93",
+      "decoded_peak_dbfs": -14.71,
+      "wav_sha256": "073ffe712686eb37a969b0653e8a66c680c3de61a933fbf102f76d814854a0ce"
+    },
+    {
+      "id": "tap_shutter_light",
+      "label": "Tap Shutter Light",
+      "category": "tap",
+      "tags": [
+        "tap",
+        "touch",
+        "selection",
+        "short"
+      ],
+      "file": "tap_shutter_light.ogg",
+      "duration_ms": 148,
+      "sha256": "da7687587752bf73a6cee341e6b331ccdbf409b23b71d177f41f0df69df0d18a",
+      "decoded_sha256": "5eaea60cc46b52a9bec6b358c32a8e8bead8c72641a3787a3cbb441cf5997033",
+      "decoded_peak_dbfs": -14.57,
+      "wav_sha256": "0e0c78b5fe3e0370de681ad5d9c7b80b9000586ff95ece1b10b69ffb543a3a1f"
+    },
+    {
+      "id": "tap_shutter_pin",
+      "label": "Tap Shutter Pin",
+      "category": "tap",
+      "tags": [
+        "tap",
+        "touch",
+        "selection",
+        "short"
+      ],
+      "file": "tap_shutter_pin.ogg",
+      "duration_ms": 133,
+      "sha256": "59bb4a4900a5753d5790af11e262d6f3b9843a330779166091538563b2e04c75",
+      "decoded_sha256": "19029b179ae192e571d7606c89e65c8f7ecaa1fc37d1b13a0adf51ee609b25a9",
+      "decoded_peak_dbfs": -15.06,
+      "wav_sha256": "bc58cae61b437e52616b39bd79dc980a5646339a673448cd5b83ed71da34e6b1"
+    },
+    {
+      "id": "tap_shutter_soft",
+      "label": "Tap Shutter Soft",
+      "category": "tap",
+      "tags": [
+        "tap",
+        "touch",
+        "selection",
+        "short"
+      ],
+      "file": "tap_shutter_soft.ogg",
+      "duration_ms": 174,
+      "sha256": "422e1567386237dff24aa2d3e31258f0c91fe5dba74924376f21bd4bab028ffb",
+      "decoded_sha256": "9b92fbfd152cfa85c31df2683d7dc1630131a3b9478b6ace1860441117e75003",
+      "decoded_peak_dbfs": -15.16,
+      "wav_sha256": "7cde2dfa19e4f31f217b37c3ef33e09e1af01b19a072a817bbd7c099edd9f793"
+    },
+    {
+      "id": "tap_tab_dense",
+      "label": "Tap Tab Dense",
+      "category": "tap",
+      "tags": [
+        "tap",
+        "touch",
+        "selection",
+        "short"
+      ],
+      "file": "tap_tab_dense.ogg",
+      "duration_ms": 155,
+      "sha256": "c09c009737a21fb32faae83e3081f18c0f83fba0f0354ce3f5d56df1345ba065",
+      "decoded_sha256": "30e548980e7a2c2f4d32df3a5d786bc5ef590fe8621caf3b355093b47aab5001",
+      "decoded_peak_dbfs": -12.26,
+      "wav_sha256": "50ddcba45fb3464c6d6c7381f3a830e258069a8a012d754bec13daf20531ca71"
+    },
+    {
+      "id": "tap_tab_light",
+      "label": "Tap Tab Light",
+      "category": "tap",
+      "tags": [
+        "tap",
+        "touch",
+        "selection",
+        "short"
+      ],
+      "file": "tap_tab_light.ogg",
+      "duration_ms": 144,
+      "sha256": "0d81a2b100ac250b65d7df33ffdc80b693f92479d41980d23b2812e4eecbf62e",
+      "decoded_sha256": "f23dce2380f41124073babb010fa1b957be1d7f576ed493dc0561750da5e26ab",
+      "decoded_peak_dbfs": -13.49,
+      "wav_sha256": "db398d016817e64e3a6dedce09c3d679c44cdb706967ac9baed189ce3dc866f1"
+    },
+    {
+      "id": "tap_tab_pin",
+      "label": "Tap Tab Pin",
+      "category": "tap",
+      "tags": [
+        "tap",
+        "touch",
+        "selection",
+        "short"
+      ],
+      "file": "tap_tab_pin.ogg",
+      "duration_ms": 130,
+      "sha256": "829766f76290eebb1d1a5ed8e83c26b6509cb57b6900354fefed67def9d5b53e",
+      "decoded_sha256": "083789f14706432c910346a21e30fc23c88fa0b848cec9f42a6b72756f7e0a9f",
+      "decoded_peak_dbfs": -14.32,
+      "wav_sha256": "b12e796c192ee9b5cb2e8f517bd0853b1e743ef013b81c4285285f3c19cc944b"
+    },
+    {
+      "id": "tap_tab_soft",
+      "label": "Tap Tab Soft",
+      "category": "tap",
+      "tags": [
+        "tap",
+        "touch",
+        "selection",
+        "short"
+      ],
+      "file": "tap_tab_soft.ogg",
+      "duration_ms": 168,
+      "sha256": "c540151cd94b33db0a8ef4c71d5030e1cbe7c70bdc3a24f6b58c319f7cf5da67",
+      "decoded_sha256": "02a9c46926441f89a557a84e8994a355cdf05145babd8fa15c846b838391f1e0",
+      "decoded_peak_dbfs": -15.89,
+      "wav_sha256": "1341376e6ab14efeef314476ede46c80d37a565990cb1da64afb60346552c44c"
+    },
+    {
+      "id": "tap_thock_dense",
+      "label": "Tap Thock Dense",
+      "category": "tap",
+      "tags": [
+        "tap",
+        "touch",
+        "selection",
+        "short"
+      ],
+      "file": "tap_thock_dense.ogg",
+      "duration_ms": 192,
+      "sha256": "9e1ebb03a0c40c1b7fd00663719637d616c97f6fe53038431c7fece4175f1b17",
+      "decoded_sha256": "3901ae9f093c8f4a855161f183f3f09a8de1a6d2254d16fe4682c7b809757021",
+      "decoded_peak_dbfs": -10.92,
+      "wav_sha256": "c3a7bdef7d50acbb1a0bd464759e27e9f012f5336969e18caacbcfe22a79caec"
+    },
+    {
+      "id": "tap_thock_light",
+      "label": "Tap Thock Light",
+      "category": "tap",
+      "tags": [
+        "tap",
+        "touch",
+        "selection",
+        "short"
+      ],
+      "file": "tap_thock_light.ogg",
+      "duration_ms": 174,
+      "sha256": "753c6cc7cdeeff9ef2529a017d75cf025a436b66ae5ba3b7d66dca2e4baacf08",
+      "decoded_sha256": "e74af01342454545dcefe23882c0546e2789c5eb622f8964741641368c7eec51",
+      "decoded_peak_dbfs": -15.15,
+      "wav_sha256": "4aa18f1c49c89b499cd29992144b2df6f21eb89c4fe4eff32297d9aa18e7972a"
+    },
+    {
+      "id": "tap_thock_pin",
+      "label": "Tap Thock Pin",
+      "category": "tap",
+      "tags": [
+        "tap",
+        "touch",
+        "selection",
+        "short"
+      ],
+      "file": "tap_thock_pin.ogg",
+      "duration_ms": 151,
+      "sha256": "51e6359859d6ac9a9f886e328ffa044e9d7bbaf0ddcefce7992fd7db0438cf4a",
+      "decoded_sha256": "9c375c6a2caced8ddb6e3e8ee5356a95265cc63cfe7007b6c207031041ce904a",
+      "decoded_peak_dbfs": -13.53,
+      "wav_sha256": "f514f9c0f3112e2fd4cea4bb7b9cd439ac7b79a810e9e3b09fe6c448235e443d"
+    },
+    {
+      "id": "tap_thock_soft",
+      "label": "Tap Thock Soft",
+      "category": "tap",
+      "tags": [
+        "tap",
+        "touch",
+        "selection",
+        "short"
+      ],
+      "file": "tap_thock_soft.ogg",
+      "duration_ms": 213,
+      "sha256": "8030b7c27c8a1809689b692177ead8f572e13cfdee9ccfa7efb123324e6ea7f7",
+      "decoded_sha256": "2401db91f44a5786030c6186de4cd3bb499d365c6dad43842b1e406b6683bfd2",
+      "decoded_peak_dbfs": -15.43,
+      "wav_sha256": "8773723caa993a34452ce8b153aec625ad8bf2f68bb15de56a3aa4697752525f"
+    },
+    {
+      "id": "tap_wood_dense",
+      "label": "Tap Wood Dense",
+      "category": "tap",
+      "tags": [
+        "tap",
+        "touch",
+        "selection",
+        "short"
+      ],
+      "file": "tap_wood_dense.ogg",
+      "duration_ms": 213,
+      "sha256": "3a5a1c7a2ec27c3168f075d71c7af72f9bbe7ab1fd601bf2be080b0998235092",
+      "decoded_sha256": "744db57eb4856bf839c6013a6693f0a5d97a835c12e1cddfb3b911cc80b3a08f",
+      "decoded_peak_dbfs": -14.47,
+      "wav_sha256": "8ef44eb4eb30f3f3343d8920da5410de2fd0c3aa98ce6e744cdca69a0a836104"
+    },
+    {
+      "id": "tap_wood_light",
+      "label": "Tap Wood Light",
+      "category": "tap",
+      "tags": [
+        "tap",
+        "touch",
+        "selection",
+        "short"
+      ],
+      "file": "tap_wood_light.ogg",
+      "duration_ms": 191,
+      "sha256": "2ee7db10cb53c6586494bf52aca0d595658b6f020af25b57577208e12acff622",
+      "decoded_sha256": "d8fd4e6b898c223cf05956c5708fbec821d33a03154b2cbc554d1936c57c76d4",
+      "decoded_peak_dbfs": -14.5,
+      "wav_sha256": "93162de803801a2138a518901c30e2f1a60603ee4bffe79e372498391fbd05d1"
+    },
+    {
+      "id": "tap_wood_pin",
+      "label": "Tap Wood Pin",
+      "category": "tap",
+      "tags": [
+        "tap",
+        "touch",
+        "selection",
+        "short"
+      ],
+      "file": "tap_wood_pin.ogg",
+      "duration_ms": 163,
+      "sha256": "272c31f45f298d71e9387dd2915c50861db7dfb2dab5db4ae6a6515b304d5770",
+      "decoded_sha256": "48e84d75244f25a250729b2fa0130d68731a9a526bd2cb44979349c15802e1ab",
+      "decoded_peak_dbfs": -14.31,
+      "wav_sha256": "370c2b895ee4d357a737c0ee97047322734da4bff5e960de1826c4aae3001ed3"
+    },
+    {
+      "id": "tap_wood_soft",
+      "label": "Tap Wood Soft",
+      "category": "tap",
+      "tags": [
+        "tap",
+        "touch",
+        "selection",
+        "short"
+      ],
+      "file": "tap_wood_soft.ogg",
+      "duration_ms": 238,
+      "sha256": "9fe8c38062ce37fa1abdfc2d29fed10dfab076cce6b6188b234819e9da179b05",
+      "decoded_sha256": "f28e26574eb082e2680a3702d13c8082fff7d472edcbd2a95af99049e210c3d2",
+      "decoded_peak_dbfs": -14.43,
+      "wav_sha256": "d6175d0b0b828cbe4f4f8f550d8fcce750e2bb081dc7e9c965857916bb3c4bfb"
+    }
+  ],
+  "packs": {
+    "quiet": {
+      "ui_tap": "ui_click",
+      "menu_open": "paper_slide",
+      "arm": "toggle_on",
+      "disarm": "toggle_off",
+      "listen_start": "pop_in",
+      "listen_stop": "pop_out",
+      "choice": "detent",
+      "acknowledge": "glass_tap",
+      "error": "soft_thud",
+      "cancel": "small_pop"
+    },
+    "ruby": {
+      "ui_tap": "glass_tap",
+      "menu_open": "glass_sweep",
+      "arm": "power_up",
+      "disarm": "power_down",
+      "listen_start": "toggle_on",
+      "listen_stop": "pop_out",
+      "choice": "single_drip",
+      "acknowledge": "pop_bubble",
+      "error": "soft_thud",
+      "cancel": "reverse_whoosh"
+    },
+    "mechanical": {
+      "ui_tap": "wood_tap",
+      "menu_open": "tab_switch",
+      "arm": "lock_latch",
+      "disarm": "toggle_off",
+      "listen_start": "toggle_on",
+      "listen_stop": "toggle_off",
+      "choice": "detent",
+      "acknowledge": "bgrep_thock",
+      "error": "metal_tap",
+      "cancel": "pop_out"
+    },
+    "off": {}
+  },
+  "palette_revision": "expanded-1",
+  "audio_format": "ogg-vorbis-mono-48000",
+  "base_clip_count": 35,
+  "new_clip_count": 155
+}

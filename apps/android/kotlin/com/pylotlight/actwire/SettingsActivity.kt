@@ -69,6 +69,12 @@ class SettingsActivity : Activity() {
         mediaStatus = RubyUi.text(this, MediaAttenuationStatus.text, 13, RubyUi.secondary)
         RubyUi.add(sound, mediaStatus, 8)
         RubyUi.add(body, sound, 8)
+        val cues=RubyUi.button(this,"Sound feedback ›")
+        RubyUi.add(body,cues,12)
+        cues.setOnClickListener {
+            CueAudio.play(this,CueEvent.MENU_OPEN)
+            startActivity(Intent(this,SoundSettingsActivity::class.java))
+        }
         val preference = MediaPreferences.get(this)
         mediaSwitch.isChecked = preference.enabled
         mediaLevel.progress = preference.safePercent
