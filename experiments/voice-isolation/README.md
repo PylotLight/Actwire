@@ -49,6 +49,36 @@ recorded/replayed voices. Chunk compute time excludes algorithm buffering and
 ASR/VAD/command dispatch. No audio, voiceprint, model binaries or dependencies are
 bundled in Actwire.
 
+## End-to-end recognition on controlled competing speech
+
+Using the same BloodASR/VAD native engine and two different flite voices as
+[the baseline noise test](../../docs/SPEECH_NOISE_BENCHMARK.md), enroll on a
+separate synthetic sentence from the intended voice, then apply the streaming
+filter to the same mixed signals before ASR. No action was taken. Reproduce after
+building the Linux ASR as in the linked document:
+
+```sh
+python tools/test-competing-speech.py /tmp/actwire-linux-asr --voxlock /tmp/actwire-voice-models
+```
+
+| Input (intended = "Click next") | Baseline BloodASR | VoxLock → BloodASR |
+|---|---|---|
+| Intended alone | Click next. | Click next. |
+| Rival alone ("Open calculator") | The open calculator. | No final |
+| Rival +10 dB target/rival | I'll help you later. | Click next. |
+| Rival 0 dB target/rival | Open calculator. | Click next. |
+| Rival −10 dB target/rival | The open calculator. | No final |
+| White noise +10 dB target/noise | Blank | What's next? |
+| White noise 0/−10 dB | Blank | Blank / no final |
+
+This is a tangible target-extraction improvement on a **single synthetic pairing**:
+the equal-volume wrong command becomes the intended command, and a competing
+voice alone yields no final. It is not a universal false-accept/false-reject
+guarantee, a human speaker accuracy estimate, a phone test, or evidence that
+generic noise handling is solved (the white-noise error is a counterexample).
+The actual APK keeps the lighter native controls; this is a reproducible
+candidate for a separately opt-in owner-voice mode.
+
 ## Integration gate
 
 1. Collect opt-in local clean enrollment (3–10 sec) and distinct held-out

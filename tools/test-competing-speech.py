@@ -8,7 +8,9 @@ import argparse
 import ctypes as c, pathlib, subprocess, struct, random, math, tempfile, shutil, os, time
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('folder', type=pathlib.Path, help='Linux BloodASR output directory')
-folder=parser.parse_args().folder.resolve()
+parser.add_argument('--voxlock', type=pathlib.Path, help='Optional pinned target-speaker models from experiments/voice-isolation/benchmark.py')
+params=parser.parse_args()
+folder=params.folder.resolve()
 lib=c.CDLL(str(folder/'libactwire_asr.so'))
 for name,args,result in [
 ('asr_prepare',[c.c_char_p,c.c_size_t,c.c_uint32,c.c_uint32],c.c_uint32),
@@ -38,6 +40,37 @@ cases=[('clean',primary),('rival only',rival)]
 for snr in [10,0,-10]:
     cases.append((f'noise {snr:+}dB',mix(primary,noise,snr)))
     cases.append((f'talker {snr:+}dB',mix(primary,rival,snr)))
+if params.voxlock is not None:
+    import hashlib
+    import sherpa_onnx
+    import numpy as np
+    from scipy.io import wavfile
+    expected = {
+        "voxlock_enroll.onnx": "850ed19ec52ff80421e4746b0028647f36ffba4997ab776b5180c49bd948f41e",
+        "voxlock_chunk_int8.onnx": "2d1716a0df324188ec43e134ec72ba22d8ae13a7f2ce3a976a81113db844a65a",
+    }
+    for name, digest in expected.items():
+        with (params.voxlock / name).open("rb") as model:
+            assert hashlib.file_digest(model, "sha256").hexdigest() == digest, name
+    # Separate enrollment phrase, same synthetic target voice; no user recording.
+    with tempfile.TemporaryDirectory() as td:
+        enroll=pathlib.Path(td)/"enroll.wav"
+        wavfile.write(enroll,16000,np.asarray(phrase("This voice is the target. I am reading a separate sentence to provide a clean enrollment sample.","slt"),dtype=np.int16))
+        config=sherpa_onnx.OnlineSpeechDenoiserConfig(model=sherpa_onnx.OfflineSpeechDenoiserModelConfig(
+            voxlock=sherpa_onnx.OfflineSpeechDenoiserVoxLockModelConfig(
+                enroll_model=str(params.voxlock/"voxlock_enroll.onnx"),
+                chunk_model=str(params.voxlock/"voxlock_chunk_int8.onnx"),voice_sample=str(enroll)),
+            num_threads=2,provider="cpu",debug=False))
+        assert config.validate()
+        for label,audio in list(cases):
+            engine=sherpa_onnx.OnlineSpeechDenoiser(config)
+            padded=np.asarray([0]*8000+audio+[0]*8000,dtype=np.float32)/32768
+            chunks=[]
+            for off in range(0,len(padded),512):
+                chunks.append(np.array(engine(padded[off:off+512],16000).samples,dtype=np.float32))
+            chunks.append(np.array(engine.flush().samples,dtype=np.float32))
+            denoised=(np.clip(np.concatenate(chunks),-1,32767/32768)*32768).astype(np.int16).tolist()
+            cases.append(("isolated "+label,denoised))
 assert lib.blood_thread_enter()==0
 try:
     with tempfile.TemporaryDirectory() as tmp:
