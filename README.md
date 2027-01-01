@@ -14,7 +14,7 @@ A lightweight, local-first voice control layer for Android and macOS. Open apps,
 [![Blood](https://img.shields.io/badge/native-Blood%200.0.28-A12B50?style=flat-square)](https://github.com/anomalyco/blood)
 [![License](https://img.shields.io/github/license/PylotLight/Actwire?style=flat-square)](LICENSE)
 
-[![Android APK](https://img.shields.io/badge/Download-Android%20v0.0.16-3DDC84?style=for-the-badge&logo=android&logoColor=black)](https://github.com/PylotLight/Actwire/releases/download/v0.0.16/Actwire-android-arm64.apk)
+[![Android APK](https://img.shields.io/badge/Download-Android%20v0.0.18-3DDC84?style=for-the-badge&logo=android&logoColor=black)](https://github.com/PylotLight/Actwire/releases/download/v0.0.18/Actwire-android-arm64.apk)
 [![Build Mac](https://img.shields.io/badge/Build-macOS-0A84FF?style=for-the-badge&logo=apple)](#macos)
 
 [Quick start](#quick-start) · [Experience](#the-experience) · [Commands](#what-you-can-say) · [How it works](#how-it-works) · [Privacy](#privacy) · [Status](#project-status)
@@ -31,7 +31,7 @@ Actwire is built around a small, unobtrusive ruby that lives above your apps. Ta
 
 The design is **small intelligence first**: realtime local speech recognition, native accessibility, and a compact deterministic matcher before considering a larger model. The Android app is the actively developed daily-use preview; macOS has its own native proof of concept on the shared Blood core.
 
-> **Development preview.** The current signed Android release is **[v0.0.16](https://github.com/PylotLight/Actwire/releases/tag/v0.0.16)**, built and verified by the manual release workflow. It supports in-place Komi updates using the same signing identity. Features below describe the current release and source; new device behavior still requires physical-phone validation. Real device behavior depends on the app, Android version, permissions and accessibility implementation. Actwire is not a universal automation or security guarantee.
+> **Development preview.** The current signed Android release is **[v0.0.18](https://github.com/PylotLight/Actwire/releases/tag/v0.0.18)**, built and verified by the manual release workflow. It supports in-place Komi updates using the same signing identity. Features below describe the current release and source; new device behavior still requires physical-phone validation. Real device behavior depends on the app, Android version, permissions and accessibility implementation. Actwire is not a universal automation or security guarantee.
 
 ## Quick start
 
@@ -39,7 +39,7 @@ The design is **small intelligence first**: realtime local speech recognition, n
 
 **Android 9+ · ARM64 · Vulkan 1.1** (Screen OCR requires Android 14+).
 
-1. Install the signed [v0.0.16 APK](https://github.com/PylotLight/Actwire/releases/download/v0.0.16/Actwire-android-arm64.apk) (or see [latest releases](https://github.com/PylotLight/Actwire/releases/latest)), or follow the repository in Komi and install/update there. The same signing identity is preserved across signed releases.
+1. Install the signed [v0.0.18 APK](https://github.com/PylotLight/Actwire/releases/download/v0.0.18/Actwire-android-arm64.apk) (or see [latest releases](https://github.com/PylotLight/Actwire/releases/latest)), or follow the repository in Komi and install/update there. The same signing identity is preserved across signed releases.
 2. Open Actwire and follow the first-run walkthrough. Grant microphone, notification and floating-control permissions. For app actions, enable **Actwire voice clicks** in Android Accessibility settings; the permission page reports when it is connected.
 3. **Enable floating control**, then tap the ruby to begin. Pause after each phrase. Tap again or say **Stop listening** to stop.
 4. Try **Open command test page** and say `Click Next`. The fixture increments a real receipt counter. This is a useful way to confirm that the microphone, recognition and accessibility path all work before trying another app.
@@ -138,7 +138,7 @@ If Android explicitly rejects a semantic navigation click, Actwire may attempt o
 - **[BloodASR](https://github.com/SaddexRnx/BloodASR)** — local streaming TinyASR, neural VAD, checksum-verified English model (~30 MB).
 - **Android** — narrow Kotlin/JNI platform host, Vulkan UI, microphone foreground service, native accessibility and optional local Tesseract OCR.
 - **macOS** — native AppKit/Metal host, AVFoundation microphone capture, Carbon shortcut and AX accessibility.
-- **Future intelligence** — the [Hematite experiment](experiments/hematite) proves a small Blood training loop; no learned production decision model or local LLM is required by the current app.
+- **Android goal hints** — “I want to keep reading” can suggest “Scroll down”. A [small local Blood classifier](docs/MODELS.md) suggests phrases for four goals. It cannot trigger actions. No LLM download is required.
 
 ## Privacy
 
@@ -153,13 +153,13 @@ If Android explicitly rejects a semantic navigation click, Actwire may attempt o
 
 | Area | Current status |
 | :--- | :--- |
-| **Android releases** | Signed v0.0.16 ARM64 preview published; build/signing checks passed. In-place GitHub Releases/Komi updates; latest changes awaiting phone testing. |
+| **Android releases** | Signed v0.0.18 ARM64 preview published; build/signing checks passed. In-place GitHub Releases/Komi updates; latest changes awaiting phone testing. |
 | **Android listener** | Live neural endpoint recognition, draggable ruby, edge glow, permission walkthrough, Quick Settings, armed lock suspension. Source and host regression checks passed; latest behavior needs phone verification. |
 | **Android commands** | App launch, navigation, numbered discovery, strong spoken matching, eligible dictation, bounded undo, map search, media keys and guarded selection. Individual app compatibility remains under test. |
 | **Android screen OCR** | Local English OCR on Android 14+, opt-in, explicit visual review. Device qualification ongoing. |
 | **Mac v0.5.2** | Separate native local-ASR/menu-bar/HUD PoC with live endpoints, fixture receipts, exact/semantic controls and browser navigation. Some author testing; full native device qualification remains open. |
 | **Native validation** | Linux BloodASR test audio produced real streaming partials and final text. Blood VM tests and Android Kotlin host regression suites exercise parsing, matching, safety, lifecycle, OCR policy, dock geometry and media grammar. They are not substitutes for OS/device integration tests. |
-| **Decision models** | Deterministic matcher in use. Hematite training and larger local model research remain experiments. |
+| **Decision models** | Deterministic matcher in use, plus Android goal hints that suggest — never execute — four spoken commands for abstract requests. Hematite training and larger local model research remain experiments. |
 | **Android Auto / Assist Probe** | Separate research and diagnostic prototype. Not a shipping in-car assistant or universal replacement for Google Assistant. |
 
 ### What is next

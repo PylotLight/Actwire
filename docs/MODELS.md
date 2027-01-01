@@ -1,5 +1,27 @@
 # Models and native training roadmap
 
+## Android goal hints
+
+The [Blood classifier](../pkg/core/goals.blood) compares a final utterance against 27 synthetic examples using token-set Dice similarity. It folds a few synonyms, rejects unfamiliar words, and requires a score of 75/100 and a 15-point lead over the next class. Scores measure overlap, not probability. No download, training service, saved speech or screen data is involved.
+
+Android calls it only in the generic unknown-command help branch. The separate JNI result can suggest “Show controls”, “Scroll down”, “Go back” or “Pause music”. The user still has to say the command. For example, “I want to keep reading” suggests “Scroll down”. The model has no screen context and can confuse requests with similar words. Keep its output out of the action dispatcher.
+
+Run from the repository root with Blood 0.0.29 and Bun.
+
+```sh
+blood build experiments/goals --release -o target/actwire-goals
+bun experiments/goals/evaluate.ts target/actwire-goals
+ACTWIRE_GOALS="What can I tap here?" target/actwire-goals
+```
+
+On 28 synthetic development cases, the first pass suggested 7 of 16 supported goals. After synonym and example tuning it suggested 12 correctly, missed 4 and declined all 12 negative cases. The [evaluation](../experiments/goals/evaluate.ts) measures the classifier alone, including example construction, excluding ASR, JNI and process startup. The prompts influenced tuning. Use fresh paraphrase families and ASR errors for a blind evaluation before drawing accuracy conclusions. See [Android smoke testing](../apps/android/README.md#headless-android-smoke-test-from-t3-code) for the on-device runner.
+
+### Next Android model comparison
+
+1. Compare the lexical baseline with a small supervised character n-gram linear classifier in Blood. Train offline, cap the vocabulary and measure false suggestions on negation, unrelated objects, compound requests and near-sounding ASR errors. Keep the same four labels and abstention.
+2. For requests that need context, benchmark [FunctionGemma 270M](https://ai.google.dev/gemma/docs/functiongemma) with [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM) as an optional local tool selector. At four bits per parameter, raw weights alone would be about 135 MB before runtime buffers and quantization metadata. Check model terms, compatible artifacts and target hardware first. No weights or runtime have been tested here.
+3. For a first multi-step task such as “find a cafe nearby”, let the planner propose a bounded map search with a place category. Validate the arguments, show the proposal and check the resulting screen before another step. Route selection and navigation start remain user decisions. Compare cold start, warm p95, peak memory and incorrect proposals on a physical phone before considering a larger d1 model.
+
 Do not put a general-purpose LLM in the hot path of a single tap. First ship deterministic actions with a bounded vocabulary. An action matcher can run in Blood with no big model loaded. Use the same observation, typed candidate and confidence contract on Android and Mac.
 
 ## Hematite: very relevant, but not yet PyTorch

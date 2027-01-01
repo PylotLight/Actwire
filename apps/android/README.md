@@ -19,6 +19,17 @@ adb shell am start -n com.pylotlight.actwire/.MainActivity
 
 Set `BLOOD=/path/to/blood` if it is not on PATH; `ANDROID_NDK_HOME` can override the default SDK subdirectory. Build script stages integrity-verified host files from the workspace lock (Blood v0.0.29, commit e81cbcb1b714fe58b5f7105029795fb684385674), then builds the separately loaded BloodASR library and bundles the SHA-256-verified English model and upstream notices. Building needs internet access for those pinned inputs; the installed app does not request INTERNET permission. It then links the UI shared library; aapt2, javac (upstream BloodView only), kotlinc (Actwire platform host), d8 (including kotlin-stdlib.jar) and apksigner package a locally signed development APK. The development signing key stays under ignored `build/`. Actwire platform integration is Kotlin; unchanged upstream BloodView/Accessibility/Editor Java sources are required by Blood's native Android host. JNI C is a thin ABI bridge. Kotlin stdlib is Apache-2.0. Build Tools 36.1.0 is required for a Kotlin 2.2-compatible D8 (at least 8.10.21). Upstream Blood and UI source are MIT-licensed (Copyright 2026 Anomaly); include the license notice when distributing upstream-derived binaries. No third-party host files are committed here.
 
+## Headless Android smoke test from T3 Code
+
+On Apple Silicon, keep the ARM64 emulator on the host. Use a local debug APK or pass the path to an APK exported from a HemVM build. The existing HemVM image supplies build tools. No nested virtualization or USB device is needed.
+
+```bash
+bash tools/android-emulator.sh setup
+bash tools/android-emulator.sh smoke apps/android/build/Actwire-dev.apk
+```
+
+Setup needs Google SDK repository access and accepted SDK licenses. It installs the emulator, platform tools and Google APIs API 35 ARM64 image and creates a dedicated AVD. Smoke uses a temporary read-only session on port 5580, checks the AVD name and ABI, launches Actwire, checks the foreground UI and process, and runs five separate Blood classifier probes. It stops the emulator on exit. Inspect the screenshot, UI XML, emulator log and classifier timings in `target/android-smoke/`. These checks leave microphone, accessibility and overlay permissions alone. Speech capture, the end-to-end hint UI and real device performance still need separate validation.
+
 ## Inspecting failures
 
 Open **View diagnostic log** in Settings after a failure. **Refresh** shows recent activity. **Clear** removes the saved history. Actwire keeps the latest 150 timestamped events in private app storage across restarts. Entries include capture attempts, Android audio errors, recognition failures, command categories, and selection outcomes. Standard entries exclude audio, spoken text, app and control labels, and raw exception messages; optional matching trace is separately opt-in.
