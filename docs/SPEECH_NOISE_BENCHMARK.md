@@ -1,5 +1,5 @@
 # Competing speech baseline (synthetic, single-channel)
- 
+
 Run on an x86-64 Linux host using the pinned local BloodASR engine:
 
 ```sh
@@ -20,7 +20,7 @@ arrays or actual human speakers. Signal-to-interferer ratio is RMS over complete
 zero-padded signals; gain is jointly limited to avoid intentional clipping.
 
 Observed 1 January 2027 in cloud Linux x86-64, Blood 0.0.29, pinned model:
- 
+
 | Synthetic input | Final transcript |
 |---|---|
 | Intended alone | Click next. |
