@@ -1,0 +1,19 @@
+namespace actwire.intent_eval
+
+// Explicit experiment executable, never invoked by Android/Mac host.
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let model = ShadowModel.new()
+        let batch = std.sys.Env.var("ACTWIRE_SHADOW_GOALS") ?? ""
+        for prompt in batch.split("\n") {
+            let start = std.sys.Clock.now()
+            let base = actwire.core.goal_hint(prompt)
+            let base_ns = std.sys.Clock.now() - start
+            let shadow_start = std.sys.Clock.now()
+            let s = shadow_score(model, prompt)
+            let shadow_ns = std.sys.Clock.now() - shadow_start
+            if (try std.sys.Stdio.write_out("${base}\t${s.label}\t${s.margin}\t${s.logits[0]}\t${s.logits[1]}\t${s.logits[2]}\t${s.logits[3]}\t${s.logits[4]}\t${base_ns}\t${shadow_ns}\n")).ok() is .None { return 1u8 }
+        }
+        0u8
+    }
+}

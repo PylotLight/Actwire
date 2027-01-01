@@ -1,0 +1,153 @@
+namespace actwire.intent_eval
+
+// SHADOW ONLY. No dispatch APIs, target identities, observations, or native hooks.
+// A result is not an authorization. Keep this package out of app dependencies.
+pub struct ShadowModel {
+    bias: Vec<i32>,
+    weights: Vec<i32>,
+}
+
+pub struct ShadowScore {
+    pub label: str,
+    pub margin: i32,
+    pub logits: Vec<i32>,
+    pub veto: bool,
+}
+
+pub fn ShadowModel.new() -> ShadowModel {
+    ShadowModel { bias: model_bias(), weights: model_weights() }
+}
+
+fn label_for(index: u64) -> str {
+    match index {
+        0u64 => "controls",
+        1u64 => "down",
+        2u64 => "back",
+        3u64 => "pause",
+        _ => "abstain"
+    }
+}
+
+// Reject malformed/non-English ASCII, internal punctuation, overlong phrases,
+// direct-target and common contradictory/compound/dictation/risky words.
+// This is intentionally conservative; it is NOT a production safety policy.
+fn shadow_veto(text: str) -> bool {
+    if text.len() == 0 || text.len() > 256 { return true }
+    let norm = actwire.core.normalize_label(text)
+    for i in 0..norm.len() {
+        let b = norm.byte(i)
+        if !(b >= 97u8 && b <= 122u8) && b != 32u8 && b != 39u8 { return true }
+    }
+    let words = norm.split(" ")
+    if words.len() < 2 || words.len() > 24 { return true }
+    let first = words[0]
+    if first == "click" || first == "tap" || first == "press" || first == "select" { return true }
+    for word in words {
+        for blocked in [
+            "no", "not", "never", "don't", "dont", "don", "cannot",
+            "can't", "cant", "won't", "wont", "except", "instead", "unless",
+            "if", "when", "maybe", "why", "how", "and", "or", "then", "but",
+            "type", "dictate", "dictation", "say", "write", "spell", "quote", "insert",
+            "send", "delete", "pay", "buy", "purchase", "call", "approve",
+            "install", "transfer", "recording", "password", "passwords"
+        ] { if word == blocked { return true } }
+    }
+    false
+}
+
+fn hash_bin(bytes: [u8], seed: u64) -> u64 {
+    let answer = seed
+    for b in bytes { answer = (answer * 131u64 + b.to_u64()) % MODEL_DIM }
+    answer
+}
+
+fn hash_features(text: str) -> Vec<u64> {
+    let out: Vec<u64> = []
+    if text.len() > 256 { return out }
+    let norm = actwire.core.normalize_label(text)
+    if norm.len() == 0 { return out }
+    let padded: Vec<u8> = [94u8]
+    for i in 0..norm.len() {
+        let b = norm.byte(i)
+        if b > 127u8 { return [] }
+        padded.push(b)
+    }
+    padded.push(36u8)
+    let bins = Vec.filled(MODEL_DIM, false)
+    for size in [2u64, 3u64, 4u64, 5u64] {
+        if padded.len() < size { continue }
+        for i in 0..padded.len()-size+1 {
+            bins[hash_bin(padded.view_of()[i..i+size], size)] = true
+        }
+    }
+    for word in norm.split(" ") {
+        let hash = 17u64
+        for i in 0..word.len() { hash = (hash * 131u64 + word.byte(i).to_u64()) % MODEL_DIM }
+        bins[hash] = true
+    }
+    for i in 0..MODEL_DIM {
+        if bins[i] { out.push(i) }
+    }
+    out
+}
+
+pub fn shadow_score(model: ShadowModel, text: str) -> ShadowScore {
+    let features = hash_features(text)
+    let logits = Vec.filled(5, 0i32)
+    if model.bias.len() != 5 || model.weights.len() != 5 * MODEL_DIM {
+        return ShadowScore { label: "abstain", margin: 0, logits, veto: true }
+    }
+    for k in 0..5u64 {
+        let sum = 0i32
+        for feature in features {
+            sum += model.weights[k*MODEL_DIM+feature]
+        }
+        logits[k] = model.bias[k] + if features.len() > 0 { MODEL_FEATURE_SCALE * sum / features.len().to_i32() } else { 0i32 }
+    }
+    // Stable first-index tie break, identical to training-side code.
+    let best = 0u64
+    let second = 1u64
+    if logits[second] > logits[best] { best = 1u64; second = 0u64 }
+    for k in 2..5u64 {
+        if logits[k] > logits[best] { second = best; best = k }
+        else if logits[k] > logits[second] { second = k }
+    }
+    let margin = logits[best] - logits[second]
+    let veto = shadow_veto(text)
+    let label = if veto || margin == 0 || margin < MODEL_MARGIN { "abstain" } else { label_for(best) }
+    ShadowScore { label, margin, logits, veto }
+}
+
+fn golden(model: ShadowModel, text: str, expected: str, baseline: str, logits: [i32], margin: i32) {
+    let score = shadow_score(model, text)
+    assert score.label == expected
+    assert score.margin == margin
+    for i in 0..5 { assert score.logits[i] == logits[i] }
+    assert actwire.core.goal_hint(text) == baseline
+}
+
+test "model rejects unsafe inputs even before considering margin" {
+    let model = ShadowModel.new()
+    for text in ["", "pause", "never pause music", "type go back",
+        "scroll down; pause", "send my message", "don't pause the music",
+        "go back and pause music", "pause 12 songs", "pausé music", "click pause music"] {
+        let s = shadow_score(model, text)
+        assert s.label == "abstain"
+        assert s.veto
+    }
+    assert shadow_score(model, "what can i tap here").veto == false
+    assert shadow_score(model, "please pause music!").veto == false
+    let oversized = "x"
+    for _ in 0..300 { oversized = "${oversized}x" }
+    assert shadow_score(model, oversized).label == "abstain"
+    assert shadow_score(model, oversized).veto
+}
+
+test "malformed model shape abstains without indexing" {
+    let bad = ShadowModel { bias: [], weights: [] }
+    let score = shadow_score(bad, "show options")
+    assert score.veto
+    assert score.label == "abstain"
+    assert score.margin == 0i32
+    assert score.logits.len() == 5
+}

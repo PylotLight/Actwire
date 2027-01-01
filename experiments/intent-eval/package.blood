@@ -1,0 +1,6 @@
+Package {
+    name: "actwire.intent_eval"
+    entry: "actwire.intent_eval.main"
+    caps: [.Clock, .Env, .Stdio]
+    deps: [Dep { name: "actwire.core" }]
+}

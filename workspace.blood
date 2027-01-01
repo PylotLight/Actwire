@@ -1,4 +1,4 @@
 Workspace {
     toolchain: "0.0.29"
-    members: ["pkg/core", "apps/*", "experiments/goals"]
+    members: ["pkg/core", "apps/*", "experiments/goals", "experiments/intent-eval"]
 }
