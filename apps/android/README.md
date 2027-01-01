@@ -21,7 +21,7 @@ Set `BLOOD=/path/to/blood` if it is not on PATH; `ANDROID_NDK_HOME` can override
 
 ## Inspecting failures
 
-Open **View diagnostic log** on the main screen after a failure. **Refresh** shows recent activity. **Clear** removes the saved history. Actwire keeps the latest 150 timestamped events in private app storage across restarts. Entries include capture attempts, Android audio errors, recognition failures, command categories, and selection outcomes. They exclude audio, spoken text, app and control labels, and raw exception messages.
+Open **View diagnostic log** in Settings after a failure. **Refresh** shows recent activity. **Clear** removes the saved history. Actwire keeps the latest 150 timestamped events in private app storage across restarts. Entries include capture attempts, Android audio errors, recognition failures, command categories, and selection outcomes. Standard entries exclude audio, spoken text, app and control labels, and raw exception messages; optional matching trace is separately opt-in.
 
 For a microphone problem, look for the capture number and elapsed time. A stalled read, a full speech queue, or a recognition failure can trigger up to two retries within the original ten-minute session. On Android 10 and later the log also records when Android reports silencing or restoring input during successful reads.
 
@@ -166,3 +166,8 @@ Device gates: install on ARM64 phone, confirm Vulkan initialization, overlay cli
 ## GitHub / Komi installation
 
 See [Android development releases](../../docs/ANDROID_RELEASE.md) for the one-time signing setup and manual signed APK release workflow. The ordinary local build continues to use its own local debug key.
+
+### Spoken matching and diagnostic trace
+Final “open <name>” and “click <label>” requests compare the complete eligible accessibility snapshot. Case, accents, punctuation and emoji do not prevent a full text match. Narrow English sound-alike equivalents (e.g. conspiracy / Conspira-see) and a bounded edit distance can select one strong ordinary target when the runner-up is sufficiently separated. Normalized exact collisions and weak/ambiguous candidates require a choice; no guessing from a singleton. An explicit installed-app name takes precedence, but a weak app suggestion does not override a strong visible chat/control match. Every automatic selection is re-ranked on the fresh full snapshot and passes existing per-target eligibility, expiry and Android ACTION_CLICK checks. Consequential controls retain review; OCR-only pixels always retain physical review. This is a deterministic heuristic, not calibrated model confidence.
+
+Settings → Diagnostics → Verbose matching trace is opt-in and off by default. It records a bounded local history of explicit spoken selection targets, already eligible semantic labels (in chat apps, verified title-only rows or navigation roles) and heuristic scores (up to eight candidate scores per match), plus the ranking decision. It may include private app/chat names; dictation, typed/say payloads, audio, screenshots, OCR output, and known protected/sensitive targets are excluded. Turning it off deletes its stored trace; Clear log clears both histories. Standard diagnostics remain redacted.

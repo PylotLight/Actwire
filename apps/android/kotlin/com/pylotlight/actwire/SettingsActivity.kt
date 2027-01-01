@@ -105,6 +105,18 @@ class SettingsActivity : Activity() {
         walkthrough.setOnClickListener { startActivity(Intent(this, OnboardingActivity::class.java)) }
         RubyUi.add(body, setup, 8)
 
+        RubyUi.section(body, "Diagnostics", 24)
+        val trace = RubyUi.card(this)
+        RubyUi.add(trace, RubyUi.text(this, "Verbose matching trace", 16, RubyUi.ink, true))
+        RubyUi.add(trace, RubyUi.text(this, "Opt-in local debug log of spoken selection targets and eligible control names with heuristic scores. May include private chat names. No typed text, audio, screenshots or OCR content. Turning off clears the trace.", 13, RubyUi.secondary), 8)
+        val traceSwitch = Switch(this).apply {
+            contentDescription = "Verbose matching trace"
+            isChecked = Diagnostics.traceEnabled(this@SettingsActivity)
+            minHeight = dp(48)
+        }
+        RubyUi.add(trace, traceSwitch, 8)
+        traceSwitch.setOnCheckedChangeListener { _, checked -> Diagnostics.setTraceEnabled(this, checked) }
+        RubyUi.add(body, trace, 8)
         val diagnostic = RubyUi.button(this, "View diagnostic log")
         RubyUi.add(body, diagnostic, 16)
         diagnostic.setOnClickListener { showDiagnostics() }
@@ -118,7 +130,7 @@ class SettingsActivity : Activity() {
         }
         val scroll = ScrollView(this).apply { addView(entries) }
         fun reload() {
-            entries.text = "Last 150 events on this device, newest first. No audio or spoken text.\n\n" +
+            entries.text = "Local events, newest first. Optional matching trace may include spoken selection targets and eligible labels; clear it here or switch it off. No audio, dictation or screenshots.\n\n" +
                 Diagnostics.read(this)
             scroll.scrollTo(0, 0)
         }

@@ -17,7 +17,8 @@ import java.util.Locale
 
 internal data class Control(
     val id: Int, val path: List<Int>, val label: String, val viewId: String, val className: String,
-    val navigation: NavigationKind = NavigationKind.NONE
+    val navigation: NavigationKind = NavigationKind.NONE,
+    val traceableLabel: Boolean = false
 )
 internal data class Snapshot(
     val connection: Long, val packageName: String, val windowId: Int, val appLabel: String,
@@ -348,7 +349,11 @@ class ActwireAccessibilityService : AccessibilityService() {
                         if (fixture || !protectedLabel(text)) {
                             if (controls.size >= MAX_CONTROLS) { invalid = true; return }
                             val kind = if (fixture) NavigationKind.NONE else navigation(node, pkg, text, ancestors, launcher)
-                            val control = Control(controls.size + 1, path, text, viewId, node.className?.toString().orEmpty(), kind)
+                            // Persist chat labels only if the verified title-only
+                            // extractor or explicit navigation semantics supplied them.
+                            val traceable = fixture || !EverydayPolicy.chatApp(pkg) ||
+                                telegramRow(node, pkg) || kind == NavigationKind.TAB || kind == NavigationKind.CHAT_ROW
+                            val control = Control(controls.size + 1, path, text, viewId, node.className?.toString().orEmpty(), kind, traceable)
                             controls.add(control)
                             if (scratchRect != null && bounds != null) {
                                 node.getBoundsInScreen(scratchRect)
@@ -500,15 +505,17 @@ class ActwireAccessibilityService : AccessibilityService() {
         return if (performGlobalAction(GLOBAL_ACTION_BACK)) "Android accepted Back." else "Android rejected Back."
     }
 
-    internal fun apps(name: String): List<Pair<String, ComponentName>> {
-        if (!unlocked()) return emptyList()
+    internal fun appMatches(name: String): SpokenMatch.Result<Pair<String, ComponentName>> {
+        if (!unlocked()) return SpokenMatch.Result(emptyList())
         val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val candidates = packageManager.queryIntentActivities(launcher, 0).filter {
             it.activityInfo.exported && it.activityInfo.enabled && it.activityInfo.applicationInfo.enabled &&
                 !EverydayPolicy.blockedPackage(it.activityInfo.packageName)
         }.map { it.loadLabel(packageManager).toString() to ComponentName(it.activityInfo.packageName, it.activityInfo.name) }
-        return EverydayPolicy.best(name, candidates.distinctBy { it.second }) { it.first }
+        return SpokenMatch.rank(name, candidates.distinctBy { it.second }) { it.first }
     }
+
+    internal fun apps(name: String): List<Pair<String, ComponentName>> = appMatches(name).matches
 
     internal fun openApp(app: Pair<String, ComponentName>): String {
         val (name, component) = app
@@ -589,6 +596,16 @@ class ActwireAccessibilityService : AccessibilityService() {
         ?.takeIf { it.snapshot.controls.isNotEmpty() }
         ?.let { Discovery(it.snapshot, it.bounds) }
     internal fun stillCurrent(snapshot: Snapshot): Boolean = scan()?.snapshot == snapshot
+    /** Re-rank the complete fresh accessibility snapshot before accepting
+     * a high-confidence spoken match. No pixel coordinates enter this path. */
+    internal fun spoken(snapshot: Snapshot, query: String, target: Control): ProposalResult {
+        val fresh = scan()?.snapshot ?: return ProposalResult(null, "Screen unavailable or protected. Nothing clicked.")
+        if (fresh != snapshot || NavigationPolicy.consequential(query) ||
+            SpokenMatch.rank(query, fresh.controls) { it.label }.direct != target)
+            return ProposalResult(null, "Spoken target changed or is ambiguous. Nothing clicked.")
+        return numbered(fresh, target.id)
+    }
+
     internal fun numbered(snapshot: Snapshot, number: Int): ProposalResult {
         val fresh = scan()?.snapshot ?: return ProposalResult(null, "Screen unavailable or protected. Nothing clicked.")
         if (fresh != snapshot) return ProposalResult(null, "Screen changed. Say show controls again.")

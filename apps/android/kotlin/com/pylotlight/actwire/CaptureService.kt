@@ -548,6 +548,15 @@ class CaptureService : Service() {
         return false
     }
 
+    private fun selectSpoken(service: ActwireAccessibilityService, snapshot: Snapshot, query: String,
+                             target: Control, done: () -> Unit): Boolean {
+        val result = service.spoken(snapshot, query, target)
+        val proposal = result.proposal
+        if (proposal == null) { reportProposal(result.message); return true }
+        Diagnostics.record(this, "Spoken match selected • fresh target")
+        return chooseProposal(service, proposal, done, true)
+    }
+
     private fun controls(service: ActwireAccessibilityService, snapshot: Snapshot, items: List<Control>,
                          explicitNavigation: Boolean = false,
                          bounds: Map<Int, ControlBounds> = emptyMap()) =
@@ -654,9 +663,10 @@ class CaptureService : Service() {
                     if (index == null) { showHintPage(list, hintPage); return true }
                     return list.select(index, sequenceDone)
                 }
-                val hits = EverydayPolicy.best(reply, list.labels.indices.toList()) { list.labels[it] }
+                val ranked = SpokenMatch.rank(reply, list.labels.indices.toList()) { list.labels[it] }
+                val hits = ranked.matches
                 if (!looksCompound(finalText) && hits.isNotEmpty()) {
-                    if (hits.size == 1) return list.select(hits.single(), sequenceDone)
+                    ranked.direct?.let { return list.select(it, sequenceDone) }
                     showHintPage(Options(list.title, hits.map { list.labels[it] }, list.current, { i, done ->
                         list.select(hits[i], done)
                     }, hits.map { list.bounds.getOrNull(it) }))
@@ -673,21 +683,34 @@ class CaptureService : Service() {
                     return true
                 }
                 is LocalPlan.Open -> {
-                    val apps = service.apps(plan.app)
-                    if (apps.size == 1) return runRoute(sequenceDone) { service.openApp(apps.single()) }
-                    if (apps.isNotEmpty()) {
+                    val appRank = service.appMatches(plan.app)
+                    val apps = appRank.matches
+                    Diagnostics.match(this, "open app", plan.app, apps, appRank) { it.first }
+                    val app = appRank.direct
+                    // Prefer an explicit app identity, then ordinary visible
+                    // controls; a weak app-name match must not steal a chat.
+                    val appExplicit = app != null && NavigationPolicy.strongMatch(plan.app, app.first)
+                    if (SpokenMatch.openRoute(appExplicit, apps.size, false, 0) == SpokenMatch.OpenRoute.APP && app != null)
+                        return runRoute(sequenceDone) { service.openApp(app) }
+                    val screen = service.discoverWithBounds()
+                    val ranked = screen?.let { SpokenMatch.rank(plan.app, it.snapshot.controls) { c -> c.label } }
+                    if (screen != null && ranked != null) {
+                        Diagnostics.match(this, "open control", plan.app, screen.snapshot.controls, ranked, { it.traceableLabel }) { it.label }
+                    }
+                    val target = ranked?.direct?.takeIf { !NavigationPolicy.consequential(plan.app) }
+                    val route = SpokenMatch.openRoute(false, apps.size, target != null, ranked?.matches?.size ?: 0)
+                    if (route == SpokenMatch.OpenRoute.CONTROL && screen != null && target != null)
+                        return selectSpoken(service, screen.snapshot, plan.app, target, sequenceDone)
+                    if (route == SpokenMatch.OpenRoute.APP_CHOICES) {
                         showHintPage(Options("Which app?", apps.map { (name, component) ->
                             if (apps.count { it.first == name } > 1) "$name (${component.packageName})" else name
-                        }, { service.apps(plan.app) == apps }) { i, done ->
+                        }, { service.apps(plan.app) == apps }, { i, done ->
                             runRoute(done) { service.openApp(apps[i]) }
-                        })
+                        }))
                         return true
                     }
-                    val screen = service.discoverWithBounds()
-                    val matches = screen?.let { EverydayPolicy.best(plan.app, it.snapshot.controls) { c -> c.label } }.orEmpty()
-                    if (screen == null || matches.isEmpty()) { reportProposal("No matching app or control."); return true }
-                    val choices = controls(service, screen.snapshot, matches, explicitNavigation = true, bounds = screen.bounds)
-                    if (matches.size == 1 && NavigationPolicy.strongMatch(plan.app, matches.single().label)) return choices.select(0, sequenceDone)
+                    if (screen == null || ranked == null || ranked.matches.isEmpty()) { reportProposal("No matching app or control."); return true }
+                    val choices = controls(service, screen.snapshot, ranked.matches, explicitNavigation = true, bounds = screen.bounds)
                     showHintPage(choices)
                     return true
                 }
@@ -725,13 +748,24 @@ class CaptureService : Service() {
                     }
                     val result = service.propose(command.text)
                     val proposal = result.proposal
+                    if (proposal?.choice?.isExact == true) {
+                        val exactRanking = SpokenMatch.rank(reply, proposal.snapshot.controls) { it.label }
+                        Diagnostics.match(this, "exact click", reply, proposal.snapshot.controls, exactRanking, { it.traceableLabel }) { it.label }
+                        if (exactRanking.direct != proposal.control && exactRanking.matches.isNotEmpty()) {
+                            showHintPage(controls(service, proposal.snapshot, exactRanking.matches, explicitNavigation = true))
+                            return true
+                        }
+                    }
                     if (proposal?.choice?.isExact != true && ClickDecision.preflight(command.text)) {
                         val discovery = service.discoverWithBounds()
                         if (discovery != null) {
-                            val hits = EverydayPolicy.best(reply, discovery.snapshot.controls) { it.label }
-                            val choices = controls(service, discovery.snapshot, hits, explicitNavigation = true, bounds = discovery.bounds)
-                            if (hits.size == 1 && NavigationPolicy.strongMatch(reply, hits.single().label)) return choices.select(0, sequenceDone)
-                            if (hits.isNotEmpty()) { showHintPage(choices); return true }
+                            val ranked = SpokenMatch.rank(reply, discovery.snapshot.controls) { it.label }
+                            Diagnostics.match(this, "click", reply, discovery.snapshot.controls, ranked, { it.traceableLabel }) { it.label }
+                            val choices = controls(service, discovery.snapshot, ranked.matches, explicitNavigation = true, bounds = discovery.bounds)
+                            ranked.direct?.takeIf { !NavigationPolicy.consequential(reply) }?.let { target ->
+                                return selectSpoken(service, discovery.snapshot, reply, target, sequenceDone)
+                            }
+                            if (ranked.matches.isNotEmpty()) { showHintPage(choices); return true }
                         }
                     }
                     if (proposal == null) {

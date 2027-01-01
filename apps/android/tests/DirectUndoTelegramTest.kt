@@ -49,7 +49,7 @@ fun main() {
     check(TelegramLabels.navigationLabel("Chats") == "Chats")
     check(TelegramLabels.navigationLabel("private message") == "")
     val hud = HudPresentation()
-    check(hud.update(Native.LISTENING, "Working · pause", 0).width == 224)
-    check(hud.update(Native.IDLE, "Working · pause", 1) == HudLayout(56, Native.IDLE, ""))
+    check(hud.update(Native.LISTENING, "Working · pause", 0).width == 264)
+    check(hud.update(Native.IDLE, "Working · pause", 1) == HudLayout(HudLayout.IDLE_WIDTH, Native.IDLE, ""))
     println("Ordinary Discord click, risk/stale gates, bounded undo, Telegram title-only rows and HUD stale state tests passed")
 }
