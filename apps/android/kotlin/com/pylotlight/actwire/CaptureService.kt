@@ -807,7 +807,10 @@ class CaptureService : Service() {
         if (proposal.snapshot.fixtureToken != 0L && proposal.choice.isExact) {
             reportProposal(service.confirm(proposal)); return true
         }
-        if (explicitNavigation && proposal.choice.status != "context" && !proposal.choice.isSuggestion && NavigationPolicy.canDirect(proposal.snapshot, proposal.control, proposal.choice.status == "number")) {
+        if ((explicitNavigation || proposal.choice.isExact || proposal.choice.status == "number") &&
+            proposal.choice.status != "context" && !proposal.choice.isSuggestion &&
+            ConfirmPolicy.shouldSkip(ConfirmPreferences.skipConfirmations(this), proposal.snapshot.packageName, proposal.control.label) &&
+            NavigationPolicy.canDirect(proposal.snapshot, proposal.control, proposal.choice.status == "number")) {
             Diagnostics.record(this, "Direct eligible click • ${proposal.control.navigation.name}")
             var accepted = false
             return runRoute(done, afterSettle = {
@@ -830,10 +833,6 @@ class CaptureService : Service() {
                 accepted = answer == "Android accepted the click request."
                 answer
             }
-        }
-        if (proposal.choice.status != "context" && ConfirmPolicy.shouldSkip(ConfirmPreferences.skipConfirmations(this), proposal.snapshot.packageName, proposal.control.label)) {
-            Diagnostics.record(this, "Auto-confirmed click • confirmation skip enabled")
-            return runRoute(done) { service.confirm(proposal) }
         }
         offer(proposal)
         return false

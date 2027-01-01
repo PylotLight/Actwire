@@ -132,16 +132,16 @@ class SettingsActivity : Activity() {
         RubyUi.section(body, "Click confirmations", 24)
         val confirmCard = RubyUi.card(this)
         val confirmRow = RubyUi.row(this)
-        confirmRow.addView(RubyUi.text(this, "Skip click confirmations", 16, RubyUi.ink, true), RubyUi.weighted())
+        confirmRow.addView(RubyUi.text(this, "Skip routine click confirmations", 16, RubyUi.ink, true), RubyUi.weighted())
         val confirmSwitch = Switch(this).apply {
-            contentDescription = "Skip click confirmations"
+            contentDescription = "Skip routine click confirmations"
             thumbTintList = ColorStateList.valueOf(RubyUi.ruby)
             isChecked = ConfirmPreferences.skipConfirmations(this@SettingsActivity)
             minHeight = dp(48)
         }
         confirmRow.addView(confirmSwitch)
         RubyUi.add(confirmCard, confirmRow)
-        RubyUi.add(confirmCard, RubyUi.text(this, "Run voice clicks, dialog buttons and map searches immediately without a Confirm click popup. System, banking, wallet and destructive targets remain protected.", 13, RubyUi.secondary), 4)
+        RubyUi.add(confirmCard, RubyUi.text(this, "Run uniquely matched ordinary controls immediately. Semantic suggestions, ambiguous and sensitive actions still need review.", 13, RubyUi.secondary), 4)
         confirmSwitch.setOnCheckedChangeListener { _, checked ->
             CueAudio.play(this, CueEvent.UI_TAP)
             ConfirmPreferences.setSkipConfirmations(this, checked)
