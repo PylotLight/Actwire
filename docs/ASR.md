@@ -19,7 +19,7 @@ flowchart LR
 
 ## Build and model
 
-`tools/build-asr.sh` fetches upstream source at commit [0ff88a0](https://github.com/SaddexRnx/BloodASR/tree/0ff88a0c09c547f6d0f14ae1c81e01301e784fdc), builds its exported engine namespace with Blood 0.0.28, and adds resource-release and stateful Silero VAD exports. No upstream binaries or upstream build scripts are executed. Platform builds package the native library, English model and license notices; rebuilds check the cached model SHA-256 or download the exact model again. No weights in Git.
+`tools/build-asr.sh` fetches upstream source at commit [0ff88a0](https://github.com/SaddexRnx/BloodASR/tree/0ff88a0c09c547f6d0f14ae1c81e01301e784fdc), builds its exported engine namespace with Blood 0.0.29 (applying the `std.os.Libc` service-wiring patch that version requires), and adds resource-release and stateful Silero VAD exports. No upstream binaries or upstream build scripts are executed. Platform builds package the native library, English model and license notices; rebuilds check the cached model SHA-256 or download the exact model again. No weights in Git.
 
 The donor's [English model](https://bloodasr.sdxrnx.xyz/languages/en) is 30,389,548 bytes; SHA-256 `c713954c2c20783b69137478aa4330fe66e5e21dac39aef8862dd6dc0f045ba5`. The model is Apache-2.0 (Telegram TinyASR, adapted by BloodASR), with MIT Silero VAD. Build packages retain the donor's `LICENSE`, `NOTICE` and `THIRD-PARTY.md`. Native model cache is approximately 37 MB after preparation. Models alone are downloaded at build time; the application needs no network to recognize speech. English only in this milestone. macOS uses ARM dot-product; Android initially uses ARM baseline for compatibility. Benchmark dot-product dispatch on device before enabling it on Android.
 
@@ -35,7 +35,7 @@ Generated `asr.h` defines the authoritative C ABI. Keep a single worker per engi
 
 ## Native integration test
 
-A reproducible smoke test uses a donor speech fixture (`bench/atoms.wav`, not committed here). With Blood 0.0.28, Clang 16+ and Python 3:
+A reproducible smoke test uses a donor speech fixture (`bench/atoms.wav`, not committed here). With Blood 0.0.29, Clang 16+ and Python 3:
 
 ```sh
 tools/build-asr.sh linux build/asr

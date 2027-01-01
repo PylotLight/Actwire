@@ -2,6 +2,7 @@
 set -euo pipefail
 APP=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$APP/../.." && pwd)
+source "$APP/toolchain.env"
 BLOOD=${BLOOD:-blood}
 VERSION_NAME=${ACTWIRE_VERSION_NAME:-0.0.10}
 VERSION_CODE=$("$APP/version-code.sh" "$VERSION_NAME")
@@ -16,42 +17,42 @@ case "$SIGNING" in
 esac
 SDK=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
 if [[ -z "$SDK" || ! -d "$SDK" ]]; then
-    echo 'Set ANDROID_HOME to Android SDK (Platform 35, Build Tools 36.1.0, NDK r28c, platform-tools).' >&2
+    echo "Set ANDROID_HOME to Android SDK (Platform $ACTWIRE_ANDROID_PLATFORM, Build Tools $ACTWIRE_ANDROID_BUILD_TOOLS, NDK $ACTWIRE_ANDROID_NDK)." >&2
     exit 1
 fi
-export ANDROID_NDK_HOME=${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-$SDK/ndk/28.2.13676358}}
+export ANDROID_NDK_HOME=${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-$SDK/ndk/$ACTWIRE_ANDROID_NDK}}
 if [[ ! -d "$ANDROID_NDK_HOME" ]]; then echo "Missing Android NDK: $ANDROID_NDK_HOME" >&2; exit 1; fi
-JAR="$SDK/platforms/android-35/android.jar"
-TOOLS="$SDK/build-tools/36.1.0"
+JAR="$SDK/platforms/android-$ACTWIRE_ANDROID_PLATFORM/android.jar"
+TOOLS="$SDK/build-tools/$ACTWIRE_ANDROID_BUILD_TOOLS"
 for tool in "$JAR" "$TOOLS/aapt2" "$TOOLS/d8" "$TOOLS/zipalign" "$TOOLS/apksigner"; do
     [[ -e "$tool" ]] || { echo "Missing Android SDK component: $tool" >&2; exit 1; }
 done
 # Kotlin 2.2 bytecode/metadata needs D8/R8 >= 8.10.21.
 if ! "$TOOLS/d8" --version | awk '/^D8 / { split($2, v, "."); if (v[1]>8 || (v[1]==8 && (v[2]>10 || (v[2]==10 && v[3]>=21)))) ok=1 } END { exit !ok }'; then
-    echo 'D8 8.10.21+ is required for Kotlin 2.2; install Android Build Tools 36.1.0.' >&2
+    echo "D8 8.10.21+ is required for Kotlin 2.2. Install Android Build Tools $ACTWIRE_ANDROID_BUILD_TOOLS." >&2
     exit 1
 fi
 KOTLIN_HOME=${KOTLIN_HOME:-}
 if [[ -z "$KOTLIN_HOME" || ! -x "$KOTLIN_HOME/bin/kotlinc" || ! -f "$KOTLIN_HOME/lib/kotlin-stdlib.jar" ]]; then
-    echo 'Set KOTLIN_HOME to the unpacked Kotlin 2.2.21 compiler distribution (kotlinc directory).' >&2
+    echo "Set KOTLIN_HOME to the unpacked Kotlin $ACTWIRE_KOTLIN_VERSION compiler distribution (kotlinc directory)." >&2
     exit 1
 fi
 KOTLINC="$KOTLIN_HOME/bin/kotlinc"
 KOTLIN_STDLIB="$KOTLIN_HOME/lib/kotlin-stdlib.jar"
-if ! "$KOTLINC" -version 2>&1 | grep -q 'kotlinc-jvm 2\.2\.21 '; then
-    echo 'Install Kotlin compiler 2.2.21 to match the tested host sources.' >&2
+if ! "$KOTLINC" -version 2>&1 | awk -v version="$ACTWIRE_KOTLIN_VERSION" '$2 == "kotlinc-jvm" && $3 == version {ok=1} END {exit !ok}'; then
+    echo "Install Kotlin compiler $ACTWIRE_KOTLIN_VERSION to match the tested host sources." >&2
     exit 1
 fi
 for command in "$BLOOD" javac keytool zip; do
     command -v "$command" >/dev/null || { echo "Missing command: $command" >&2; exit 1; }
 done
-if ! "$BLOOD" --version | grep -q '^blood 0\.0\.28 '; then
-    echo 'Install/pin Blood 0.0.28; native host and compiler must match.' >&2
+if ! "$BLOOD" --version | awk -v version="$ACTWIRE_BLOOD_VERSION" '$1 == "blood" && $2 == version {ok=1} END {exit !ok}'; then
+    echo "Install Blood $ACTWIRE_BLOOD_VERSION; native host and compiler must match." >&2
     exit 1
 fi
 BUILD="$APP/build"
 mkdir -p "$BUILD"
-# Use locked, integrity-verified package sources, matching compiler v0.0.28.
+# Use locked, integrity-verified package sources, matching compiler v0.0.29.
 cd "$ROOT"
 "$BLOOD" pkg fetch
 UI=$("$BLOOD" pkg info ui | sed -n 's/^  cached: //p')
@@ -100,11 +101,11 @@ while IFS= read -r -d '' source; do sources+=("$source"); done < <(find "$ANDROI
 javac -source 8 -target 8 -classpath "$JAR" -d "$BUILD/apk/classes" "${sources[@]}"
 kotlin_sources=()
 while IFS= read -r -d '' source; do kotlin_sources+=("$source"); done < <(find "$APP/kotlin" -name '*.kt' -print0)
-"$KOTLINC" -no-jdk -no-stdlib -no-reflect -jvm-target 1.8 \
+"$KOTLINC" -J-Xmx1024m -no-jdk -no-stdlib -no-reflect -jvm-target 1.8 \
     -classpath "$JAR:$KOTLIN_STDLIB:$BUILD/apk/classes:$OCR_OUT/classes.jar:$OCR_OUT/annotation.jar" -d "$BUILD/apk/classes" "${kotlin_sources[@]}"
 classes=()
 while IFS= read -r -d '' class; do classes+=("$class"); done < <(find "$BUILD/apk/classes" -name '*.class' -print0)
-"$TOOLS/d8" --release --min-api 28 --lib "$JAR" --output "$BUILD/apk/dex" "${classes[@]}" "$KOTLIN_STDLIB" "$OCR_OUT/classes.jar" "$OCR_OUT/annotation.jar"
+"$TOOLS/d8" -JXmx1024M --release --min-api 28 --lib "$JAR" --output "$BUILD/apk/dex" "${classes[@]}" "$KOTLIN_STDLIB" "$OCR_OUT/classes.jar" "$OCR_OUT/annotation.jar"
 cp "$BUILD/apk/dex/"classes*.dex "$BUILD/apk/"
 (cd "$BUILD/apk" && zip -q unsigned.apk classes*.dex && zip -q -0 unsigned.apk lib/arm64-v8a/*.so)
 "$TOOLS/zipalign" -f -P 16 4 "$BUILD/apk/unsigned.apk" "$BUILD/apk/aligned.apk"

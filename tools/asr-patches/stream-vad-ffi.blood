@@ -2,7 +2,7 @@
 // Actwire extension: a separate streaming, thread-pinned Silero handle.
 // Probabilities are per 512-sample/32 ms window, thousandths; UINT32_MAX means error.
 @export("asr_vad_open") pub fn vad_open(desk: u64) -> u64 {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.os.Libc } {
         let .Some(d) = std.hot.try_box_take<Desk>(desk) else { return 0u64 }
         let made: Option<asr.StreamVad> = try d.voice.stream_vad()
         let _ = std.hot.try_box_put(desk, move d)

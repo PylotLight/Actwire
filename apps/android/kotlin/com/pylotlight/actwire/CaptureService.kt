@@ -61,7 +61,8 @@ class CaptureService : Service() {
     private var visualWatcher: Runnable? = null
     private data class Options(
         val title: String, val labels: List<String>, val current: () -> Boolean,
-        val select: (Int, () -> Unit) -> Boolean, val bounds: List<ControlBounds?> = emptyList()
+        val select: (Int, () -> Unit) -> Boolean, val bounds: List<ControlBounds?> = emptyList(),
+        val telegramWindow: Int? = null
     )
     private var options: Options? = null
     private var hintExpires = 0L
@@ -465,6 +466,13 @@ class CaptureService : Service() {
             } else Thread(session, "actwire-pcm").start()
         }, attempt * 600L)
     }
+    internal fun telegramScrolled(windowId: Int) {
+        if (options?.telegramWindow == windowId) {
+            clearProposal()
+            Diagnostics.record(this, "Telegram choices cleared after scroll")
+        }
+    }
+
     private fun clearProposal() {
         expiry?.let { main.removeCallbacks(it) }
         hideResult?.let { main.removeCallbacks(it) }
@@ -654,12 +662,12 @@ class CaptureService : Service() {
     private fun controls(service: ActwireAccessibilityService, snapshot: Snapshot, items: List<Control>,
                          explicitNavigation: Boolean = false,
                          bounds: Map<Int, ControlBounds> = emptyMap()) =
-        Options(if (snapshot.telegramUnreliable) "Telegram · scan screen for missing items"
+        Options(if (snapshot.telegramUnreliable) "Telegram · partial list"
             else if (snapshot.telegramForum) "Forum topics" else "Controls", items.map { it.label }, { service.stillCurrent(snapshot) }, { index, done ->
             val result = service.numbered(snapshot, items[index].id)
             if (result.proposal == null) { reportProposal(result.message); true }
             else chooseProposal(service, result.proposal, done, explicitNavigation)
-        }, items.map { bounds[it.id] })
+        }, items.map { bounds[it.id] }, snapshot.windowId.takeIf { TelegramLabels.supported(snapshot.packageName) })
 
     private fun showHintPage(list: Options, requested: Int = 0) {
         val pages = EverydayPolicy.pageCount(list.labels.size)
@@ -718,7 +726,9 @@ class CaptureService : Service() {
     private fun dispatchFinal(finalText: String, sequenceDone: () -> Unit): Boolean {
         if (shuttingDown || handle == 0L || screenSuspended || !screenAccessible()) return false
         val command = VoiceCommand.parse(finalText)
-        val visualCommand = EverydayPolicy.normLabel(finalText).trimEnd('.', '!', '?') in setOf("scan screen", "scan this screen", "show visual controls")
+        val phrase = EverydayPolicy.normLabel(finalText).trimEnd('.', '!', '?')
+        val showChats = phrase in setOf("show chats", "show chat list", "show topics")
+        val visualCommand = phrase in setOf("scan screen", "scan this screen", "show visual controls")
         if (command == VoiceCommand.Stop) {
             reportProposal("Listening stopped.")
             return false
@@ -735,7 +745,7 @@ class CaptureService : Service() {
         val plan = if (command is VoiceCommand.Type) LocalPlan.None else ClickDecision.plan(finalText)
         if (plan != LocalPlan.Undo) clearUndo()
         Diagnostics.record(this, "Command • " + if (plan == LocalPlan.None) command.javaClass.simpleName else plan.javaClass.simpleName)
-        if (!visualCommand && options == null && command == VoiceCommand.Unknown && plan == LocalPlan.None) {
+        if (!visualCommand && !showChats && options == null && command == VoiceCommand.Unknown && plan == LocalPlan.None) {
             reportProposal("Try open <app>, show controls, type <words>, go home, scroll down, or stop listening.")
             return true
         }
@@ -746,6 +756,17 @@ class CaptureService : Service() {
             return false
         }
         return try {
+            if (showChats) {
+                val screen = service.discoverWithBounds()
+                val rows = screen?.snapshot?.controls.orEmpty().filter { it.telegramBounds != null }
+                    .sortedBy { it.telegramBounds?.top }
+                if (screen == null || rows.isEmpty()) {
+                    reportProposal("No Telegram rows available. Open the chat list, pause scrolling and try again.")
+                } else {
+                    showHintPage(controls(service, screen.snapshot, rows, explicitNavigation = true, bounds = screen.bounds))
+                }
+                return true
+            }
             if (visualCommand) return scanVisual(service, null, sequenceDone)
             val list = options
             val reply = EverydayPolicy.option(finalText)
@@ -772,7 +793,7 @@ class CaptureService : Service() {
                     ranked.direct?.let { return list.select(it, sequenceDone) }
                     showHintPage(Options(list.title, hits.map { list.labels[it] }, list.current, { i, done ->
                         list.select(hits[i], done)
-                    }, hits.map { list.bounds.getOrNull(it) }))
+                    }, hits.map { list.bounds.getOrNull(it) }, list.telegramWindow))
                     return true
                 }
                 if (command == VoiceCommand.Unknown && plan == LocalPlan.None) {
@@ -831,7 +852,13 @@ class CaptureService : Service() {
                 LocalPlan.Show -> {
                     val discovery = service.discoverWithBounds()
                     if (discovery == null) reportProposal("No eligible visible accessibility controls. Say scan screen for optional OCR.")
-                    else showHintPage(controls(service, discovery.snapshot, discovery.snapshot.controls, explicitNavigation = true, bounds = discovery.bounds))
+                    else {
+                        val items = if (TelegramLabels.supported(discovery.snapshot.packageName))
+                            discovery.snapshot.controls.sortedWith(compareBy<Control> { discovery.bounds[it.id]?.top ?: Int.MAX_VALUE }
+                                .thenBy { discovery.bounds[it.id]?.left ?: Int.MAX_VALUE })
+                        else discovery.snapshot.controls
+                        showHintPage(controls(service, discovery.snapshot, items, explicitNavigation = true, bounds = discovery.bounds))
+                    }
                     return true
                 }
                 LocalPlan.PageNext, LocalPlan.PagePrevious, is LocalPlan.Number -> {
@@ -929,8 +956,15 @@ class CaptureService : Service() {
                     Control(i+1, emptyList(), row.text, "", "OCR")
                 })
                 val ranked = ClickDecision.rank(command, fake)
-                val exact = snapshot.lines.filter { EverydayPolicy.normLabel(it.text) == EverydayPolicy.option(command) }
-                if (exact.isNotEmpty()) exact else if (ranked.valid && ranked.id in 1..snapshot.lines.size) listOf(snapshot.lines[ranked.id-1]) else emptyList()
+                val query = EverydayPolicy.option(command)
+                val exact = snapshot.lines.filter { EverydayPolicy.normLabel(it.text) == query }
+                when {
+                    exact.isNotEmpty() -> exact
+                    TelegramLabels.supported(snapshot.window.pkg) -> SpokenMatch.rank(query, snapshot.lines) { it.text }.matches
+                        .ifEmpty { snapshot.lines.filterIndexed { i, _ -> ranked.valid && i + 1 == ranked.id } }
+                    ranked.valid && ranked.id in 1..snapshot.lines.size -> listOf(snapshot.lines[ranked.id - 1])
+                    else -> emptyList()
+                }
             }
             if (lines.isEmpty()) { reportProposal("OCR found text but no matching target. Say scan screen."); return@scan }
             val options = Options("Visual · OCR", lines.map { it.text }, { VisualOcr.window(service)==snapshot.window && SystemClock.elapsedRealtime()<snapshot.expires }, { index, _ ->
@@ -939,7 +973,7 @@ class CaptureService : Service() {
             }, lines.map {
                 val w = snapshot.window.bounds
                 ControlBounds(w.left + it.box.left, w.top + it.box.top, w.left + it.box.right, w.top + it.box.bottom)
-            })
+            }, snapshot.window.id.takeIf { TelegramLabels.supported(snapshot.window.pkg) })
             showHintPage(options)
             watchVisual(service, snapshot.window)
         }

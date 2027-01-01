@@ -7,7 +7,7 @@ pub struct StreamVad {
     previous: Vec<i16>
 }
 
-pub fn Voice.stream_vad(v: Voice) -> StreamVad needs { std.sys.Fs } fails { BadModel, std.sys.IoError } {
+pub fn Voice.stream_vad(v: Voice) -> StreamVad needs { std.sys.Fs, std.os.Libc } fails { BadModel, std.sys.IoError } {
     StreamVad { listener: Listener.open(v.model)?, cell: Vec.filled(2 * MEMORY, 0.0f32), previous: Vec.filled(SIP, 0i16) }
 }
 

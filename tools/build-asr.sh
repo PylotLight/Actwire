@@ -11,7 +11,7 @@ out=$(cd "$2" && pwd)
 source_commit=0ff88a0c09c547f6d0f14ae1c81e01301e784fdc
 model_sha=c713954c2c20783b69137478aa4330fe66e5e21dac39aef8862dd6dc0f045ba5
 model_size=30389548
-case "$("$BLOOD" --version)" in 'blood 0.0.28 '*) ;; *) echo 'Actwire ASR requires Blood 0.0.28' >&2; exit 2;; esac
+case "$("$BLOOD" --version)" in 'blood 0.0.29 '*) ;; *) echo 'Actwire ASR requires Blood 0.0.29' >&2; exit 2;; esac
 case "$platform" in
   macos) [ "$(uname -s)-$(uname -m)" = Darwin-arm64 ] || { echo 'Build macOS ASR on Apple Silicon' >&2; exit 2; }; target=; lib=libactwire_asr.dylib; arm=true; cpu=native;;
   android) target=aarch64-linux-android; lib=libactwire_asr.so; arm=false; cpu=-march=armv8-a;;
@@ -23,6 +23,31 @@ check_model() {
   if command -v shasum >/dev/null 2>&1; then hash=$(shasum -a 256 "$1" | awk '{print $1}'); else hash=$(sha256sum "$1" | awk '{print $1}'); fi
   [ "$hash" = "$model_sha" ]
 }
+sha256_text() {
+  if command -v shasum >/dev/null 2>&1; then shasum -a 256 | awk '{print $1}'; else sha256sum | awk '{print $1}'; fi
+}
+cache_dir=${ACTWIRE_ASR_CACHE_DIR:-$out}
+mkdir -p "$cache_dir"
+build_key=$( {
+  "$BLOOD" --version
+  printf '%s\n' "$platform" "$target" "$lib" "$arm" "$cpu" "$source_commit" "$model_sha" "$model_size"
+  cat "$0" "$HERE/asr-patches/stream-vad.blood" "$HERE/asr-patches/stream-vad-ffi.blood"
+} | sha256_text )
+cache_ok() {
+  d=$1
+  [ -f "$d/.build-key" ] && [ "$(cat "$d/.build-key")" = "$build_key" ] || return 1
+  for f in "$lib" asr.h LICENSE NOTICE THIRD-PARTY.md SOURCE_COMMIT; do
+    [ -f "$d/$f" ] || return 1
+  done
+  check_model "$d/small"
+}
+if cache_ok "$cache_dir"; then
+  if [ "$cache_dir" != "$out" ]; then
+    cp "$cache_dir/$lib" "$cache_dir/asr.h" "$cache_dir/small" "$cache_dir/LICENSE" "$cache_dir/NOTICE" "$cache_dir/THIRD-PARTY.md" "$cache_dir/SOURCE_COMMIT" "$out/"
+  fi
+  echo "Reused cached $out/$lib; English model verified."
+  exit 0
+fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT HUP INT TERM
 # No mutable branch, no upstream build scripts executed. Fetch and verify the source ref.
@@ -39,11 +64,56 @@ pub const VNNI: bool = false
 pub const FUSED: bool = true
 pub const ARM: bool = $arm
 KINDS
+# Blood 0.0.29 service wiring: std.os.from_raw (used by ModelFile IO) requires
+# std.os.Libc. Declare it on every definition between the exported roots and
+# ModelFile IO, and provide it at the roots. The pinned source is patched
+# mechanically; every listed definition must be found exactly once.
+command -v python3 >/dev/null || { echo 'python3 is required to apply the Blood 0.0.29 ASR wiring patch' >&2; exit 2; }
+python3 - "$work" <<'PY'
+import pathlib, re, sys
+work = pathlib.Path(sys.argv[1])
+needs = {
+ 'asr/encoder.blood': ['Encoder.open', 'Encoder.run', 'Encoder.start'],
+ 'asr/front.blood': ['Front.open'],
+ 'asr/layer.blood': ['Pair.open', 'Conv.open', 'feed', 'Layer.listen', 'Layer.hear', 'Layer.hear_gated', 'Layer.convolve', 'Layer.run'],
+ 'asr/model_file.blood': ['ModelFile.open', 'close_file', 'ModelFile.close', 'read_file', 'ModelFile.open_as', 'ModelFile.read', 'ModelFile.text', 'ModelFile.floats', 'ModelFile.codes', 'ModelFile.dense', 'ModelFile.matrix', 'ModelFile.grid'],
+ 'asr/ready.blood': ['ModelFile.lay', 'make_ready', 'lay_one'],
+ 'asr/speech.blood': ['Listener.open', 'Watch.open'],
+ 'asr/tongue.blood': ['Reel.next', 'Reel.thought', 'which_language', 'Reel.first_look', 'Reel.verdict'],
+ 'asr/voice.blood': ['Voice.open', 'Voice.close', 'Voice.tokens', 'Voice.listen', 'Voice.heard', 'Voice.hear_again', 'Voice.new_live', 'Voice.speech_in', 'Voice.write_down', 'Voice.live', 'Voice.finish', 'Voice.only_speech', 'Voice.fit'],
+ 'asr/writer.blood': ['Writer.open'],
+ 'web/engine.blood': ['lay_out', 'fitting', 'guess', 'answer'],
+}
+for rel, fns in needs.items():
+    path = work / rel
+    lines = path.read_text().splitlines()
+    for fn in fns:
+        hits = [i for i, line in enumerate(lines) if re.search(r'\bfn\s+' + re.escape(fn) + r'\s*\(', line)]
+        assert len(hits) == 1, f'{rel}: {fn} found {len(hits)} times'
+        done = False
+        for j in range(hits[0], min(hits[0] + 3, len(lines))):
+            m = re.search(r'needs\s*\{([^}]*)\}', lines[j])
+            if m:
+                assert 'std.os.Libc' not in m.group(1), f'{rel}: {fn} already declares Libc'
+                lines[j] = lines[j].replace(m.group(0), 'needs {' + m.group(1).rstrip() + ', std.os.Libc }', 1)
+                done = True
+                break
+        assert done, f'{rel}: {fn} has no needs clause to extend'
+    path.write_text('\n'.join(lines) + '\n')
+engine = work / 'web/engine.blood'
+text = engine.read_text()
+n1 = text.count('provide { std.sys.Host, std.tasks.PoolTasks }')
+n2 = text.count('provide { std.sys.Host }')
+assert (n1, n2) == (4, 2), f'engine roots: {n1} pooled + {n2} plain provides, expected 4+2'
+text = text.replace('provide { std.sys.Host, std.tasks.PoolTasks }', 'provide { std.sys.Host, std.tasks.PoolTasks, std.os.Libc }')
+text = text.replace('provide { std.sys.Host }', 'provide { std.sys.Host, std.os.Libc }')
+engine.write_text(text)
+PY
 cat >> "$work/web/engine.blood" <<'PATCH'
 
 // Actwire extension: release a closed recognition session and its model descriptor.
 @export("asr_close") pub fn close(desk: u64) {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.os.Libc } {
         let .Some(d) = std.hot.try_box_take<Desk>(desk) else { return }
         d.voice.close()
     }
@@ -57,11 +127,20 @@ if [ -n "$target" ]; then set -- --target "$target"; else set --; fi
 (cd "$work" && BLOOD_CPU="$cpu" "$BLOOD" build web "$@" --emit cdylib --release -o "$out/$lib" --emit-header "$out/asr.h")
 if [ "$platform" = macos ]; then install_name_tool -id @rpath/libactwire_asr.dylib "$out/$lib"; fi
 if ! check_model "$out/small"; then
-  curl -fL --retry 2 --connect-timeout 20 --max-time 240 https://bloodasr.sdxrnx.xyz/languages/en -o "$work/small"
-  check_model "$work/small" || { echo 'BloodASR English model size or SHA-256 mismatch' >&2; exit 1; }
-  cp "$work/small" "$out/small.tmp"
-  mv "$out/small.tmp" "$out/small"
+  if check_model "$cache_dir/small"; then
+    cp "$cache_dir/small" "$out/small.tmp"
+    mv "$out/small.tmp" "$out/small"
+  else
+    curl -fL --retry 2 --connect-timeout 20 --max-time 240 https://bloodasr.sdxrnx.xyz/languages/en -o "$work/small"
+    check_model "$work/small" || { echo 'BloodASR English model size or SHA-256 mismatch' >&2; exit 1; }
+    cp "$work/small" "$out/small.tmp"
+    mv "$out/small.tmp" "$out/small"
+  fi
 fi
 cp "$work/LICENSE" "$work/NOTICE" "$work/THIRD-PARTY.md" "$out/"
 printf '%s\n' "$source_commit" > "$out/SOURCE_COMMIT"
+printf '%s\n' "$build_key" > "$out/.build-key"
+if [ "$cache_dir" != "$out" ]; then
+  cp "$out/$lib" "$out/asr.h" "$out/small" "$out/LICENSE" "$out/NOTICE" "$out/THIRD-PARTY.md" "$out/SOURCE_COMMIT" "$out/.build-key" "$cache_dir/"
+fi
 echo "Built $out/$lib; English model verified."

@@ -2,8 +2,9 @@
 # Sign the internal aligned APK with the owner's stable, privately held key.
 set -euo pipefail
 APP=$(cd "$(dirname "$0")" && pwd)
-VERSION=${1:?Usage: sign-release.sh VERSION OUTPUT_DIRECTORY}
-OUTPUT=${2:?Usage: sign-release.sh VERSION OUTPUT_DIRECTORY}
+source "$APP/toolchain.env"
+VERSION=${1:?Usage: sign-release.sh VERSION OUTPUT_DIRECTORY [ALIGNED_APK]}
+OUTPUT=${2:?Usage: sign-release.sh VERSION OUTPUT_DIRECTORY [ALIGNED_APK]}
 CODE=$("$APP/version-code.sh" "$VERSION")
 (( CODE >= 6 )) || { echo 'Release versions must be >=0.0.6.' >&2; exit 2; }
 for name in ACTWIRE_RELEASE_KEYSTORE ACTWIRE_RELEASE_KEY_ALIAS ACTWIRE_RELEASE_STORE_PASSWORD ACTWIRE_RELEASE_KEY_PASSWORD ACTWIRE_RELEASE_CERT_SHA256; do
@@ -16,11 +17,11 @@ CANONICAL=$(cat "$APP/release-cert.sha256")
     echo 'Signing fingerprint must equal the pinned canonical Android certificate.' >&2; exit 2;
 }
 SDK=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
-TOOLS="$SDK/build-tools/36.1.0"
+TOOLS="$SDK/build-tools/$ACTWIRE_ANDROID_BUILD_TOOLS"
 for tool in aapt2 apksigner zipalign; do
     [[ -x "$TOOLS/$tool" ]] || { echo "Missing Android Build Tools: $tool" >&2; exit 2; }
 done
-INPUT="$APP/build/apk/aligned.apk"
+INPUT=${3:-"$APP/build/apk/aligned.apk"}
 [[ -f "$INPUT" ]] || { echo 'Build the aligned APK first (ACTWIRE_SIGNING=deferred).' >&2; exit 2; }
 badging=$("$TOOLS/aapt2" dump badging "$INPUT")
 printf '%s\n' "$badging" | grep -F "package: name='com.pylotlight.actwire' versionCode='$CODE' versionName='$VERSION'" >/dev/null

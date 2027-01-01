@@ -18,7 +18,8 @@ import java.util.Locale
 internal data class Control(
     val id: Int, val path: List<Int>, val label: String, val viewId: String, val className: String,
     val navigation: NavigationKind = NavigationKind.NONE,
-    val traceableLabel: Boolean = false
+    val traceableLabel: Boolean = false,
+    val telegramBounds: ControlBounds? = null
 )
 internal data class Snapshot(
     val connection: Long, val packageName: String, val windowId: Int, val appLabel: String,
@@ -147,8 +148,12 @@ class ActwireAccessibilityService : AccessibilityService() {
         notifyConnection()
     }
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        val receipt = textUndo ?: return
         val e = event ?: return
+        if (e.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED && TelegramLabels.supported(e.packageName?.toString().orEmpty())) {
+            CaptureService.current?.telegramScrolled(e.windowId)
+            return
+        }
+        val receipt = textUndo ?: return
         // Only event metadata, never event text/source. Overlay resize is not
         // a focus transfer. Any app window/focus change invalidates text undo.
         if ((e.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || e.eventType == AccessibilityEvent.TYPE_VIEW_FOCUSED) &&
@@ -187,7 +192,16 @@ class ActwireAccessibilityService : AccessibilityService() {
         return null
     }
 
-    private fun telegramRow(node: AccessibilityNodeInfo, pkg: String): Boolean =
+    private fun telegramDescription(node: AccessibilityNodeInfo): CharSequence? {
+        node.contentDescription?.takeIf { it.isNotEmpty() }?.let { return it }
+        // A generic collection item may be a message. Only a DialogCell or
+        // a dedicated preview action identifies node text as a chat description.
+        if (node.className?.toString()?.endsWith("DialogCell") == true ||
+            node.actionList.any { it.label?.toString() == "Chat Preview" }) return node.text
+        return null
+    }
+
+    internal fun telegramRow(node: AccessibilityNodeInfo, pkg: String): Boolean =
         TelegramLabels.row(pkg, node.className?.toString().orEmpty(),
             node.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK },
             node.actionList.any { it.id == AccessibilityNodeInfo.ACTION_LONG_CLICK },
@@ -201,7 +215,9 @@ class ActwireAccessibilityService : AccessibilityService() {
         val pkg = node.packageName?.toString().orEmpty()
         // Telegram's custom list rows advertise ACTION_CLICK even when the
         // underlying view's clickable flag is false. Use actual verified role.
-        if (telegramRow(node, pkg)) return clean(TelegramLabels.title(node.contentDescription))
+        if (telegramRow(node, pkg)) {
+            return clean(TelegramLabels.title(telegramDescription(node)))
+        }
         if (TelegramLabels.supported(pkg) && TelegramLabels.topic(node.contentDescription)) return ""
         if (!node.isClickable) return ""
         if (!EverydayPolicy.controlRole(pkg, node.className?.toString().orEmpty(), node.viewIdResourceName.orEmpty())) {
@@ -316,6 +332,12 @@ class ActwireAccessibilityService : AccessibilityService() {
                 val launcher = !fixture && isHomeApp(pkg)
                 val controls = mutableListOf<Control>()
                 val telegram = TelegramLabels.supported(pkg)
+                // RecyclerView can reuse a node ID for a different chat after scrolling.
+                // Drop cached descendants before traversing and revalidating the list.
+                if (telegram) {
+                    if (android.os.Build.VERSION.SDK_INT >= 33) clearCachedSubtree(root)
+                    if (!root.refresh() || root.windowId != window.id || root.packageName?.toString() != pkg) return null
+                }
                 // Pane filtering must run on *every* Telegram scan, including
                 // proposals, revalidation and direct gesture checks.
                 val bounds = if (collectBounds || telegram) mutableMapOf<Int, ControlBounds>() else null
@@ -334,6 +356,10 @@ class ActwireAccessibilityService : AccessibilityService() {
                     if (invalid) return
                     nodes++
                     if (nodes > MAX_NODES || depth > MAX_DEPTH) { invalid = true; return }
+                    if (telegram && depth > 0 && android.os.Build.VERSION.SDK_INT < 33 && !node.refresh()) {
+                        invalid = true
+                        return
+                    }
                     if (!node.isVisibleToUser) return
                     if (node.packageName?.toString() != pkg || node.windowId != window.id) { invalid = true; return }
                     // A visible password/credential surface blocks the entire snapshot. No values are read.
@@ -346,7 +372,7 @@ class ActwireAccessibilityService : AccessibilityService() {
                     // Never read labels from the fixture's microphone, setup, confirm or other controls.
                     val expected = if (fixture && inFixture) FixtureControls.label(viewId) else null
                     val row = telegram && telegramRow(node, pkg)
-                    val topic = telegram && TelegramLabels.topic(node.contentDescription) &&
+                    val topic = telegram && TelegramLabels.topic(if (row) telegramDescription(node) else node.contentDescription) &&
                         node.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK }
                     if (topic) { topicEvidence = true; topicRows++ }
                     val text = if (!fixture || expected != null) label(node) else ""
@@ -367,18 +393,19 @@ class ActwireAccessibilityService : AccessibilityService() {
                             // extractor or explicit navigation semantics supplied them.
                             val traceable = fixture || !EverydayPolicy.chatApp(pkg) ||
                                 telegramRow(node, pkg) || kind == NavigationKind.TAB || kind == NavigationKind.CHAT_ROW
-                            val control = Control(controls.size + 1, path, text, viewId, node.className?.toString().orEmpty(), kind, traceable)
+                            val rect = scratchRect?.let {
+                                node.getBoundsInScreen(it)
+                                ControlBounds(it.left, it.top, it.right, it.bottom).takeIf { b -> b.isValid }
+                            }
+                            val control = Control(controls.size + 1, path, text, viewId, node.className?.toString().orEmpty(),
+                                kind, traceable, if (row) rect else null)
                             controls.add(control)
                             if (telegram) telegramKinds[control.id] = when {
                                 topic -> TelegramPanePolicy.Kind.TOPIC
                                 row -> TelegramPanePolicy.Kind.CHAT
                                 else -> TelegramPanePolicy.Kind.OTHER
                             }
-                            if (scratchRect != null && bounds != null) {
-                                node.getBoundsInScreen(scratchRect)
-                                val b = ControlBounds(scratchRect.left, scratchRect.top, scratchRect.right, scratchRect.bottom)
-                                if (b.isValid) bounds[control.id] = b
-                            }
+                            if (rect != null) bounds?.put(control.id, rect)
                             if (target == control) selected = AccessibilityNodeInfo.obtain(node)
                         }
                     }
@@ -400,7 +427,7 @@ class ActwireAccessibilityService : AccessibilityService() {
                     }, topicEvidence, ControlBounds(area.left,area.top,area.right,area.bottom))
                 } else null
                 val retained = controls.filter { pane == null || it.id in pane.ids }
-                val unreliable = pane?.unreliable == true || topicRows > topicLabeled
+                val unreliable = pane?.unreliable == true || topicRows > topicLabeled || telegramRows > telegramLabeled
                 if (discovery && telegram)
                     Diagnostics.record(this, "Telegram discovery • nodes=$nodes rows=$telegramRows labeled=$telegramLabeled topics=$topicRows/$topicLabeled eligible=${retained.size} suppressed=${pane?.suppressed ?: 0} complete=true")
                 if (target != null && target !in retained) { selected?.recycle(); selected = null }
@@ -681,6 +708,12 @@ class ActwireAccessibilityService : AccessibilityService() {
                         FixtureControls.label(proposal.control.viewId) != proposal.control.label
                  else protectedLabel(proposal.control.label))) {
                 return "Target no longer available. Nothing clicked."
+            }
+            proposal.control.telegramBounds?.let { expected ->
+                val rect = Rect()
+                node.getBoundsInScreen(rect)
+                if (ControlBounds(rect.left, rect.top, rect.right, rect.bottom) != expected)
+                    return "Chat moved. Ask again."
             }
             if (direct && (!NavigationPolicy.canDirect(fresh.snapshot, proposal.control, proposal.choice.status == "number") ||
                 refreshedNavigation(node, fresh.snapshot.packageName, proposal.control.label) != proposal.control.navigation))

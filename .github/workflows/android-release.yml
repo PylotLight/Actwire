@@ -28,6 +28,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       code: ${{ steps.version.outputs.code }}
+      java: ${{ steps.version.outputs.java }}
     steps:
       - name: Require this repository and main
         shell: bash
@@ -56,6 +57,8 @@ jobs:
           ./tools/check-android-release.sh "$VERSION"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "code=$code" >> "$GITHUB_OUTPUT"
+          source apps/android/toolchain.env
+          echo "java=$ACTWIRE_JAVA_VERSION" >> "$GITHUB_OUTPUT"
 
   signing_ready:
     needs: preflight
@@ -99,48 +102,9 @@ jobs:
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
-          java-version: '17'
-      - name: Install pinned Android SDK and NDK
-        shell: bash
-        run: |
-          set -euo pipefail
-          SDK=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
-          [[ -n "$SDK" ]]
-          sdkmanager="$SDK/cmdline-tools/latest/bin/sdkmanager"
-          [[ -x "$sdkmanager" ]] || sdkmanager=$(command -v sdkmanager)
-          set +o pipefail
-          yes | "$sdkmanager" --licenses >/dev/null
-          set -o pipefail
-          "$sdkmanager" --install "platforms;android-35" "build-tools;36.1.0" "ndk;28.2.13676358"
-          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
-          echo "ANDROID_NDK_HOME=$SDK/ndk/28.2.13676358" >> "$GITHUB_ENV"
-          clang --version
-          java -version
-      - name: Download and verify Blood and Kotlin compilers
-        shell: bash
-        run: |
-          set -euo pipefail
-          tools="$RUNNER_TEMP/actwire-tools"
-          mkdir -p "$tools/blood" "$tools/kotlin"
-          cd "$tools"
-          curl --fail --location --retry 2 --max-time 300 \
-            https://github.com/anomalyco/blood/releases/download/v0.0.28/blood-0.0.28-linux-x86_64.tar.gz \
-            -o blood.tar.gz
-          echo '6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b  blood.tar.gz' | sha256sum -c -
-          tar -xzf blood.tar.gz -C blood
-          # The release archive includes the standard library and toolchain relative to the binary.
-          binary=$(find "$tools/blood" -type f -name blood -perm /111 -print -quit)
-          [[ -n "$binary" ]]
-          "$binary" --version | grep -E '^blood 0\.0\.28 '
-          echo "BLOOD=$binary" >> "$GITHUB_ENV"
-          curl --fail --location --retry 2 --max-time 300 \
-            https://github.com/JetBrains/kotlin/releases/download/v2.2.21/kotlin-compiler-2.2.21.zip \
-            -o kotlin.zip
-          echo 'a623871f1cd9c938946948b70ef9170879f0758043885bbd30c32f024e511714  kotlin.zip' | sha256sum -c -
-          unzip -q kotlin.zip -d kotlin
-          kotlin_home="$tools/kotlin/kotlinc"
-          "$kotlin_home/bin/kotlinc" -version 2>&1 | grep -E 'kotlinc-jvm 2\.2\.21 '
-          echo "KOTLIN_HOME=$kotlin_home" >> "$GITHUB_ENV"
+          java-version: ${{ needs.preflight.outputs.java }}
+      - name: Install the pinned Android build toolchain
+        run: bash apps/android/toolchain.sh install
       - name: Build aligned Android APK (no signing credentials)
         env:
           ACTWIRE_VERSION_NAME: ${{ needs.preflight.outputs.version }}
@@ -169,19 +133,9 @@ jobs:
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: ${{ needs.preflight.outputs.java }}
       - name: Install only Android signing tools
-        run: |
-          set -euo pipefail
-          SDK=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
-          [[ -n "$SDK" ]]
-          sdkmanager="$SDK/cmdline-tools/latest/bin/sdkmanager"
-          [[ -x "$sdkmanager" ]] || sdkmanager=$(command -v sdkmanager)
-          set +o pipefail
-          yes | "$sdkmanager" --licenses >/dev/null
-          set -o pipefail
-          "$sdkmanager" --install "build-tools;36.1.0"
-          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+        run: bash apps/android/toolchain.sh signing
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: internal-unsigned-v${{ needs.preflight.outputs.version }}

@@ -24,5 +24,12 @@ fun main() {
     check(TelegramLabels.row("org.telegram.messenger","android.view.View",true,true,false,false,"",true))
     check(!TelegramLabels.row("org.telegram.messenger","android.view.View",true,false,false,false,"",true))
     check(!TelegramLabels.row("com.discord","android.view.View",true,true,false,false,"",true))
+    val pkg = "org.telegram.messenger"
+    check(TelegramLabels.row(pkg, "org.telegram.ui.Cells.DialogCell", true, false, false, false, ""))
+    check(TelegramLabels.row(pkg, "android.view.View", true, false, true, false, ""))
+    check(!TelegramLabels.row(pkg, "android.view.View", true, false, false, true, ""))
+    check(TelegramLabels.title("Channel\r\nExample News\r\nPrivate preview") == "Example News")
+    check(TelegramLabels.title("Group. Secret chat. Private preview").isEmpty())
+    check(TelegramLabels.title("Group. No title boundary").isEmpty())
     println("Telegram forum, collapsed rail, stale duplicate, bounds and title-only tests passed")
 }

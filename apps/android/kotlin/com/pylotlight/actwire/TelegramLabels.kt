@@ -10,9 +10,10 @@ internal object TelegramLabels {
     fun supported(pkg: String) = pkg in setOf("org.telegram.messenger", "org.telegram.messenger.web")
     fun row(pkg: String, klass: String, click: Boolean, longClick: Boolean, previewAction: Boolean,
             collectionItem: Boolean, viewId: String, topicDescription: Boolean = false): Boolean {
-        if (!supported(pkg) || !click || !longClick) return false
-        return previewAction || klass.endsWith("DialogCell") ||
-            (topicDescription && klass in setOf("android.view.View", "android.view.ViewGroup", "android.widget.FrameLayout")) ||
+        if (!supported(pkg) || !click) return false
+        if (previewAction || klass.endsWith("DialogCell")) return true
+        if (!longClick) return false
+        return (topicDescription && klass in setOf("android.view.View", "android.view.ViewGroup", "android.widget.FrameLayout")) ||
             (collectionItem && (klass.endsWith("ViewGroup") || klass.endsWith("View")) &&
                 (viewId.isBlank() || Regex("dialog|chat|archive", RegexOption.IGNORE_CASE).containsMatchIn(viewId)))
     }
@@ -34,7 +35,10 @@ internal object TelegramLabels {
             var i = start
             while (i < description.length && out.length <= 120) {
                 val c = description[i]
-                if (c == '\n' || c == '\r') return Triple(out.toString().trim(), i + 1, true)
+                if (c == '\n' || c == '\r') {
+                    val next = if (c == '\r' && description.getOrNull(i + 1) == '\n') i + 2 else i + 1
+                    return Triple(out.toString().trim(), next, true)
+                }
                 if (c == '.' && i + 1 < description.length && description[i + 1].isWhitespace())
                     return Triple(out.toString().trim(), i + 2, true)
                 if (Character.isISOControl(c)) return null
@@ -47,7 +51,7 @@ internal object TelegramLabels {
         // row is not a reason to treat arbitrary text as a conversation title.
         if (!first.third && first.first !in setOf("Archived Chats", "Saved Messages")) return ""
         if (first.first.equals("Secret chat", ignoreCase = true)) return ""
-        val name = if (first.first in prefixes) {
+        val name = if (prefixes.any { it.equals(first.first, ignoreCase = true) }) {
             val second = segment(first.second) ?: return ""
             if (!second.third) return ""
             second.first

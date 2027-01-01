@@ -56,7 +56,8 @@ internal object VisualOcrSettings {
         RubyUi.add(body, card, 8)
     }
 }
-internal data class OcrWindow(val pkg: String, val id: Int, val bounds: OcrBounds)
+internal data class OcrWindow(val pkg: String, val id: Int, val bounds: OcrBounds,
+                              val chatRows: List<OcrBounds> = emptyList())
 internal data class OcrSnapshot(val window: OcrWindow, val lines: List<OcrLine>, val expires: Long)
 internal data class OcrSelection(val snapshot: OcrSnapshot, val line: OcrLine)
 internal class OcrRequest {
@@ -87,12 +88,23 @@ internal object VisualOcr {
             try {
                 val pkg = root.packageName?.toString() ?: return null
                 if (pkg == service.packageName || EverydayPolicy.blockedPackage(pkg)) return null
+                val b = Rect()
+                app.getBoundsInScreen(b)
+                val telegram = TelegramLabels.supported(pkg)
+                val rows = mutableSetOf<OcrBounds>()
+                var forum = false
                 var count=0
                 fun inspect(node: AccessibilityNodeInfo, depth:Int): Boolean {
                     if (++count>4096 || depth>48 || node.packageName?.toString()!=pkg) return false
-                    // No text/value reads here: use field identity/type solely to reject sensitive screens.
+                    // Check sensitive fields before collecting any row geometry.
                     if (node.isPassword || node.isEditable && (EverydayPolicy.sensitiveField(node.viewIdResourceName.orEmpty()) ||
                         EverydayPolicy.sensitiveField(node.hintText?.toString().orEmpty()))) return false
+                    if (telegram && node.isVisibleToUser && !node.isEditable && service.telegramRow(node, pkg)) {
+                        if (TelegramLabels.topic(node.contentDescription)) forum = true
+                        val rect = Rect()
+                        node.getBoundsInScreen(rect)
+                        rows.add(OcrBounds(rect.left - b.left, rect.top - b.top, rect.right - b.left, rect.bottom - b.top))
+                    }
                     for (i in 0 until node.childCount) {
                         val child=node.getChild(i) ?: return false
                         try { if (!inspect(child,depth+1)) return false } finally { child.recycle() }
@@ -100,9 +112,9 @@ internal object VisualOcr {
                     return true
                 }
                 if (!inspect(root,0)) return null
-                val b=Rect(); app.getBoundsInScreen(b)
                 if (b.width() !in 2..4096 || b.height() !in 2..4096 || b.width().toLong()*b.height()>8_000_000L) return null
-                return OcrWindow(pkg, app.id, OcrBounds(b.left,b.top,b.right,b.bottom))
+                return OcrWindow(pkg, app.id, OcrBounds(b.left,b.top,b.right,b.bottom),
+                    if (forum) emptyList() else rows.sortedBy { it.top })
             } finally { root.recycle() }
         } finally { windows.forEach { it.recycle() } }
     }
@@ -124,10 +136,30 @@ internal object VisualOcr {
         return dir.absolutePath
     }
 
-    private fun recognize(service: ActwireAccessibilityService, bitmap: Bitmap, request: OcrRequest): List<OcrLine> {
+    private fun darkBackground(bitmap: Bitmap): Boolean {
+        var dark = 0
+        for (y in 0..8) for (x in 0..8) {
+            val pixel = bitmap.getPixel(bitmap.width * (2*x + 1) / 18, bitmap.height * (2*y + 1) / 18)
+            if (Color.luminance(pixel) < .2f) dark++
+        }
+        return dark > 40
+    }
+
+    private fun recognize(service: ActwireAccessibilityService, bitmap: Bitmap, request: OcrRequest, target: OcrWindow): List<OcrLine> {
         val originalW=bitmap.width; val originalH=bitmap.height
         val ratio=minOf(1f,1920f/maxOf(originalW,originalH))
-        val image=if(ratio<1f) Bitmap.createScaledBitmap(bitmap,(originalW*ratio).toInt(),(originalH*ratio).toInt(),true) else bitmap
+        val telegram = TelegramLabels.supported(target.pkg)
+        val w = (originalW * ratio).toInt().coerceAtLeast(1)
+        val h = (originalH * ratio).toInt().coerceAtLeast(1)
+        // Convert light type on a dark background to dark type before segmentation.
+        val image = if (telegram && darkBackground(bitmap)) {
+            val invert = android.graphics.ColorMatrixColorFilter(floatArrayOf(
+                -1f,0f,0f,0f,255f, 0f,-1f,0f,0f,255f, 0f,0f,-1f,0f,255f, 0f,0f,0f,1f,0f
+            ))
+            Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also {
+                Canvas(it).drawBitmap(bitmap, null, Rect(0, 0, w, h), Paint(Paint.FILTER_BITMAP_FLAG).apply { colorFilter = invert })
+            }
+        } else if (ratio < 1f) Bitmap.createScaledBitmap(bitmap, w, h, true) else bitmap
         try {
             if (!request.active()) return emptyList()
             val tess=TessBaseAPI()
@@ -153,7 +185,8 @@ internal object VisualOcr {
                         }
                     } while(lines.size<200 && it.next(level))
                     if (lines.size >= 200) return emptyList()
-                    return VisualOcrPolicy.candidates(lines,originalW,originalH)
+                    return if (telegram) VisualOcrPolicy.telegramCandidates(lines, originalW, originalH, target.chatRows)
+                        else VisualOcrPolicy.candidates(lines, originalW, originalH)
                 } finally { it.delete() }
             } finally { tess.recycle() }
         } finally { if(image!==bitmap) image.recycle() }
@@ -183,7 +216,7 @@ internal object VisualOcr {
                         copy.recycle(); if(request.active()) result(null); return
                     }
                     worker.execute {
-                        val lines=try { recognize(service,copy,request) } catch(_:Exception){null} catch(_:LinkageError){null} finally { copy.recycle() }
+                        val lines=try { recognize(service,copy,request,target) } catch(_:Exception){null} catch(_:LinkageError){null} finally { copy.recycle() }
                         main.post {
                             if(request.active()) {
                                 if(lines==null || window(service)!=target) result(null)
