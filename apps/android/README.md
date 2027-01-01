@@ -245,3 +245,10 @@ Optional **Require Actwire before commands** requires an explicit leading “Act
 AudioRecord route changes or OS microphone silencing latch a typed interruption, discard pending speech and stop the current capture without an automatic retry. The listener remains armed. Native routing/recording callbacks, a 250 ms fallback poll and fresh input preflight before command dispatch detect observable changes; Android can still delay or omit callbacks. A new explicit tap starts a fresh session. Device routes are not logged. Aggregate session diagnostics record sample counts, complete finals, prefix-rejected finals, dropped decision/overflow frames and overflow counts, alongside existing tap-to-PCM, init/model, endpoint, rank/request/rearm timings. These counts do not measure recognition accuracy.
 
 Validation: compare Guarded cues on/off; NS on/off and AEC on/off on the same phone, with clean close-mic speech, quiet music, TV speech and one competing person. Test marker enabled vs disabled, unprefixed Stop, headset unplug/re-route, silencing by another Android recording client, fast repeated commands, lock during decision and first session vs warm sessions. No VAD threshold has been changed without device evidence. A synthetic Blood probability regression covers isolated bursts and interrupted silence; it is not a mixed-audio or speaker-separation benchmark. Actual voice separation would require a trained, calibrated model and a voluntary local enrollment/consent design rather than gain thresholds. See Android's [NoiseSuppressor](https://developer.android.com/reference/android/media/audiofx/NoiseSuppressor), [AcousticEchoCanceler](https://developer.android.com/reference/android/media/audiofx/AcousticEchoCanceler) and [AudioRecordingMonitor](https://developer.android.com/reference/android/media/AudioRecordingMonitor) APIs.
+
+### Updates and changelog
+
+Open **Updates & changelog** from Home or Settings to check GitHub for a newer
+stable, signed Android APK and read release history. The updater verifies the
+download and uses Android's ordinary install confirmation, preserving app data.
+See [in-app updates](../../docs/IN_APP_UPDATES.md).

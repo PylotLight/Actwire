@@ -34,6 +34,9 @@ class SettingsActivity : Activity() {
         val back = RubyUi.quiet(this, "Home", cue = CueEvent.CANCEL)
         header.addView(back)
         RubyUi.add(body, header)
+        RubyUi.add(body, RubyUi.button(this, "Updates & changelog ›", cue = CueEvent.MENU_OPEN).apply {
+            setOnClickListener { startActivity(Intent(context, UpdatesActivity::class.java)) }
+        }, 16)
         back.setOnClickListener {
             if (isTaskRoot) startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
             finish()

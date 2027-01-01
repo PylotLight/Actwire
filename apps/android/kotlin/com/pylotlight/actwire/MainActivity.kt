@@ -52,6 +52,10 @@ class MainActivity : Activity() {
             setOnClickListener { startActivity(Intent(context, SettingsActivity::class.java)) }
         })
         RubyUi.add(body, header)
+        val version = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
+        RubyUi.add(body, RubyUi.quiet(this, "v$version · Updates & changelog ›", cue = CueEvent.MENU_OPEN).apply {
+            setOnClickListener { startActivity(Intent(context, UpdatesActivity::class.java)) }
+        }, 4)
 
         val hero = RubyUi.card(this, accent = true)
         val signal = RubyUi.row(this)

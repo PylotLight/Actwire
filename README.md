@@ -39,7 +39,7 @@ The design is **small intelligence first**: realtime local speech recognition, n
 
 **Android 16+ (API 36) · ARM64 · Vulkan 1.1.** See the [Android 16 and 17 emulator guide](docs/ANDROID_EMULATOR.md) for local testing.
 
-1. Install the signed [latest APK](https://github.com/PylotLight/Actwire/releases/latest/download/Actwire-android-arm64.apk) (or see [latest releases](https://github.com/PylotLight/Actwire/releases/latest)), or follow the repository in Komi and install/update there. The same signing identity is preserved across signed releases.
+1. Install the signed [latest APK](https://github.com/PylotLight/Actwire/releases/latest/download/Actwire-android-arm64.apk) (or see [latest releases](https://github.com/PylotLight/Actwire/releases/latest)), or follow the repository in Komi and install/update there. The same signing identity is preserved across signed releases. On updater-enabled builds, **Updates & changelog** on Home or Settings checks stable GitHub releases, verifies the APK, and hands an in-place update to Android for confirmation. [Update guide](docs/IN_APP_UPDATES.md).
 2. Open Actwire and follow the first-run walkthrough. Grant microphone, notification and floating-control permissions. For app actions, enable **Actwire voice clicks** in Android Accessibility settings; the permission page reports when it is connected.
 3. **Enable floating control**, then tap the ruby to begin. Pause after each phrase. Tap again or say **Stop listening** to stop.
 4. Try **Open command test page** and say `Click Next`. The fixture increments a real receipt counter. This is a useful way to confirm that the microphone, recognition and accessibility path all work before trying another app.

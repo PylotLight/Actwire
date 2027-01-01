@@ -102,6 +102,7 @@ cp "$OCR_OUT/jni/arm64-v8a/"*.so "$BUILD/apk/lib/arm64-v8a/"
 "$ROOT/tools/verify-sound-assets.py" "$APP/assets/actwire-sounds"
 mkdir -p "$BUILD/apk/assets/actwire-sounds"
 cp "$APP/assets/actwire-sounds/"* "$BUILD/apk/assets/actwire-sounds/"
+cp "$APP/assets/release-history.json" "$BUILD/apk/assets/release-history.json"
 "$BLOOD" build actwire.android.main --release --emit cdylib --target android-arm64 -o "$BUILD/apk/lib/arm64-v8a/libactwire.so"
 # zipalign checks APK offsets only. Each ELF segment also needs 16 KB support.
 for elf in "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/*/bin/llvm-readelf; do
