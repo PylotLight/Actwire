@@ -1,7 +1,7 @@
 #!/bin/sh
 # Linux native end-to-end speech -> Blood decision; no OS accessibility dispatch.
 # Requires pre-built shared ASR output (tools/build-asr.sh linux build/asr),
-# Blood 0.0.29, Clang, Python 3, and an FFmpeg build with the flite audio filter.
+# Blood 0.0.30, Clang, Python 3, and an FFmpeg build with the flite audio filter.
 set -eu
 [ "$#" = 1 ] || { echo 'Usage: tools/test-command-pipeline.sh ASR_OUTPUT_DIR' >&2; exit 2; }
 ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)

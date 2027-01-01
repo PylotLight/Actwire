@@ -1,6 +1,6 @@
 # Actwire: platform-neutral voice and action engine
 
-Status: original architecture and milestone baseline, 31 December 2026; Android has progressed since M2 and now pins **Blood 0.0.29**. See the [product README](../README.md) for shipping behavior and the [Android native architecture and performance roadmap](ANDROID_NATIVE_PERFORMANCE.md) for the 1 January 2027 v0.0.19 source audit, framework decision, measured build comparison and next implementation gates. Mac remains a separate PoC. Personal sideloaded app and native Mac utility, not a store release. Neither device runtime is certified until its manual smoke test.
+Status: original architecture and milestone baseline, 31 December 2026; Android has progressed since M2 and now pins **Blood 0.0.30**. See the [product README](../README.md) for shipping behavior and the [Android native architecture and performance roadmap](ANDROID_NATIVE_PERFORMANCE.md) for the 1 January 2027 v0.0.19 source audit, framework decision, measured build comparison and next implementation gates. Mac remains a separate PoC. Personal sideloaded app and native Mac utility, not a store release. Neither device runtime is certified until its manual smoke test.
 
 ## Product
 

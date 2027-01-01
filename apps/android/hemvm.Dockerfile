@@ -7,15 +7,15 @@ SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 # - Build Tools: Google's Java tools (d8, apksigner) + Commit451's SHA-256-pinned ARM64 native binaries.
 # - NDK: Google official android-ndk-r31-beta1-linux-arm64.zip (SHA-1 pinned from repository2-3.xml),
 #   with unused target ABIs stripped to keep the image compact and a linux-x86_64 symlink so
-#   Blood 0.0.29's NDK discovery finds it automatically.
-# - Blood 0.0.29 (official linux-arm64 release) and Kotlin 2.2.21 (pure JVM).
+#   Blood 0.0.30's NDK discovery finds it automatically.
+# - Blood 0.0.30 (official linux-arm64 release) and Kotlin 2.2.21 (pure JVM).
 ENV ANDROID_HOME=/opt/android-sdk-linux \
     ANDROID_SDK_ROOT=/opt/android-sdk-linux \
     ANDROID_BUILD_TOOLS_VERSION=36.1.0 \
     ANDROID_NDK_VERSION=31.0.15709815 \
     ANDROID_NDK_HOME=/opt/android-sdk-linux/ndk/31.0.15709815 \
     ACTWIRE_TOOLCHAIN_CACHE=/opt/actwire-tools \
-    BLOOD=/opt/actwire-tools/blood-0.0.29/blood \
+    BLOOD=/opt/actwire-tools/blood-0.0.30/blood \
     KOTLIN_HOME=/opt/actwire-tools/kotlin-2.2.21/kotlinc \
     PATH="${PATH}:/opt/android-sdk-linux/cmdline-tools/latest/bin:/opt/android-sdk-linux/platform-tools"
 
@@ -68,11 +68,11 @@ RUN curl -fsSL --retry 3 https://dl.google.com/android/repository/android-ndk-r3
     && ln -sfn linux-arm64 "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64" \
     && "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-arm64/bin/aarch64-linux-android28-clang" --version | head -n1
 
-# Pinned Blood 0.0.29 (official linux-arm64) + Kotlin 2.2.21 (pure JVM)
+# Pinned Blood 0.0.30 (official linux-arm64) + Kotlin 2.2.21 (pure JVM)
 RUN source /opt/actwire/toolchain.env \
     && mkdir -p "$ACTWIRE_TOOLCHAIN_CACHE/blood-$ACTWIRE_BLOOD_VERSION" "$ACTWIRE_TOOLCHAIN_CACHE/kotlin-$ACTWIRE_KOTLIN_VERSION" \
     && curl -fsSL --retry 3 "https://github.com/anomalyco/blood/releases/download/v$ACTWIRE_BLOOD_VERSION/blood-$ACTWIRE_BLOOD_VERSION-linux-arm64.tar.gz" -o /tmp/blood.tar.gz \
-    && echo '7d89c373b932ae318c022644e7101fa9a2cd792ff293e76012c19abcc5b51025  /tmp/blood.tar.gz' | sha256sum -c - \
+    && echo 'db755c912a1de54152ba1cb7bebcc0cf7266356416df4f29e650df3bae96a387  /tmp/blood.tar.gz' | sha256sum -c - \
     && tar -xzf /tmp/blood.tar.gz -C "$ACTWIRE_TOOLCHAIN_CACHE/blood-$ACTWIRE_BLOOD_VERSION" \
     && rm /tmp/blood.tar.gz \
     && "$BLOOD" --version \

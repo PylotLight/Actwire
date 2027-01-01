@@ -82,7 +82,7 @@ Manual-dispatch only; credential-free build, protected signing runner and separa
 
 ## Android native ASR and timing checks (1 January 2027)
 
-Development changes based on `e2e00d6`, using the v0.0.19 package identity for build verification only. Local Apple Silicon host, Blood 0.0.29, NDK 28.2.13676358, SDK 35, Build Tools 36.1.0, JDK 17 and Kotlin 2.2.21. See the [comparison procedure and timing definitions](ANDROID_NATIVE_PERFORMANCE.md#running-the-comparison).
+Development changes based on `e2e00d6`, using the v0.0.19 package identity for build verification only. Local Apple Silicon host, Blood 0.0.30, NDK 28.2.13676358, SDK 35, Build Tools 36.1.0, JDK 17 and Kotlin 2.2.21. See the [comparison procedure and timing definitions](ANDROID_NATIVE_PERFORMANCE.md#running-the-comparison).
 
 - Blood VM passed 25 core, 3 Android and 10 Mac tests. All 22 Android JVM test programs passed with a real org.json 20250517 test dependency. The C variant selector passed supported, unsupported, fallback and unavailable cases.
 - Android cold compilation and warm cache inspection produced matching headers and 16 dynamic function exports in both ARM64 libraries, distinct SONAMEs, zero SDOT/UDOT in baseline and 96 SDOT in the fast engine. The model digest matched and each APK contained one model.

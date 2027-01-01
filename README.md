@@ -11,7 +11,7 @@ A lightweight, local-first voice control layer for Android and macOS. Open apps,
 [![Status](https://img.shields.io/badge/status-active%20development-C93A60?style=flat-square)](#project-status)
 [![Android](https://img.shields.io/badge/Android-16%2B%20%C2%B7%20ARM64-3DDC84?style=flat-square&logo=android&logoColor=black)](#android)
 [![macOS](https://img.shields.io/badge/macOS-15%2B%20%C2%B7%20Apple%20silicon-111?style=flat-square&logo=apple)](#macos)
-[![Blood](https://img.shields.io/badge/native-Blood%200.0.29-A12B50?style=flat-square)](https://github.com/anomalyco/blood)
+[![Blood](https://img.shields.io/badge/native-Blood%200.0.30-A12B50?style=flat-square)](https://github.com/anomalyco/blood)
 [![License](https://img.shields.io/github/license/PylotLight/Actwire?style=flat-square)](LICENSE)
 
 [![Android APK](https://img.shields.io/badge/Download-Android%20v0.0.22-3DDC84?style=for-the-badge&logo=android&logoColor=black)](https://github.com/PylotLight/Actwire/releases/download/v0.0.22/Actwire-android-arm64.apk)
@@ -136,7 +136,7 @@ If Android explicitly rejects a semantic navigation click, Actwire may attempt o
 
 ### Native stack
 
-- **[Blood](https://github.com/anomalyco/blood) 0.0.29 (Android)** — shared state, typed commands, semantic ranker and official ui.android Vulkan rendering. The separate Mac PoC has its own toolchain guide.
+- **[Blood](https://github.com/anomalyco/blood) 0.0.30 (Android)** — shared state, typed commands, semantic ranker and official ui.android Vulkan rendering. The separate Mac PoC has its own toolchain guide.
 - **[BloodASR](https://github.com/SaddexRnx/BloodASR)** — local streaming TinyASR, neural VAD, checksum-verified English model (~30 MB). The Android development build selects ARM dot-product inference on supported CPUs and keeps an ARM64 baseline fallback. Phone benchmarks are pending.
 - **Android** — narrow Kotlin/JNI platform host, Vulkan UI, microphone foreground service, native accessibility and optional local Tesseract OCR.
 - **macOS** — native AppKit/Metal host, AVFoundation microphone capture, Carbon shortcut and AX accessibility.

@@ -11,7 +11,7 @@ out=$(cd "$2" && pwd)
 source_commit=0ff88a0c09c547f6d0f14ae1c81e01301e784fdc
 model_sha=c713954c2c20783b69137478aa4330fe66e5e21dac39aef8862dd6dc0f045ba5
 model_size=30389548
-case "$("$BLOOD" --version)" in 'blood 0.0.29 '*) ;; *) echo 'Actwire ASR requires Blood 0.0.29' >&2; exit 2;; esac
+case "$("$BLOOD" --version)" in 'blood 0.0.30 '*) ;; *) echo 'Actwire ASR requires Blood 0.0.30' >&2; exit 2;; esac
 fast=
 fast_cpu=-march=armv8-a+dotprod
 case "$platform" in
@@ -70,11 +70,11 @@ git -C "$work" remote add origin https://github.com/SaddexRnx/BloodASR.git
 git -C "$work" fetch -q --depth 1 origin "$source_commit"
 git -C "$work" checkout -q --detach FETCH_HEAD
 [ "$(git -C "$work" rev-parse HEAD)" = "$source_commit" ]
-# Blood 0.0.29 service wiring: std.os.from_raw (used by ModelFile IO) requires
+# Blood 0.0.30 service wiring: std.os.from_raw (used by ModelFile IO) requires
 # std.os.Libc. Declare it on every definition between the exported roots and
 # ModelFile IO, and provide it at the roots. The pinned source is patched
 # mechanically; every listed definition must be found exactly once.
-command -v python3 >/dev/null || { echo 'python3 is required to apply the Blood 0.0.29 ASR wiring patch' >&2; exit 2; }
+command -v python3 >/dev/null || { echo 'python3 is required to apply the Blood 0.0.30 ASR wiring patch' >&2; exit 2; }
 if command -v uv >/dev/null; then set -- uv run --no-project --offline python3; else set -- python3; fi
 "$@" - "$work" <<'PY'
 import pathlib, re, sys

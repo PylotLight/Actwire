@@ -1,7 +1,7 @@
 # Android architecture decision and performance roadmap
 
 **Decision:** retain the official Blood Android host, not migrate to Expo, Plasma or Bone Native.  
-**Audit:** 1 January 2027; Actwire v0.0.19 source at [229a79b](https://github.com/PylotLight/Actwire/tree/229a79b5f4ee42e9def2281a80fb2b001185b838). Android uses Blood 0.0.29.  
+**Audit:** 1 January 2027; Actwire v0.0.19 source at [229a79b](https://github.com/PylotLight/Actwire/tree/229a79b5f4ee42e9def2281a80fb2b001185b838). Android uses Blood 0.0.30.  
 **Status** — P0 and the first P1 speech and P2 ranking changes are in development after v0.0.19. Android 16 is the minimum. See the [emulator guide](ANDROID_EMULATOR.md). Host validation is recorded in [VALIDATION.md](VALIDATION.md). Physical-device qualification is pending.
 
 ## 1. Why this architecture
@@ -10,7 +10,7 @@ Actwire is a continuously available, explicitly activated **system-wide control 
 
 | Option | Architecture and evidence | Decision |
 | --- | --- | --- |
-| [Upstream Blood ui.android 0.0.29](https://github.com/anomalyco/blood/blob/v0.0.29/pkg/ui/android/README.md) | Blood Surface/Scene with C23 host, Vulkan 1.1; embeddable translucent BloodView, renderer-owned event thread, frame pacing, idle sleep, native text and accessibility projection. Also supports a no-Java NativeActivity APK for ordinary isolated activity UI. | **Keep.** Already integrated with overlay lifecycle and shared desktop core; no new runtime needed. No-Java Activity alone is not a global accessibility service. |
+| [Upstream Blood ui.android 0.0.30](https://github.com/anomalyco/blood/blob/v0.0.30/pkg/ui/android/README.md) | Blood Surface/Scene with C23 host, Vulkan 1.1; embeddable translucent BloodView, renderer-owned event thread, frame pacing, idle sleep, native text and accessibility projection. Also supports a no-Java NativeActivity APK for ordinary isolated activity UI. | **Keep.** Already integrated with overlay lifecycle and shared desktop core; no new runtime needed. No-Java Activity alone is not a global accessibility service. |
 | [Blood Native Expo](https://github.com/erkamyaman/blood-native) | Compiled Blood logic with Fabric/React Native and Expo modules for native views; Expo Go uses JavaScript. Project reports 7.2 ms vs 93.7 ms on a 50,000-name search (simulator, 5-run median on M4, versus RN memo), the source of its ~13× headline; not an Android device or Actwire benchmark. Some hand-tuned RN workloads are faster than its Blood implementation. Reported Android Pint release has a 384 KB app logic library inside a roughly 30 MB app. | Do not adopt for Actwire. Adds runtime and dependencies without demonstrated benefit for accessibility/audio/overlay. |
 | [Blood Native Plasma](https://github.com/erkamyaman/blood-native/blob/main/docs/STANDALONE-COVERAGE.md) | Experimental standalone alternative: Blood layout, Java/Swift native-view hosts, no React Native/Expo/JS/Yoga. Emulator tour and many layouts tested; physical-device Plasma validation pending at audit. Own-app screen reader support is not access to other apps. | Useful reference for settings and platform bindings; not a replacement for Service/WindowManager/AccessibilityService. Avoid a second UI system until measured benefit. |
 | [Bone Native](https://github.com/tuancookiez-hub/bone-native) | Blood UI with native platform bindings and generated Android bytecode, minimal app packaging. Published same-screen demo: 0.39 MB APK, 30 MB memory, median 0.56 s cold start in an x86 emulator translating ARM64; native Kotlin 0.03 MB and 25 MB. Different workload, older version, not phone measurements. | Interesting source donor if generating system adapter bytecode eventually becomes maintainable. No proven drop-in parity for Actwire global services, notification, lock, permission, media or ASR lifecycle. |
@@ -34,7 +34,7 @@ Design rule: move **portable work** into Blood; leave OS-owned service APIs, per
 
 ### C bindings and remaining Kotlin
 
-The application already exports Blood functions to C. Blood 0.0.29 can emit their declarations with `--emit-header`. Compare only `actwire_*` declarations against [listener_jni.c](../apps/android/host/listener_jni.c). The complete header also declares `JNI_OnLoad` with Blood's integer handle representation, whereas the NDK declares it with pointer types. BloodASR already uses its generated header for dynamic symbol types.
+The application already exports Blood functions to C. Blood 0.0.30 can emit their declarations with `--emit-header`. Compare only `actwire_*` declarations against [listener_jni.c](../apps/android/host/listener_jni.c). The complete header also declares `JNI_OnLoad` with Blood's integer handle representation, whereas the NDK declares it with pointer types. BloodASR already uses its generated header for dynamic symbol types.
 
 [blood-bindgen](https://github.com/DiegoCraft26/blood-bindgen) generates Blood imports from C headers. It could help with a future AAudio experiment, subject to checking Android target layouts, callback lifetime and the project's Blood pin. [c2blood](https://github.com/Steven-N/c2blood) translates portable C source using 32-bit guest pointers and excludes dynamic native library loading. That rules it out for the current ARM64 JNI and ASR loader.
 

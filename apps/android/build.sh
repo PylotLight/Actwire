@@ -52,7 +52,7 @@ if ! "$BLOOD" --version | awk -v version="$ACTWIRE_BLOOD_VERSION" '$1 == "blood"
 fi
 BUILD="$APP/build"
 mkdir -p "$BUILD"
-# Use locked, integrity-verified package sources, matching compiler v0.0.29.
+# Use locked, integrity-verified package sources, matching compiler v0.0.30.
 cd "$ROOT"
 "$BLOOD" pkg fetch
 UI=$("$BLOOD" pkg info ui | sed -n 's/^  cached: //p')

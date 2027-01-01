@@ -6,7 +6,7 @@ The [Blood classifier](../pkg/core/goals.blood) compares a final utterance again
 
 Android calls it only in the generic unknown-command help branch. The separate JNI result can suggest “Show controls”, “Scroll down”, “Go back” or “Pause music”. The user still has to say the command. For example, “I want to keep reading” suggests “Scroll down”. The model has no screen context and can confuse requests with similar words. Keep its output out of the action dispatcher.
 
-Run from the repository root with Blood 0.0.29 and Bun.
+Run from the repository root with Blood 0.0.30 and Bun.
 
 ```sh
 blood build experiments/goals --release -o target/actwire-goals
