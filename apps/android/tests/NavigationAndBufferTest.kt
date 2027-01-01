@@ -38,10 +38,5 @@ fun main() {
     check(buffer.beginDecision(0)); buffer.stop(); check(buffer.resume() == null); check(!buffer.accepting())
     val expired = DecisionTicket(); check(expired.expire()); check(!expired.claim())
     val claimed = DecisionTicket(); check(claimed.claim()); check(!claimed.expire()); check(!claimed.claim())
-    val quiet = QuietRearm()
-    quiet.requireSilence()
-    repeat(10) { check(!quiet.frame(900)) }
-    repeat(11) { check(!quiet.frame(0)) }
-    check(quiet.waiting); check(!quiet.frame(0)); check(!quiet.waiting); check(quiet.frame(900))
     println("Direct navigation, derived card labels, long hold and 43-frame decision/backpressure recovery regressions passed")
 }

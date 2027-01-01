@@ -1,0 +1,5 @@
+Package {
+    name: "actwire.core"
+    caps: []
+    ffi: Ffi { symbols: ["actwire_spoken"] }
+}

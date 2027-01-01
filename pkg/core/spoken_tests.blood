@@ -1,0 +1,53 @@
+namespace actwire.core
+
+fn spoken_check(data: str, expected: [u8], cutoff: u32) {
+    let scores = Vec.filled(expected.len(), 0u8)
+    let packet = [data.byte(i).to_u16() for i in 0..data.len()]
+    assert spoken_rank(packet.view_of(), mut scores) == cutoff
+    for i in 0..scores.len() { assert scores[i] == expected[i] }
+}
+
+test "spoken labels retain exact, phonetic and edit collisions" {
+    spoken_check("telegram\ntelegram\ntelegram x\n", [228u8, 93u8], 101)
+    spoken_check("telegram\ntelegram\ntelegram\n", [100u8, 100u8], 89)
+    spoken_check("conspiracy\nconspira see\nconspirasee\n", [96u8, 96u8], 85)
+    spoken_check("conspiracy\nconspira see\nsearch\n", [224u8, 0u8], 101)
+    spoken_check("testroom\ntestroam\ntestroop\n", [93u8, 93u8], 82)
+    spoken_check("testroom\ntestroam\nsettings\n", [221u8, 0u8], 101)
+}
+
+test "weak spoken singletons and incomplete snapshots cannot act directly" {
+    spoken_check("disc\ndiscord\n", [68u8], 57)
+    spoken_check("a\nalbum\n", [0u8], 1)
+    spoken_check("play\nplaylist\nplaylists\n", [68u8, 68u8], 57)
+    spoken_check("play\nreplay\n", [50u8], 39)
+    spoken_check("play\nplay\nplay", [100u8, 0u8], 0)
+    spoken_check("play\nplay\nplay\n", [100u8], 0)
+    spoken_check("play\n\nplay\n", [0u8, 228u8], 101)
+}
+
+fn ref_pronunciation(raw: str) -> str {
+    if raw.len() < 5 { return "" }
+    for i in 0..raw.len() {
+        let b = raw.byte(i)
+        if b < 97u8 || b > 122u8 { return "" }
+    }
+    raw.replace("ph", "f").replace("qu", "kw").replace("ck", "k")
+        .replace("ce", "se").replace("ci", "si").replace("cy", "sy").replace("c", "k")
+        .replace("ee", "i").replace("y", "i")
+}
+
+test "single-pass pronunciation matches chained replacement reference" {
+    let cases = [
+        "abcd", "conspiracy", "conspirasee", "acquire", "cquik", "ccquk", "cckee",
+        "ckqux", "ceeee", "ceeeu", "cycee", "cequx", "cqqux", "phquc", "qqucy",
+        "phishing", "quick", "check", "cyclone", "abc12", "aaaaa", "ccccc", "eeeee"
+    ]
+    let out = Vec.filled(160, 0u8)
+    for text in cases {
+        let units = [text.byte(i).to_u16() for i in 0..text.len()]
+        let n = fill_pronunciation(units.view_of(), mut out)
+        let got = (try std.text.from_utf8_slice(out.view_of()[0..n])).ok() ?? "!"
+        assert got == ref_pronunciation(text)
+    }
+}

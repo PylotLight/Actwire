@@ -9,7 +9,6 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
-import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.View
@@ -163,7 +162,7 @@ internal class EdgeGlowOverlay(context: Context) : View(context) {
     }
 
     private fun animationsAllowed(): Boolean {
-        if (Build.VERSION.SDK_INT >= 26 && !ValueAnimator.areAnimatorsEnabled()) return false
+        if (!ValueAnimator.areAnimatorsEnabled()) return false
         return try {
             Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
         } catch (_: RuntimeException) {

@@ -6,7 +6,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.View
@@ -15,11 +14,10 @@ import android.widget.TextView
 
 internal object RequiredPermissions {
     fun audio(c: Context) = c.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-    fun notification(c: Context) = Build.VERSION.SDK_INT < 33 ||
-        c.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+    fun notification(c: Context) = c.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
     fun overlay(c: Context) = Settings.canDrawOverlays(c)
-    val total get() = if (Build.VERSION.SDK_INT >= 33) 3 else 2
-    fun count(c: Context) = listOf(audio(c), Build.VERSION.SDK_INT >= 33 && notification(c), overlay(c)).count { it }
+    const val total = 3
+    fun count(c: Context) = listOf(audio(c), notification(c), overlay(c)).count { it }
     fun ready(c: Context) = count(c) == total
     fun canPractice(c: Context) = ready(c) && AccessibilitySetup.state(c) == AccessibilitySetup.State.CONNECTED
 }
@@ -42,8 +40,7 @@ internal class PermissionChecklist(private val activity: Activity, body: android
         RubyUi.add(body, summary, 12)
         RubyUi.add(body, required, 12)
         row("Microphone", "Listen only when you start a session.", Manifest.permission.RECORD_AUDIO, RequiredPermissions::audio)
-        if (Build.VERSION.SDK_INT >= 33)
-            row("Notifications", "Keep a stop control in your notifications.", Manifest.permission.POST_NOTIFICATIONS, RequiredPermissions::notification)
+        row("Notifications", "Keep a stop control in your notifications.", Manifest.permission.POST_NOTIFICATIONS, RequiredPermissions::notification)
         val overlay = row("Display over other apps", "Choose Actwire in Android settings and allow the floating ruby.", null, RequiredPermissions::overlay)
         overlay.text = "Open display settings"
         overlay.setOnClickListener {

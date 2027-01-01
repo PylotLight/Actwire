@@ -1,7 +1,6 @@
 package com.pylotlight.actwire
 
 import android.content.Context
-import org.json.JSONObject
 import java.io.File
 import java.security.MessageDigest
 
@@ -12,8 +11,12 @@ internal object LocalAsr {
     // At most one native inference worker, even if a service is disabled and re-enabled quickly.
     val lock = Any()
 
-    fun open(context: Context): Long {
-        val dir = File(context.noBackupFilesDir, "asr-$MODEL_HASH")
+    class Model(val handle: Long, val cached: Boolean)
+
+    fun open(context: Context): Model {
+        // Keep existing baseline weights. The ARM kernel can use a different dense layout.
+        val variant = if (Native.asrDotprod()) "-dotprod-v1" else ""
+        val dir = File(context.noBackupFilesDir, "asr-$MODEL_HASH$variant")
         check(dir.isDirectory || dir.mkdirs()) { "Cannot create model directory" }
         val ready = File(dir, "ready1")
         val marker = File(dir, "ready.version")
@@ -21,7 +24,7 @@ internal object LocalAsr {
         val readySize = marker.takeIf { it.isFile }?.readText()?.toLongOrNull()
         if (readySize != null && readySize > 0 && readySize == ready.length() && readySize <= Int.MAX_VALUE) {
             val handle = Native.asrOpen(path, readySize.toInt())
-            if (handle != 0L) return handle
+            if (handle != 0L) return Model(handle, cached = true)
         }
         marker.delete()
         ready.delete()
@@ -53,7 +56,7 @@ internal object LocalAsr {
                 Native.asrClose(handle)
                 throw e
             }
-            return handle
+            return Model(handle, cached = false)
         } finally {
             // Prepared weights are sufficient for future sessions.
             model.delete()
@@ -62,26 +65,19 @@ internal object LocalAsr {
     }
 }
 
-/** BloodASR sends committed-word suffix replacements plus a changing open suffix. */
-internal class Transcript {
-    private val committed = mutableListOf<String>()
-    private var open = ""
-
-    fun update(bytes: ByteArray, count: Int): String {
-        check(count in 1..bytes.size) { "ASR returned no transcript packet" }
-        val packet = JSONObject(String(bytes, 0, count, Charsets.UTF_8))
-        val from = packet.getInt("from")
-        check(from in 0..committed.size) { "ASR returned invalid word offset" }
-        val words = packet.getJSONArray("words")
-        while (committed.size > from) committed.removeAt(committed.lastIndex)
-        for (i in 0 until words.length()) committed.add(words.getJSONArray(i).getString(0))
-        open = packet.getString("open")
-        return text(false)
+/** Numeric ABI shared with pkg/core/speech.blood. Only END can dispatch. */
+internal object SpeechFrame {
+    const val START = 2
+    const val END = 4
+    const val TOO_LONG = 5
+    const val READY = 8
+    const val VOICED = 16
+    const val DECODE = 32
+    fun event(status: Int): Int {
+        val event = status and 15
+        check(status in 1..63 && event in 1..READY &&
+            (event != END || status == END + DECODE) &&
+            (status and DECODE == 0 || event in START..END)) { "Invalid speech frame" }
+        return event
     }
-
-    fun text(final: Boolean): String = (committed + if (final) emptyList() else listOf(open)).filter { it.isNotBlank() }.fold("") { text, word ->
-            val token = word.trim()
-            val gap = if (text.isEmpty() || token.first() in ".,!?;:)]}’'") "" else " "
-            text + gap + token
-        }
 }

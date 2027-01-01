@@ -86,7 +86,10 @@ internal object ClickDecision {
 
     fun select(transcript: String, snapshot: Snapshot): Pair<String, Int> = decide(transcript, snapshot.packet())
 
-    fun rank(transcript: String, snapshot: Snapshot): RankedChoice {
+    fun rank(transcript: String, snapshot: Snapshot): RankedChoice =
+        CommandTiming.rank { rankCandidates(transcript, snapshot) }
+
+    private fun rankCandidates(transcript: String, snapshot: Snapshot): RankedChoice {
         val out = ByteArray(128)
         val n = Native.rank(transcript.toByteArray(Charsets.UTF_8), snapshot.packet(), out)
         val invalid = RankedChoice("invalid", 0, 0, 0)
@@ -315,9 +318,12 @@ class ActwireAccessibilityService : AccessibilityService() {
 
     private data class Scan(val snapshot: Snapshot, val selected: AccessibilityNodeInfo?, val bounds: Map<Int, ControlBounds> = emptyMap())
     internal data class Discovery(val snapshot: Snapshot, val bounds: Map<Int, ControlBounds>)
+    private fun scan(target: Control? = null, discovery: Boolean = false, collectBounds: Boolean = false): Scan? =
+        CommandTiming.scan { scanWindow(target, discovery, collectBounds) }
+
     /** Retain no AccessibilityNodeInfo beyond the synchronous confirmed click. */
     @Suppress("DEPRECATION")
-    private fun scan(target: Control? = null, discovery: Boolean = false, collectBounds: Boolean = false): Scan? {
+    private fun scanWindow(target: Control?, discovery: Boolean, collectBounds: Boolean): Scan? {
         if (!unlocked()) return null
         val allWindows = windows ?: return null
         var selected: AccessibilityNodeInfo? = null
@@ -341,7 +347,7 @@ class ActwireAccessibilityService : AccessibilityService() {
                 // RecyclerView can reuse a node ID for a different chat after scrolling.
                 // Drop cached descendants before traversing and revalidating the list.
                 if (telegram) {
-                    if (android.os.Build.VERSION.SDK_INT >= 33) clearCachedSubtree(root)
+                    clearCachedSubtree(root)
                     if (!root.refresh() || root.windowId != window.id || root.packageName?.toString() != pkg) return null
                 }
                 // Pane filtering must run on *every* Telegram scan, including
@@ -362,10 +368,6 @@ class ActwireAccessibilityService : AccessibilityService() {
                     if (invalid) return
                     nodes++
                     if (nodes > MAX_NODES || depth > MAX_DEPTH) { invalid = true; return }
-                    if (telegram && depth > 0 && android.os.Build.VERSION.SDK_INT < 33 && !node.refresh()) {
-                        invalid = true
-                        return
-                    }
                     if (!node.isVisibleToUser) return
                     if (node.packageName?.toString() != pkg || node.windowId != window.id) { invalid = true; return }
                     // A visible password/credential surface blocks the entire snapshot. No values are read.
@@ -520,26 +522,29 @@ class ActwireAccessibilityService : AccessibilityService() {
                 val end = node.textSelectionEnd
                 val field = FieldIdentity(connection, pkg, window.id, node.viewIdResourceName.orEmpty(),
                     node.className?.toString().orEmpty(), fieldPath,
-                    if (android.os.Build.VERSION.SDK_INT >= 33) node.uniqueId.orEmpty() else "",
+                    node.uniqueId.orEmpty(),
                     if (fixture) token ?: 0L else 0L)
                 if (undo) {
                     val prior = receipt ?: return "No recent verified insertion to undo."
                     if (!prior.accepts(SystemClock.elapsedRealtime(), field, currentText, start, end))
                         return "Text field or insertion changed. Nothing undone."
                     val restore = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, prior.before) }
-                    if (!node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, restore)) return "Android rejected text undo."
+                    if (!CommandTiming.request { node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, restore) }) return "Android rejected text undo."
                     val selection = Bundle().apply {
                         putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, prior.start)
                         putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, prior.end)
                     }
                     node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, selection)
-                    return if (node.refresh() && (if (node.isShowingHintText) "" else node.text?.toString().orEmpty()) == prior.before)
-                        "Actwire insertion undone." else "Android accepted text undo; restoration not yet verified."
+                    if (node.refresh() && (if (node.isShowingHintText) "" else node.text?.toString().orEmpty()) == prior.before) {
+                        CommandTiming.current?.verified()
+                        return "Actwire insertion undone."
+                    }
+                    return "Android accepted text undo; restoration not yet verified."
                 }
                 val next = insertText(currentText, start, end, payload)
                     ?: return "Text selection unavailable. Nothing typed."
                 val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, next.content) }
-                if (!node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return "Android rejected text insertion."
+                if (!CommandTiming.request { node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args) }) return "Android rejected text insertion."
                 val cursor = Bundle().apply {
                     putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, next.cursor)
                     putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, next.cursor)
@@ -572,12 +577,12 @@ class ActwireAccessibilityService : AccessibilityService() {
 
     internal fun goHome(): String {
         if (!unlocked()) return "Device locked or accessibility unavailable."
-        return if (performGlobalAction(GLOBAL_ACTION_HOME)) "Android accepted Home." else "Android rejected Home."
+        return if (CommandTiming.request { performGlobalAction(GLOBAL_ACTION_HOME) }) "Android accepted Home." else "Android rejected Home."
     }
 
     internal fun goBack(): String {
         if (!unlocked()) return "Device locked or accessibility unavailable."
-        return if (performGlobalAction(GLOBAL_ACTION_BACK)) "Android accepted Back." else "Android rejected Back."
+        return if (CommandTiming.request { performGlobalAction(GLOBAL_ACTION_BACK) }) "Android accepted Back." else "Android rejected Back."
     }
 
     internal fun appMatches(name: String): SpokenMatch.Result<Pair<String, ComponentName>> {
@@ -597,8 +602,9 @@ class ActwireAccessibilityService : AccessibilityService() {
         if (app !in apps(name)) return "App changed or unavailable. Try again."
         if (!unlocked()) return "Device locked; nothing opened."
         return try {
-            startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(component)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED))
+            val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(component)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+            CommandTiming.request { startActivity(intent) }
             "Android accepted opening $name."
         } catch (_: Exception) { "Android couldn't open $name." }
     }
@@ -609,7 +615,7 @@ class ActwireAccessibilityService : AccessibilityService() {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (intent.resolveActivity(packageManager) == null) return "No installed app accepts map search."
         return try {
-            startActivity(intent)
+            CommandTiming.request { startActivity(intent) }
             "Android accepted map search for “$place”; check the result and start any navigation yourself."
         } catch (_: Exception) { "Android couldn't open map search." }
     }
@@ -647,7 +653,7 @@ class ActwireAccessibilityService : AccessibilityService() {
                 if (invalid || node == null || !unlocked() || !node.refresh() || !node.isVisibleToUser || !node.isEnabled ||
                     !node.isScrollable || node.windowId != window.id || node.packageName?.toString() != pkg ||
                     node.actionList.none { it.id == action }) return "No unique scrollable control. Nothing scrolled."
-                return if (node.performAction(action)) "Android accepted scroll." else "Android rejected scroll."
+                return if (CommandTiming.request { node.performAction(action) }) "Android accepted scroll." else "Android rejected scroll."
             } finally { root.recycle() }
         } finally { selected?.recycle(); all.forEach { it.recycle() } }
     }
@@ -735,7 +741,7 @@ class ActwireAccessibilityService : AccessibilityService() {
             if (direct && (!NavigationPolicy.canDirect(fresh.snapshot, proposal.control, proposal.choice.status == "number") ||
                 refreshedNavigation(node, fresh.snapshot.packageName, proposal.control.label) != proposal.control.navigation))
                 return "Target eligibility changed. Nothing clicked."
-            val accepted = node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            val accepted = CommandTiming.request { node.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
             if (accepted) {
                 Diagnostics.record(this, "Semantic ACTION_CLICK accepted")
                 return "Android accepted the click request."
@@ -790,7 +796,7 @@ class ActwireAccessibilityService : AccessibilityService() {
             val path = android.graphics.Path().apply { moveTo(x.toFloat(), y.toFloat()) }
             val gesture = android.accessibilityservice.GestureDescription.Builder()
                 .addStroke(android.accessibilityservice.GestureDescription.StrokeDescription(path,0,60)).build()
-            val sent = dispatchGesture(gesture, object : GestureResultCallback() {
+            val callback = object : GestureResultCallback() {
                 override fun onCompleted(gestureDescription: android.accessibilityservice.GestureDescription?) {
                     Diagnostics.record(this@ActwireAccessibilityService, "Semantic fallback tap completed • app outcome unverified")
                     result("Navigation tap dispatched. App outcome not verified.")
@@ -799,7 +805,8 @@ class ActwireAccessibilityService : AccessibilityService() {
                     Diagnostics.record(this@ActwireAccessibilityService, "Semantic fallback tap cancelled • no retry")
                     result("Navigation tap cancelled; outcome unverified.")
                 }
-            }, android.os.Handler(android.os.Looper.getMainLooper()))
+            }
+            val sent = CommandTiming.request { dispatchGesture(gesture, callback, android.os.Handler(android.os.Looper.getMainLooper())) }
             if (!sent) return decline("Android rejected gesture")
             Diagnostics.record(this, "Semantic fallback tap accepted • single gesture")
             return "Android accepted navigation tap request. Outcome not verified."

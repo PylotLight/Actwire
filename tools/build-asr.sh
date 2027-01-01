@@ -1,8 +1,8 @@
 #!/bin/sh
 # Build the pinned, offline BloodASR engine and verify the exact English model.
-# Usage: tools/build-asr.sh macos|android|linux OUTPUT_DIR
+# macos-pair is for Apple Silicon fixture parity tests only.
 set -eu
-[ "$#" = 2 ] || { echo 'Usage: tools/build-asr.sh macos|android|linux OUTPUT_DIR' >&2; exit 2; }
+[ "$#" = 2 ] || { echo 'Usage: tools/build-asr.sh macos|macos-pair|android|linux OUTPUT_DIR' >&2; exit 2; }
 platform=$1
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 BLOOD=${BLOOD:-blood}
@@ -12,9 +12,13 @@ source_commit=0ff88a0c09c547f6d0f14ae1c81e01301e784fdc
 model_sha=c713954c2c20783b69137478aa4330fe66e5e21dac39aef8862dd6dc0f045ba5
 model_size=30389548
 case "$("$BLOOD" --version)" in 'blood 0.0.29 '*) ;; *) echo 'Actwire ASR requires Blood 0.0.29' >&2; exit 2;; esac
+fast=
+fast_cpu=-march=armv8-a+dotprod
 case "$platform" in
   macos) [ "$(uname -s)-$(uname -m)" = Darwin-arm64 ] || { echo 'Build macOS ASR on Apple Silicon' >&2; exit 2; }; target=; lib=libactwire_asr.dylib; arm=true; cpu=native;;
-  android) target=aarch64-linux-android; lib=libactwire_asr.so; arm=false; cpu=-march=armv8-a;;
+  macos-pair) [ "$(uname -s)-$(uname -m)" = Darwin-arm64 ] || exit 2
+    target=; lib=libactwire_asr.dylib; fast=libactwire_asr_dotprod.dylib; arm=false; cpu=-march=armv8-a;;
+  android) target=aarch64-linux-android; lib=libactwire_asr.so; fast=libactwire_asr_dotprod.so; arm=false; cpu=-march=armv8-a;;
   linux) [ "$(uname -s)-$(uname -m)" = Linux-x86_64 ] || { echo 'Linux ASR smoke test needs x86_64 Linux' >&2; exit 2; }; target=x86_64-unknown-linux-gnu; lib=libactwire_asr.so; arm=false; cpu=x86-64-v3;;
   *) echo "Unknown ASR platform: $platform" >&2; exit 2;;
 esac
@@ -30,22 +34,32 @@ cache_dir=${ACTWIRE_ASR_CACHE_DIR:-$out}
 mkdir -p "$cache_dir"
 build_key=$( {
   "$BLOOD" --version
-  printf '%s\n' "$platform" "$target" "$lib" "$arm" "$cpu" "$source_commit" "$model_sha" "$model_size"
-  cat "$0" "$HERE/asr-patches/stream-vad.blood" "$HERE/asr-patches/stream-vad-ffi.blood"
+  printf '%s\n' "$platform" "$target" "$lib" "$arm" "$cpu" "$fast" "$fast_cpu" "$source_commit" "$model_sha" "$model_size"
+  if [ "$platform" = android ]; then cat "${ANDROID_NDK_HOME:?}/source.properties"; fi
+  cat "$0" "$HERE/../pkg/core/speech.blood" "$HERE/asr-patches/stream-vad.blood" "$HERE/asr-patches/stream-vad-ffi.blood"
 } | sha256_text )
 cache_ok() {
   d=$1
   [ -f "$d/.build-key" ] && [ "$(cat "$d/.build-key")" = "$build_key" ] || return 1
-  for f in "$lib" asr.h LICENSE NOTICE THIRD-PARTY.md SOURCE_COMMIT; do
+  for f in "$lib" $fast asr.h LICENSE NOTICE THIRD-PARTY.md SOURCE_COMMIT; do
     [ -f "$d/$f" ] || return 1
   done
   check_model "$d/small"
 }
+copy_outputs() {
+  for f in "$lib" $fast asr.h small LICENSE NOTICE THIRD-PARTY.md SOURCE_COMMIT .build-key; do
+    cp "$1/$f" "$2/"
+  done
+}
+verify_android() {
+  if [ "$platform" = android ]; then bash "$HERE/verify-android-asr.sh" "$out"; fi
+}
 if cache_ok "$cache_dir"; then
   if [ "$cache_dir" != "$out" ]; then
-    cp "$cache_dir/$lib" "$cache_dir/asr.h" "$cache_dir/small" "$cache_dir/LICENSE" "$cache_dir/NOTICE" "$cache_dir/THIRD-PARTY.md" "$cache_dir/SOURCE_COMMIT" "$out/"
+    copy_outputs "$cache_dir" "$out"
   fi
-  echo "Reused cached $out/$lib; English model verified."
+  verify_android
+  echo "Reused cached $lib $fast; English model verified."
   exit 0
 fi
 work=$(mktemp -d)
@@ -56,20 +70,13 @@ git -C "$work" remote add origin https://github.com/SaddexRnx/BloodASR.git
 git -C "$work" fetch -q --depth 1 origin "$source_commit"
 git -C "$work" checkout -q --detach FETCH_HEAD
 [ "$(git -C "$work" rev-parse HEAD)" = "$source_commit" ]
-# Local patch: baseline SIMD on Android, dot product on Apple Silicon; never enable x86 VNNI.
-# FUSED uses portable Blood SIMD FMA/FP16 lowering. Keep all inference in Blood.
-cat > "$work/asr/build_kind.blood" <<KINDS
-namespace asr
-pub const VNNI: bool = false
-pub const FUSED: bool = true
-pub const ARM: bool = $arm
-KINDS
 # Blood 0.0.29 service wiring: std.os.from_raw (used by ModelFile IO) requires
 # std.os.Libc. Declare it on every definition between the exported roots and
 # ModelFile IO, and provide it at the roots. The pinned source is patched
 # mechanically; every listed definition must be found exactly once.
 command -v python3 >/dev/null || { echo 'python3 is required to apply the Blood 0.0.29 ASR wiring patch' >&2; exit 2; }
-python3 - "$work" <<'PY'
+if command -v uv >/dev/null; then set -- uv run --no-project --offline python3; else set -- python3; fi
+"$@" - "$work" <<'PY'
 import pathlib, re, sys
 work = pathlib.Path(sys.argv[1])
 needs = {
@@ -120,12 +127,32 @@ cat >> "$work/web/engine.blood" <<'PATCH'
 }
 PATCH
 # Stateful Silero probability stream for the live endpoint; no extra model.
+# Compile the tested reducer inside the isolated decoder runtime.
+sed '1s/^namespace actwire.core$/namespace asr/' "$HERE/../pkg/core/speech.blood" > "$work/asr/actwire_speech.blood"
 cat "$HERE/asr-patches/stream-vad.blood" >> "$work/asr/speech.blood"
 cat "$HERE/asr-patches/stream-vad-ffi.blood" >> "$work/web/engine.blood"
 # Use the exported namespace, not the Linux standalone app (which contains Linux-only services).
-if [ -n "$target" ]; then set -- --target "$target"; else set --; fi
-(cd "$work" && BLOOD_CPU="$cpu" "$BLOOD" build web "$@" --emit cdylib --release -o "$out/$lib" --emit-header "$out/asr.h")
-if [ "$platform" = macos ]; then install_name_tool -id @rpath/libactwire_asr.dylib "$out/$lib"; fi
+build_variant() (
+  cd "$work"
+  name=$1
+  export BLOOD_CPU="$2"
+  cat > asr/build_kind.blood <<KINDS
+namespace asr
+pub const VNNI: bool = false
+pub const FUSED: bool = true
+pub const ARM: bool = $3
+KINDS
+  if [ -n "$target" ]; then set -- --target "$target"; else set --; fi
+  "$BLOOD" build web "$@" --emit cdylib --release -o "$out/$name" --emit-header "$work/asr.h"
+  if [ -z "$target" ]; then install_name_tool -id "@rpath/$name" "$out/$name"; fi
+)
+build_variant "$lib" "$cpu" "$arm"
+cp "$work/asr.h" "$out/asr.h"
+if [ -n "$fast" ]; then
+  build_variant "$fast" "$fast_cpu" true
+  cmp "$work/asr.h" "$out/asr.h"
+fi
+verify_android
 if ! check_model "$out/small"; then
   if check_model "$cache_dir/small"; then
     cp "$cache_dir/small" "$out/small.tmp"
@@ -141,6 +168,6 @@ cp "$work/LICENSE" "$work/NOTICE" "$work/THIRD-PARTY.md" "$out/"
 printf '%s\n' "$source_commit" > "$out/SOURCE_COMMIT"
 printf '%s\n' "$build_key" > "$out/.build-key"
 if [ "$cache_dir" != "$out" ]; then
-  cp "$out/$lib" "$out/asr.h" "$out/small" "$out/LICENSE" "$out/NOTICE" "$out/THIRD-PARTY.md" "$out/SOURCE_COMMIT" "$out/.build-key" "$cache_dir/"
+  copy_outputs "$out" "$cache_dir"
 fi
-echo "Built $out/$lib; English model verified."
+echo "Built $lib $fast; English model verified."

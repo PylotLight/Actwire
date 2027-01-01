@@ -78,6 +78,13 @@ ASR_OUT="$BUILD/asr"
 BLOOD="$BLOOD" "$ROOT/tools/build-asr.sh" android "$ASR_OUT"
 cp "$ASR_OUT/asr.h" "$BUILD/native/asr.h"
 cp "$ASR_OUT/libactwire_asr.so" "$BUILD/apk/lib/arm64-v8a/"
+DEBUG_APK="$BUILD/Actwire-dev.apk"
+if [[ "$SIGNING" == debug && ${ACTWIRE_ASR_BASELINE_ONLY:-0} == 1 ]]; then
+    DEBUG_APK="$BUILD/Actwire-dev-baseline.apk"
+    echo 'Baseline-only development APK for same-device comparison'
+else
+    cp "$ASR_OUT/libactwire_asr_dotprod.so" "$BUILD/apk/lib/arm64-v8a/"
+fi
 cp "$ASR_OUT/small" "$BUILD/apk/assets/actwire-asr/"
 for notice in LICENSE NOTICE THIRD-PARTY; do
     for source in "$ASR_OUT/$notice" "$ASR_OUT/$notice.md"; do
@@ -91,10 +98,22 @@ cp "$OCR_OUT/eng.traineddata" "$BUILD/apk/assets/actwire-ocr/tessdata/"
 cp "$APP/ocr-notices/"*.txt "$BUILD/apk/assets/actwire-ocr/"
 cp "$OCR_OUT/jni/arm64-v8a/"*.so "$BUILD/apk/lib/arm64-v8a/"
 "$BLOOD" build actwire.android.main --release --emit cdylib --target android-arm64 -o "$BUILD/apk/lib/arm64-v8a/libactwire.so"
+# zipalign checks APK offsets only. Each ELF segment also needs 16 KB support.
+for elf in "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/*/bin/llvm-readelf; do
+    if [[ -x "$elf" ]]; then break; fi
+done
+for so in "$BUILD/apk/lib/arm64-v8a/"*.so; do
+    loads=$("$elf" -lW "$so" | awk '$1 == "LOAD" {print $2, $3, $NF}')
+    while read -r offset address alignment; do
+        (( alignment >= 16384 && (address - offset) % 16384 == 0 )) || {
+            echo "ELF segment lacks 16 KB alignment: $so" >&2; exit 1
+        }
+    done <<< "$loads"
+done
 # Generate R, compile upstream BloodView Java, then the Actwire Kotlin host.
 # D8 packages the Kotlin stdlib with the host; never load it dynamically.
 "$TOOLS/aapt2" compile --dir "$APP/res" -o "$BUILD/apk/res.zip"
-"$TOOLS/aapt2" link -I "$JAR" --manifest "$APP/AndroidManifest.xml" --min-sdk-version 28 --target-sdk-version 35 \
+"$TOOLS/aapt2" link -I "$JAR" --manifest "$APP/AndroidManifest.xml" --min-sdk-version "$ACTWIRE_ANDROID_MIN_SDK" --target-sdk-version "$ACTWIRE_ANDROID_PLATFORM" \
     --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" -A "$BUILD/apk/assets" --java "$BUILD/apk/gen" -o "$BUILD/apk/unsigned.apk" "$BUILD/apk/res.zip"
 sources=()
 while IFS= read -r -d '' source; do sources+=("$source"); done < <(find "$ANDROID_UI/java" "$BUILD/apk/gen" -name '*.java' -print0)
@@ -105,10 +124,17 @@ while IFS= read -r -d '' source; do kotlin_sources+=("$source"); done < <(find "
     -classpath "$JAR:$KOTLIN_STDLIB:$BUILD/apk/classes:$OCR_OUT/classes.jar:$OCR_OUT/annotation.jar" -d "$BUILD/apk/classes" "${kotlin_sources[@]}"
 classes=()
 while IFS= read -r -d '' class; do classes+=("$class"); done < <(find "$BUILD/apk/classes" -name '*.class' -print0)
-"$TOOLS/d8" -JXmx1024M --release --min-api 28 --lib "$JAR" --output "$BUILD/apk/dex" "${classes[@]}" "$KOTLIN_STDLIB" "$OCR_OUT/classes.jar" "$OCR_OUT/annotation.jar"
+"$TOOLS/d8" -JXmx1024M --release --min-api "$ACTWIRE_ANDROID_MIN_SDK" --lib "$JAR" --output "$BUILD/apk/dex" "${classes[@]}" "$KOTLIN_STDLIB" "$OCR_OUT/classes.jar" "$OCR_OUT/annotation.jar"
 cp "$BUILD/apk/dex/"classes*.dex "$BUILD/apk/"
 (cd "$BUILD/apk" && zip -q unsigned.apk classes*.dex && zip -q -0 unsigned.apk lib/arm64-v8a/*.so)
 "$TOOLS/zipalign" -f -P 16 4 "$BUILD/apk/unsigned.apk" "$BUILD/apk/aligned.apk"
+"$TOOLS/zipalign" -c -P 16 4 "$BUILD/apk/aligned.apk"
+badging=$("$TOOLS/aapt2" dump badging "$BUILD/apk/aligned.apk")
+if ! grep -Eq "^(minSdkVersion|sdkVersion):'$ACTWIRE_ANDROID_MIN_SDK'$" <<<"$badging" ||
+   ! grep -Fxq "targetSdkVersion:'$ACTWIRE_ANDROID_PLATFORM'" <<<"$badging"; then
+    echo "Unexpected Android SDK levels in packaged manifest." >&2
+    exit 1
+fi
 if [[ "$SIGNING" == deferred ]]; then
     echo "Internal aligned unsigned APK ready for separate release-signing step: $BUILD/apk/aligned.apk"
     exit 0
@@ -119,7 +145,7 @@ if [[ ! -f "$KEY" ]]; then
     keytool -genkeypair -keystore "$KEY" -storepass android -keypass android -alias actwire-dev \
         -dname 'CN=Actwire local development' -keyalg RSA -keysize 2048 -validity 3650 >/dev/null
 fi
-"$TOOLS/apksigner" sign --ks "$KEY" --ks-key-alias actwire-dev --ks-pass pass:android --key-pass pass:android --out "$BUILD/Actwire-dev.apk" "$BUILD/apk/aligned.apk"
-"$TOOLS/apksigner" verify --verbose "$BUILD/Actwire-dev.apk"
-"$TOOLS/zipalign" -c -P 16 4 "$BUILD/Actwire-dev.apk"
-printf '\nBuilt %s\n' "$BUILD/Actwire-dev.apk"
+"$TOOLS/apksigner" sign --ks "$KEY" --ks-key-alias actwire-dev --ks-pass pass:android --key-pass pass:android --out "$DEBUG_APK" "$BUILD/apk/aligned.apk"
+"$TOOLS/apksigner" verify --verbose "$DEBUG_APK"
+"$TOOLS/zipalign" -c -P 16 4 "$DEBUG_APK"
+printf '\nBuilt %s\n' "$DEBUG_APK"

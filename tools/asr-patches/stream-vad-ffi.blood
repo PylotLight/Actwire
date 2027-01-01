@@ -31,6 +31,62 @@
 
 @export("asr_vad_close") pub fn vad_close(handle: u64) {
     provide { std.sys.Host } {
-        let _ = std.hot.try_box_take<asr.StreamVad>(handle)
+        let .Some(vad) = std.hot.try_box_take<asr.StreamVad>(handle) else { return }
+        vad.speech.reset(false)
+    }
+}
+
+@export("asr_stream_reset") pub fn stream_reset(handle: u64, wait: bool) -> bool {
+    provide { std.sys.Host } {
+        let .Some(vad) = std.hot.try_box_take<asr.StreamVad>(handle) else { return false }
+        vad.reset()
+        vad.speech.reset(wait)
+        let _ = std.hot.try_box_put(handle, move vad)
+        true
+    }
+}
+
+@export("asr_stream_frame") pub fn stream_frame(handle: u64, sound: [i16]) -> u32 {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let .Some(vad) = std.hot.try_box_take<asr.StreamVad>(handle) else { return 0 }
+        let p = vad.probability(sound)
+        let result = vad.speech.frame(p, sound)
+        let _ = std.hot.try_box_put(handle, move vad)
+        result
+    }
+}
+
+// Keep the original JSON ABI for other clients. Android uses the typed
+// untidied answer directly. Zero signals failure, one means valid empty text.
+fn decode_stream(mut d: Desk, mut s: asr.SpeechWindow, mut out: [u8]) -> u32 needs { std.sys.Fs, std.tasks.Tasks, std.os.Libc } {
+    if d.tidy || s.pending == 0 || s.used == 0 { return 0 }
+    let final = s.pending == asr.SPEECH_END
+    let end = std.num.min(s.first + s.used, s.pcm.len())
+    d.take.add_samples(s.pcm[s.first..end])
+    if s.first + s.used > end { d.take.add_samples(s.pcm[0..s.first + s.used - end]) }
+    s.clear_batch()
+    let made: Option<(Vec<asr.Word>, str)> = try answer(d.voice, mut d.take, if final { 2u32 } else { 1u32 })
+    let .Some((words, suffix)) = made else { return 0 }
+    for word in words { asr.append_speech(mut s.committed, word.text) }
+    if final || suffix.trim().len() == 0 {
+        if s.committed.len() > out.len() { return 0 }
+        return write(s.committed, mut out) + 1
+    }
+    let text = s.committed.clone()
+    asr.append_speech(mut text, suffix)
+    if text.len() > out.len() { return 0 }
+    write(text, mut out) + 1
+}
+
+@export("asr_stream_read") pub fn stream_read(desk: u64, handle: u64, mut out: [u8]) -> u32 {
+    provide { std.sys.Host, std.tasks.PoolTasks, std.os.Libc } {
+        let .Some(d) = std.hot.try_box_take<Desk>(desk) else { return 0 }
+        let result = 0u32
+        if std.hot.try_box_take<asr.StreamVad>(handle) is .Some(vad) {
+            result = decode_stream(mut d, mut vad.speech, mut out)
+            let _ = std.hot.try_box_put(handle, move vad)
+        }
+        let _ = std.hot.try_box_put(desk, move d)
+        result
     }
 }

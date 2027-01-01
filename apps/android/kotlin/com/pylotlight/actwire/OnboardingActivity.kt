@@ -64,11 +64,9 @@ class OnboardingActivity : Activity() {
         practiceReceipt = savedInstanceState?.getString("practiceReceipt").orEmpty()
         if (WalkthroughPreferences.state(this) == WalkthroughState.NEW)
             WalkthroughPreferences.mark(this, WalkthroughState.OPENED)
-        if (android.os.Build.VERSION.SDK_INT >= 33) {
-            onBackInvokedDispatcher.registerOnBackInvokedCallback(
-                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, ::previous
-            )
-        }
+        onBackInvokedDispatcher.registerOnBackInvokedCallback(
+            android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, ::previous
+        )
         render()
     }
     override fun onStart() {

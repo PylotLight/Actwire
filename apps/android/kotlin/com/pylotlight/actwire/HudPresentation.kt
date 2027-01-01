@@ -95,21 +95,13 @@ internal class FloatingHudPresentation(
         relayout()
         if (finished) prefs.edit().putFloat("x",position.x).putFloat("y",position.y).apply()
     }
-    @Suppress("DEPRECATION")
     private fun safeArea(): ControlBounds {
         val margin = RubyUi.dp(root.context,8)
-        if (android.os.Build.VERSION.SDK_INT >= 30) {
-            val metrics = windows.currentWindowMetrics
-            val b = metrics.bounds
-            val i = metrics.windowInsets.getInsetsIgnoringVisibility(android.view.WindowInsets.Type.systemBars() or
-                android.view.WindowInsets.Type.displayCutout() or android.view.WindowInsets.Type.systemGestures())
-            return ControlBounds(i.left+margin,i.top+margin,b.width()-i.right-margin,b.height()-i.bottom-margin)
-        }
-        val d = android.util.DisplayMetrics()
-        windows.defaultDisplay.getRealMetrics(d)
-        val insets = root.rootWindowInsets
-        return ControlBounds((insets?.stableInsetLeft ?: 0)+margin,(insets?.stableInsetTop ?: 0)+margin,
-            d.widthPixels-(insets?.stableInsetRight ?: 0)-margin,d.heightPixels-(insets?.stableInsetBottom ?: 0)-margin)
+        val metrics = windows.currentWindowMetrics
+        val b = metrics.bounds
+        val i = metrics.windowInsets.getInsetsIgnoringVisibility(android.view.WindowInsets.Type.systemBars() or
+            android.view.WindowInsets.Type.displayCutout() or android.view.WindowInsets.Type.systemGestures())
+        return ControlBounds(i.left+margin,i.top+margin,b.width()-i.right-margin,b.height()-i.bottom-margin)
     }
     fun relayout() {
         val c = root.context

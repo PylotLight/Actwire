@@ -4,7 +4,11 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <dlfcn.h>
+#include <sys/auxv.h>
+#include <asm/hwcap.h>
 #include "asr.h"
+#include "asr_variant.h"
+#include "spoken_jni.h"
 
 extern uint64_t actwire_listener_open(void);
 extern bool actwire_listener_close(uint64_t);
@@ -24,6 +28,10 @@ extern uint32_t actwire_decide(const uint8_t *, size_t, const uint8_t *, size_t,
 
 #define JAVA(type, name) static type JNICALL aw_##name
 #define UNUSED (void)env; (void)klass
+static void wipe_pcm(int16_t *buf, size_t n) {
+    volatile int16_t *p = buf;
+    for (size_t i = 0; i < n; i++) p[i] = 0;
+}
 #define EPOCH(name) JAVA(jboolean, name)(JNIEnv *env, jclass klass, jlong handle, jlong epoch) { \
     UNUSED; return actwire_listener_##name((uint64_t)handle, (uint64_t)epoch) ? JNI_TRUE : JNI_FALSE; }
 JAVA(jlong, open)(JNIEnv *env, jclass klass) { UNUSED; return (jlong)actwire_listener_open(); }
@@ -38,6 +46,14 @@ JAVA(jint, phase)(JNIEnv *env, jclass klass, jlong handle) { UNUSED; return (jin
 JAVA(jint, peak)(JNIEnv *env, jclass klass, jshortArray pcm, jint count) {
     (void)klass;
     if (!pcm || count <= 0 || count > (*env)->GetArrayLength(env, pcm)) return 0;
+    if (count <= 512) {
+        int16_t buf[512];
+        (*env)->GetShortArrayRegion(env, pcm, 0, count, (jshort *)buf);
+        if ((*env)->ExceptionCheck(env)) { wipe_pcm(buf, (size_t)count); return 0; }
+        uint32_t result = actwire_pcm_peak(buf, (size_t)count);
+        wipe_pcm(buf, (size_t)count);
+        return (jint)result;
+    }
     jshort *data = (*env)->GetShortArrayElements(env, pcm, NULL);
     if (!data) return 0;
     uint32_t result = actwire_pcm_peak((const int16_t *)data, (size_t)count);
@@ -102,10 +118,11 @@ JAVA(jint, plan)(JNIEnv *env, jclass klass, jbyteArray transcript, jbyteArray ou
     if (!transcript || !out) return 0;
     jsize len = (*env)->GetArrayLength(env, transcript), cap = (*env)->GetArrayLength(env, out);
     if (len <= 0 || len > 1024 || cap <= 0) return 0;
-    jbyte *t = (*env)->GetByteArrayElements(env, transcript, NULL);
+    jbyte t[1024];
+    (*env)->GetByteArrayRegion(env, transcript, 0, len, t);
+    if ((*env)->ExceptionCheck(env)) return 0;
     jbyte *o = (*env)->GetByteArrayElements(env, out, NULL);
-    uint32_t n = t && o ? actwire_plan((const uint8_t *)t, (size_t)len, (uint8_t *)o, (size_t)cap) : 0;
-    if (t) (*env)->ReleaseByteArrayElements(env, transcript, t, JNI_ABORT);
+    uint32_t n = o ? actwire_plan((const uint8_t *)t, (size_t)len, (uint8_t *)o, (size_t)cap) : 0;
     if (o) (*env)->ReleaseByteArrayElements(env, out, o, n && n <= (uint32_t)cap ? 0 : JNI_ABORT);
     return n <= (uint32_t)cap ? (jint)n : 0;
 }
@@ -115,61 +132,72 @@ JAVA(jint, workflow)(JNIEnv *env, jclass klass, jbyteArray transcript, jbyteArra
     if (!transcript || !out) return 0;
     jsize len = (*env)->GetArrayLength(env, transcript), cap = (*env)->GetArrayLength(env, out);
     if (len <= 0 || len > 1024 || cap <= 0) return 0;
-    jbyte *t = (*env)->GetByteArrayElements(env, transcript, NULL);
+    jbyte t[1024];
+    (*env)->GetByteArrayRegion(env, transcript, 0, len, t);
+    if ((*env)->ExceptionCheck(env)) return 0;
     jbyte *o = (*env)->GetByteArrayElements(env, out, NULL);
-    uint32_t n = t && o ? actwire_workflow((const uint8_t *)t, (size_t)len, (uint8_t *)o, (size_t)cap) : 0;
-    if (t) (*env)->ReleaseByteArrayElements(env, transcript, t, JNI_ABORT);
+    uint32_t n = o ? actwire_workflow((const uint8_t *)t, (size_t)len, (uint8_t *)o, (size_t)cap) : 0;
     if (o) (*env)->ReleaseByteArrayElements(env, out, o, n && n <= (uint32_t)cap ? 0 : JNI_ABORT);
     return n <= (uint32_t)cap ? (jint)n : 0;
 }
 
 /* ASR owns its Blood runtime in a separate ELF library; isolate it from the
  * window/runtime library. Load only on the serial ASR worker, never on the UI. */
-static void *asr_library;
+static AsrVariant asr_variant;
 static __typeof__(&asr_prepare) prepare_asr;
 static __typeof__(&asr_open) open_asr;
 static __typeof__(&asr_begin) begin_asr;
-static __typeof__(&asr_hear) hear_asr;
+static __typeof__(&asr_stream_read) read_stream;
 static __typeof__(&asr_close) close_asr;
 static __typeof__(&asr_vad_open) open_vad;
-static __typeof__(&asr_vad_probability) probability_vad;
-static __typeof__(&asr_vad_reset) reset_vad;
+static __typeof__(&asr_stream_frame) frame_stream;
+static __typeof__(&asr_stream_reset) reset_stream;
 static __typeof__(&asr_vad_close) close_vad;
 static __typeof__(&blood_last_trap_code) last_trap;
 static __typeof__(&blood_thread_enter) enter_asr_thread;
 static __typeof__(&blood_thread_leave) leave_asr_thread;
 
-static bool load_asr(void) {
-    if (asr_library) return true;
-    void *lib = dlopen("libactwire_asr.so", RTLD_NOW | RTLD_LOCAL);
+static bool bind_asr(const char *name) {
+    void *lib = dlopen(name, RTLD_NOW | RTLD_LOCAL);
     if (!lib) return false;
     prepare_asr = (__typeof__(prepare_asr))dlsym(lib, "asr_prepare");
     open_asr = (__typeof__(open_asr))dlsym(lib, "asr_open");
     begin_asr = (__typeof__(begin_asr))dlsym(lib, "asr_begin");
-    hear_asr = (__typeof__(hear_asr))dlsym(lib, "asr_hear");
+    read_stream = (__typeof__(read_stream))dlsym(lib, "asr_stream_read");
     close_asr = (__typeof__(close_asr))dlsym(lib, "asr_close");
     enter_asr_thread = (__typeof__(enter_asr_thread))dlsym(lib, "blood_thread_enter");
     leave_asr_thread = (__typeof__(leave_asr_thread))dlsym(lib, "blood_thread_leave");
     open_vad = (__typeof__(open_vad))dlsym(lib, "asr_vad_open");
-    probability_vad = (__typeof__(probability_vad))dlsym(lib, "asr_vad_probability");
-    reset_vad = (__typeof__(reset_vad))dlsym(lib, "asr_vad_reset");
+    frame_stream = (__typeof__(frame_stream))dlsym(lib, "asr_stream_frame");
+    reset_stream = (__typeof__(reset_stream))dlsym(lib, "asr_stream_reset");
     close_vad = (__typeof__(close_vad))dlsym(lib, "asr_vad_close");
     last_trap = (__typeof__(last_trap))dlsym(lib, "blood_last_trap_code");
-    if (!open_vad || !probability_vad || !reset_vad || !close_vad || !last_trap || !prepare_asr || !open_asr || !begin_asr || !hear_asr || !close_asr || !enter_asr_thread || !leave_asr_thread) {
+    if (!open_vad || !frame_stream || !reset_stream || !close_vad || !last_trap || !prepare_asr || !open_asr || !begin_asr || !read_stream || !close_asr || !enter_asr_thread || !leave_asr_thread) {
         dlclose(lib);
         return false;
     }
-    asr_library = lib;
+    /* Leave the successful dlopen reference live while its functions are bound. */
     return true;
 }
 
+static bool load_asr(void) {
+    // HWCAP applies across all cores. Never probe by executing an instruction.
+    if (asr_variant == ASR_UNAVAILABLE)
+        asr_variant = select_asr((getauxval(AT_HWCAP) & HWCAP_ASIMDDP) != 0, bind_asr);
+    return asr_variant != ASR_UNAVAILABLE;
+}
+
+JAVA(jboolean, asrDotprod)(JNIEnv *env, jclass klass) {
+    UNUSED;
+    return asr_variant == ASR_DOTPROD ? JNI_TRUE : JNI_FALSE;
+}
 JAVA(jboolean, asrThreadEnter)(JNIEnv *env, jclass klass) {
     UNUSED;
     return load_asr() && enter_asr_thread() == 0 ? JNI_TRUE : JNI_FALSE;
 }
 JAVA(void, asrThreadLeave)(JNIEnv *env, jclass klass) {
     UNUSED;
-    if (asr_library) leave_asr_thread();
+    if (asr_variant != ASR_UNAVAILABLE) leave_asr_thread();
 }
 JAVA(jint, asrPrepare)(JNIEnv *env, jclass klass, jbyteArray folder, jint size) {
     (void)klass;
@@ -195,25 +223,17 @@ JAVA(jboolean, asrBegin)(JNIEnv *env, jclass klass, jlong handle) {
     begin_asr((uint64_t)handle, 1u, 0u);
     return last_trap() == 0 ? JNI_TRUE : JNI_FALSE;
 }
-JAVA(jint, asrHear)(JNIEnv *env, jclass klass, jlong handle, jshortArray pcm, jint count, jint what, jbyteArray out) {
+JAVA(jint, streamRead)(JNIEnv *env, jclass klass, jlong desk, jlong vad, jbyteArray out) {
     (void)klass;
-    if (!handle || !pcm || !out || count < 0 || count > (*env)->GetArrayLength(env, pcm)
-            || (what != 1 && what != 2) || !load_asr()) return 0;
+    if (!desk || !vad || !out || !load_asr()) return -1;
     jsize cap = (*env)->GetArrayLength(env, out);
-    if (cap <= 0) return 0;
-    /* A zero-sample final flush is valid. The slice pointer remains nonnull. */
-    int16_t empty = 0;
-    jshort *samples = count ? (*env)->GetShortArrayElements(env, pcm, NULL) : NULL;
-    if (count && !samples) return 0;
+    if (cap <= 0) return -1;
     jbyte *bytes = (*env)->GetByteArrayElements(env, out, NULL);
-    uint32_t result = 0;
-    if (bytes) {
-        result = hear_asr((uint64_t)handle, count ? (const int16_t *)samples : &empty,
-                          (size_t)count, (uint32_t)what, (uint8_t *)bytes, (size_t)cap);
-        (*env)->ReleaseByteArrayElements(env, out, bytes, result ? 0 : JNI_ABORT);
-    }
-    if (samples) (*env)->ReleaseShortArrayElements(env, pcm, samples, JNI_ABORT);
-    return last_trap() == 0 && result <= (uint32_t)cap ? (jint)result : 0;
+    if (!bytes) return -1;
+    uint32_t n = read_stream((uint64_t)desk, (uint64_t)vad, (uint8_t *)bytes, (size_t)cap);
+    bool ok = last_trap() == 0 && n > 0 && n - 1 <= (uint32_t)cap;
+    (*env)->ReleaseByteArrayElements(env, out, bytes, ok ? 0 : JNI_ABORT);
+    return ok ? (jint)(n - 1) : -1;
 }
 JAVA(void, asrClose)(JNIEnv *env, jclass klass, jlong handle) {
     UNUSED;
@@ -227,20 +247,20 @@ JAVA(jlong, vadOpen)(JNIEnv *env, jclass klass, jlong desk) {
     if (h && last_trap() != 0) { close_vad(h); return 0; }
     return (jlong)h;
 }
-JAVA(jint, vadProbability)(JNIEnv *env, jclass klass, jlong handle, jshortArray pcm) {
+JAVA(jint, streamFrame)(JNIEnv *env, jclass klass, jlong handle, jshortArray pcm) {
     (void)klass;
     if (!handle || !pcm || (*env)->GetArrayLength(env, pcm) != 512 || !load_asr()) return -1;
-    jshort *samples = (*env)->GetShortArrayElements(env, pcm, NULL);
-    if (!samples) return -1;
-    uint32_t p = probability_vad((uint64_t)handle, (const int16_t *)samples, 512);
-    (*env)->ReleaseShortArrayElements(env, pcm, samples, JNI_ABORT);
-    return p <= 1000 && last_trap() == 0 ? (jint)p : -1;
+    int16_t samples[512];
+    (*env)->GetShortArrayRegion(env, pcm, 0, 512, (jshort *)samples);
+    if ((*env)->ExceptionCheck(env)) { wipe_pcm(samples, 512); return -1; }
+    uint32_t p = frame_stream((uint64_t)handle, samples, 512);
+    wipe_pcm(samples, 512);
+    return p > 0 && p < 64 && last_trap() == 0 ? (jint)p : -1;
 }
-JAVA(jboolean, vadReset)(JNIEnv *env, jclass klass, jlong handle) {
+JAVA(jboolean, streamReset)(JNIEnv *env, jclass klass, jlong handle, jboolean wait) {
     UNUSED;
     if (!handle || !load_asr()) return JNI_FALSE;
-    reset_vad((uint64_t)handle);
-    return last_trap() == 0 ? JNI_TRUE : JNI_FALSE;
+    return reset_stream((uint64_t)handle, wait == JNI_TRUE) && last_trap() == 0 ? JNI_TRUE : JNI_FALSE;
 }
 JAVA(void, vadClose)(JNIEnv *env, jclass klass, jlong handle) {
     UNUSED;
@@ -272,19 +292,21 @@ int32_t actwire_android_register(uint64_t raw_vm) {
         {"peak", "([SI)I", aw_peak},
         {"decide", "([B[B[B)I", aw_decide},
         {"rank", "([B[B[B)I", aw_rank},
+        {"spoken", "([C[B)I", aw_spoken},
         {"plan", "([B[B)I", aw_plan},
         {"workflow", "([B[B)I", aw_workflow},
         {"goalHint", "([B)I", aw_goalHint},
         {"asrThreadEnter", "()Z", aw_asrThreadEnter},
+        {"asrDotprod", "()Z", aw_asrDotprod},
         {"asrThreadLeave", "()V", aw_asrThreadLeave},
         {"asrPrepare", "([BI)I", aw_asrPrepare},
         {"asrOpen", "([BI)J", aw_asrOpen},
         {"asrBegin", "(J)Z", aw_asrBegin},
         {"vadOpen", "(J)J", aw_vadOpen},
-        {"vadProbability", "(J[S)I", aw_vadProbability},
-        {"vadReset", "(J)Z", aw_vadReset},
+        {"streamFrame", "(J[S)I", aw_streamFrame},
+        {"streamReset", "(JZ)Z", aw_streamReset},
         {"vadClose", "(J)V", aw_vadClose},
-        {"asrHear", "(J[SII[B)I", aw_asrHear},
+        {"streamRead", "(JJ[B)I", aw_streamRead},
         {"asrClose", "(J)V", aw_asrClose},
     };
     jint ok = (*env)->RegisterNatives(env, klass, methods, sizeof methods / sizeof methods[0]);

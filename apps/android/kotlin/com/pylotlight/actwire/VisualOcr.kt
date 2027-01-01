@@ -11,7 +11,6 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.Rect
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -34,10 +33,9 @@ internal object VisualOcrSettings {
         RubyUi.section(body, "Visual assistance")
         val card = RubyUi.card(c)
         RubyUi.add(card, RubyUi.text(c, "Screen OCR · local", 16, RubyUi.ink, true))
-        RubyUi.add(card, RubyUi.text(c, "Use printed screen text when an app exposes no matching accessibility control. Visible OCR status; screenshots never saved or uploaded. Android 14+; pixel actions require review.", 13, RubyUi.secondary), 8)
+        RubyUi.add(card, RubyUi.text(c, "Use printed screen text when an app exposes no matching accessibility control. Visible OCR status; screenshots never saved or uploaded. Pixel actions require review.", 13, RubyUi.secondary), 8)
         val button = RubyUi.button(c, if (enabled(c)) "Screen OCR · On" else "Screen OCR · Off")
         RubyUi.add(card, button, 12)
-        button.isEnabled = Build.VERSION.SDK_INT >= 34
         button.setOnClickListener {
             val enable = !enabled(c)
             if (enable) android.app.AlertDialog.Builder(c)
@@ -75,7 +73,7 @@ internal object VisualOcr {
 
     @Suppress("DEPRECATION")
     fun window(service: ActwireAccessibilityService): OcrWindow? {
-        if (Build.VERSION.SDK_INT < 34 || !VisualOcrSettings.enabled(service) ||
+        if (!VisualOcrSettings.enabled(service) ||
             ActwireAccessibilityService.current !== service || service.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked != false)
             return null
         val windows = service.windows ?: return null
@@ -195,7 +193,7 @@ internal object VisualOcr {
     /** Main-thread callback returns null on unsupported/changed/protected windows. */
     fun scan(service: ActwireAccessibilityService, request: OcrRequest, result: (OcrSnapshot?) -> Unit) {
         val target=window(service)
-        if(target==null || !request.active() || Build.VERSION.SDK_INT<34) { result(null); return }
+        if(target==null || !request.active()) { result(null); return }
         val started=SystemClock.elapsedRealtime()
         try {
             service.takeScreenshotOfWindow(target.id,service.mainExecutor,object: AccessibilityService.TakeScreenshotCallback {

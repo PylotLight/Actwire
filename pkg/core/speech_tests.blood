@@ -1,0 +1,75 @@
+namespace actwire.core
+
+test "speech ring wraps, blocks unread decodes and ends after twelve quiet frames" {
+    let w = SpeechWindow.new()
+    let pcm = Vec.filled(512, 0i16)
+    assert w.frame(1001, pcm.view_of()) == 0
+    assert w.frame(600, pcm.view_of()[0..511]) == 0
+    for i in 0..10 {
+        pcm[0] = i.to_i16()
+        assert w.frame(599, pcm.view_of()) == SPEECH_IDLE
+    }
+    assert w.frame(600, pcm.view_of()) == SPEECH_IDLE
+    assert w.frame(600, pcm.view_of()) == SPEECH_START + SPEECH_VOICED + SPEECH_DECODE
+    assert w.used == 4096 && w.first == 2048 && w.pcm[w.first] == 4
+    assert w.frame(0, pcm.view_of()) == 0
+    w.clear_batch()
+    assert w.pcm[2048] == 0 && w.used == 0
+    for i in 0..7 { assert w.frame(349, pcm.view_of()) == SPEECH_ACTIVE }
+    assert w.frame(350, pcm.view_of()) == SPEECH_ACTIVE + SPEECH_VOICED + SPEECH_DECODE
+    w.clear_batch()
+    for i in 0..11 {
+        let event = w.frame(349, pcm.view_of())
+        assert event % 16 == SPEECH_ACTIVE
+        if w.pending != 0 { w.clear_batch() }
+    }
+    assert w.frame(349, pcm.view_of()) == SPEECH_END + SPEECH_DECODE
+    assert w.used == 2048
+    w.clear_batch()
+    assert w.frame(600, pcm.view_of()) == 0
+    w.reset(false)
+    assert w.frame(600, pcm.view_of()) == SPEECH_IDLE
+}
+
+test "long speech cannot dispatch a tail or carry text into the next phrase" {
+    let w = SpeechWindow.new()
+    let pcm = Vec.filled(512, 1i16)
+    w.committed = "old"
+    for i in 0..374 {
+        let event = w.frame(700, pcm.view_of())
+        assert event % 16 >= SPEECH_IDLE && event % 16 <= SPEECH_ACTIVE
+        if w.pending != 0 { w.clear_batch() }
+    }
+    assert w.frame(700, pcm.view_of()) == SPEECH_LONG
+    assert w.committed == "" && w.used == 0
+    for i in 0..50 { assert w.frame(700, pcm.view_of()) == SPEECH_DRAIN }
+    for i in 0..12 { assert w.frame(0, pcm.view_of()) == SPEECH_DRAIN }
+    assert w.frame(600, pcm.view_of()) == SPEECH_IDLE
+    assert w.frame(600, pcm.view_of()) == SPEECH_START + SPEECH_VOICED
+}
+
+test "discarded audio requires continuous silence before capture resumes" {
+    let w = SpeechWindow.new()
+    let pcm = Vec.filled(512, 1i16)
+    w.reset(true)
+    for i in 0..11 { assert w.frame(0, pcm.view_of()) == SPEECH_WAIT }
+    assert w.frame(350, pcm.view_of()) == SPEECH_WAIT
+    for i in 0..11 { assert w.frame(349, pcm.view_of()) == SPEECH_WAIT }
+    assert w.frame(349, pcm.view_of()) == SPEECH_READY
+    assert w.used == 0
+    assert w.frame(800, pcm.view_of()) == SPEECH_IDLE
+    assert w.frame(0, pcm.view_of()) == SPEECH_IDLE
+    assert w.frame(800, pcm.view_of()) == SPEECH_IDLE
+}
+
+test "preview never persists a provisional suffix" {
+    let committed = "A"
+    let preview = committed.clone()
+    append_speech(mut preview, " spe ")
+    assert preview == "A spe"
+    append_speech(mut committed, "voice")
+    append_speech(mut committed, "test")
+    append_speech(mut committed, ".")
+    append_speech(mut committed, " ")
+    assert committed == "A voice test."
+}

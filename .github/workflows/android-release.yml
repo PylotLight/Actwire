@@ -202,4 +202,4 @@ jobs:
             release/Actwire-signing-cert.sha256 \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
             --title "Actwire v$VERSION (Android development)" \
-            --notes "Signed Android development APK, ARM64 (Android 9+, Vulkan 1.1). VersionCode: $CODE. Commit: $GITHUB_SHA. This POC still requires physical-device validation of microphone, Vulkan overlay, offline ASR and accessibility. No production-support claim."
+            --notes "Signed Android development APK, ARM64 (Android 16+, Vulkan 1.1). VersionCode: $CODE. Commit: $GITHUB_SHA. This POC still requires physical-device validation of microphone, Vulkan overlay, offline ASR and accessibility. No production-support claim."

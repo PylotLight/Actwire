@@ -2,13 +2,14 @@
 // Actwire extension: retain Silero's LSTM cell and the preceding audio sip.
 // Voice already holds the verified TinyASR model file with embedded VAD weights.
 pub struct StreamVad {
+    pub speech: SpeechWindow
     listener: Listener
     cell: Vec<f32>
     previous: Vec<i16>
 }
 
 pub fn Voice.stream_vad(v: Voice) -> StreamVad needs { std.sys.Fs, std.os.Libc } fails { BadModel, std.sys.IoError } {
-    StreamVad { listener: Listener.open(v.model)?, cell: Vec.filled(2 * MEMORY, 0.0f32), previous: Vec.filled(SIP, 0i16) }
+    StreamVad { speech: SpeechWindow.new(), listener: Listener.open(v.model)?, cell: Vec.filled(2 * MEMORY, 0.0f32), previous: Vec.filled(SIP, 0i16) }
 }
 
 pub fn StreamVad.reset(mut v: StreamVad) {

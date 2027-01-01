@@ -37,14 +37,14 @@ The design is **small intelligence first**: realtime local speech recognition, n
 
 ### Android
 
-**Android 9+ · ARM64 · Vulkan 1.1** (Screen OCR requires Android 14+).
+**Current source requires Android 16+ (API 36), ARM64 and Vulkan 1.1.** See the [Android 16 and 17 emulator guide](docs/ANDROID_EMULATOR.md) for local testing. The published v0.0.19 APK predates this change.
 
 1. Install the signed [v0.0.19 APK](https://github.com/PylotLight/Actwire/releases/download/v0.0.19/Actwire-android-arm64.apk) (or see [latest releases](https://github.com/PylotLight/Actwire/releases/latest)), or follow the repository in Komi and install/update there. The same signing identity is preserved across signed releases.
 2. Open Actwire and follow the first-run walkthrough. Grant microphone, notification and floating-control permissions. For app actions, enable **Actwire voice clicks** in Android Accessibility settings; the permission page reports when it is connected.
 3. **Enable floating control**, then tap the ruby to begin. Pause after each phrase. Tap again or say **Stop listening** to stop.
 4. Try **Open command test page** and say `Click Next`. The fixture increments a real receipt counter. This is a useful way to confirm that the microphone, recognition and accessibility path all work before trying another app.
 
-**Quick Settings:** add the Actwire tile through Settings → Quick Settings (Android 13+) or manually edit Android's tiles. It arms/disables the floating control; it never starts the microphone. Screen timeout or lock stops recording and hides the ruby, but keeps the service armed so the idle ruby returns after unlock. An actual force-stop, OS kill or permission revocation can still end the service.
+**Quick Settings:** add the Actwire tile through Settings → Quick Settings or manually edit Android's tiles. It arms/disables the floating control; it never starts the microphone. Screen timeout or lock stops recording and hides the ruby, but keeps the service armed so the idle ruby returns after unlock. An actual force-stop, OS kill or permission revocation can still end the service.
 
 **Optional:** lower media volume while listening to a configurable absolute target, enable local **Screen OCR** for screens with poor accessibility, and turn on the temporary diagnostic matching trace if debugging.
 
@@ -93,7 +93,7 @@ On Android, start listening once, then speak short commands with a natural pause
 | **Find a cafe nearby** | Proposed as a reviewable map search plan (confirm before opening Maps; route choice stays yours). |
 | **Open Telegram then show controls** | Chain 2–3 safe steps (open, maps, home, back, scroll, media, and terminal show controls) with foreground settlement checks. Blocks negation and consequential verbs (`send`, `delete`, `pay`, etc.). |
 | **Play music** · **Pause music** · **Next track** · **Previous track** | Dispatch standard media keys to the OS-selected media session. Home has quick playback buttons too. |
-| **Scan screen** | If Screen OCR is enabled on Android 14+, discover visible text visually. Pixel-only taps require separate physical review. |
+| **Scan screen** | Read visible text when Screen OCR is enabled. Pixel-only taps require separate physical review. |
 | **Stop listening** | End the current microphone session without executing an incomplete utterance. |
 
 Sequences of 2–4 exact fixture commands (`Click next, click previous, click show status` or `Click next four times`) verify ordered receipts on the command test page, which also includes interactive mic-off demos for the 3-step sequence and reviewable map plan. `pkg/core/workflow.blood` adds 2–3 step safe OS workflows and reviewable nearby place searches; open-ended arbitrary multi-app plans and unreviewed consequential chains remain unsupported. Mac supports its own known app-launch list, numbered controls, native browser toolbar navigation, and fixture command queue, documented in the [Mac guide](apps/macos/README.md).
@@ -113,7 +113,7 @@ flowchart TD
     S --> D[2 · Exact / semantic / spoken label ranking]
     D -->|Strong ordinary match| R[Fresh target + safety check]
     D -->|Ambiguous or consequential| P[Choose / review]
-    D -->|No match| O[3 · Optional local screen OCR, Android 14+]
+    D -->|No match| O[3 · Optional local screen OCR]
     O -->|Visual candidate| V[Physical review + fresh visual recheck]
     P --> R
     R --> E[Native semantic action]
@@ -129,15 +129,15 @@ flowchart TD
 | Layer | What is running now |
 | :--- | :--- |
 | **1 · Accessibility** | The preferred source of eligible visible controls. Native Android accessibility and Mac AX adapters require explicit permission. The host scans only for a final command, not continuously. |
-| **2 · Spoken decisions** | Blood parses commands and ranks exact/semantic labels; Android adds narrow Unicode, phonetic and bounded edit-distance heuristics. Automatic ordinary actions require a strong unique match and fresh target. Weak or duplicate matches do not auto-dispatch. This is deterministic, not a trained model. |
-| **3 · Visual fallback** | Optional Android 14+ active-window OCR, with [Tesseract4Android](docs/VISUAL_FALLBACK.md) and pinned English trained data. Off by default. Pixel-only targets are physically reviewed and rechecked; secure/protected windows remain excluded. No screenshots are written to disk. |
+| **2 · Spoken decisions** | Android normalizes Unicode. Blood parses commands and ranks labels using exact matches, semantic rules, phonetic keys and bounded edit distance. Automatic ordinary actions require a strong unique match and fresh target. Weak or duplicate matches do not auto-dispatch. This is deterministic, not a trained model. |
+| **3 · Visual fallback** | Optional Android active-window OCR, with [Tesseract4Android](docs/VISUAL_FALLBACK.md) and pinned English trained data. Off by default. Pixel-only targets are physically reviewed and rechecked; secure/protected windows remain excluded. No screenshots are written to disk. |
 
 If Android explicitly rejects a semantic navigation click, Actwire may attempt one coordinate gesture for a verified navigation role or verified Telegram title-only row after rechecking the complete screen, unchanged bounds and uncovered target. An accepted or unknown outcome is never retried. This path is separate from visual-only OCR.
 
 ### Native stack
 
 - **[Blood](https://github.com/anomalyco/blood) 0.0.29 (Android)** — shared state, typed commands, semantic ranker and official ui.android Vulkan rendering. The separate Mac PoC has its own toolchain guide.
-- **[BloodASR](https://github.com/SaddexRnx/BloodASR)** — local streaming TinyASR, neural VAD, checksum-verified English model (~30 MB). Android uses baseline ARM64 inference today; dot-product dispatch is the next performance target.
+- **[BloodASR](https://github.com/SaddexRnx/BloodASR)** — local streaming TinyASR, neural VAD, checksum-verified English model (~30 MB). The Android development build selects ARM dot-product inference on supported CPUs and keeps an ARM64 baseline fallback. Phone benchmarks are pending.
 - **Android** — narrow Kotlin/JNI platform host, Vulkan UI, microphone foreground service, native accessibility and optional local Tesseract OCR.
 - **macOS** — native AppKit/Metal host, AVFoundation microphone capture, Carbon shortcut and AX accessibility.
 - **Android goal hints** — “I want to keep reading” can suggest “Scroll down”. A [small local Blood classifier](docs/MODELS.md) suggests phrases for four goals. It cannot trigger actions. No LLM download is required.
@@ -158,7 +158,7 @@ If Android explicitly rejects a semantic navigation click, Actwire may attempt o
 | **Android releases** | Signed v0.0.19 ARM64 preview published; build/signing checks passed. In-place GitHub Releases/Komi updates; latest changes awaiting phone testing. |
 | **Android listener** | Live neural endpoint recognition, draggable ruby, edge glow, permission walkthrough, Quick Settings, armed lock suspension. Source and host regression checks passed; latest behavior needs phone verification. |
 | **Android commands** | App launch, navigation, numbered discovery, strong spoken matching, eligible dictation, bounded undo, map search, media keys and guarded selection. Individual app compatibility remains under test. |
-| **Android screen OCR** | Local English OCR on Android 14+, opt-in, explicit visual review. Device qualification ongoing. |
+| **Android screen OCR** | Local English OCR, opt-in, explicit visual review. Device qualification ongoing. |
 | **Mac v0.5.2** | Separate native local-ASR/menu-bar/HUD PoC with live endpoints, fixture receipts, exact/semantic controls and browser navigation. Some author testing; full native device qualification remains open. |
 | **Native validation** | Linux BloodASR test audio produced real streaming partials and final text. Blood VM tests and Android Kotlin host regression suites exercise parsing, matching, safety, lifecycle, OCR policy, dock geometry and media grammar. They are not substitutes for OS/device integration tests. |
 | **Decision models** | Deterministic matcher in use, plus Android goal hints (display-only) and a bounded typed multi-step workflow planner (`pkg/core/workflow.blood`, awaiting phone validation). Hematite training and larger local model research remain experiments. |
@@ -177,7 +177,7 @@ If Android explicitly rejects a semantic navigation click, Actwire may attempt o
 
 ### Android development build
 
-Install the pinned Blood compiler, JDK 17+, Kotlin 2.2.21, Android SDK platform 35, Build Tools and ARM64 NDK per the [Android build guide](apps/android/README.md).
+Install the pinned Blood compiler, JDK 17+, Kotlin 2.2.21, Android SDK platform 36, Build Tools and ARM64 NDK per the [Android build guide](apps/android/README.md).
 
 ```sh
 git clone https://github.com/PylotLight/Actwire.git

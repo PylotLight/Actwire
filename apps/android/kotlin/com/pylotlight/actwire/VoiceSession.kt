@@ -1,36 +1,5 @@
 package com.pylotlight.actwire
 
-/** Same 512-sample/32 ms Silero boundary thresholds as the macOS host.
- * A long utterance is discarded until a full quiet boundary, never truncated. */
-internal class Endpoint {
-    enum class Event { IDLE, START, SPEECH, END, TOO_LONG, DRAIN }
-    private var voiced = 0
-    private var quiet = 0
-    private var elapsed = 0
-    private var speaking = false
-    private var draining = false
-    fun reset() { voiced = 0; quiet = 0; elapsed = 0; speaking = false; draining = false }
-    fun frame(probability: Int): Event {
-        require(probability in 0..1000)
-        val voice = probability >= if (speaking || draining) 350 else 600
-        if (draining) {
-            quiet = if (voice) 0 else quiet + 1
-            if (quiet >= 12) reset()
-            return Event.DRAIN
-        }
-        if (!speaking) {
-            voiced = if (voice) voiced + 1 else 0
-            if (voiced < 2) return Event.IDLE
-            speaking = true; elapsed = 2; quiet = 0
-            return Event.START
-        }
-        elapsed++
-        quiet = if (voice) 0 else quiet + 1
-        if (elapsed >= 375) { draining = true; quiet = 0; return Event.TOO_LONG }
-        return if (quiet >= 12) Event.END else Event.SPEECH
-    }
-}
-
 /** Monotonic speech boundaries, consumed once per live session on the UI thread. */
 internal class UtteranceGate {
     private var consumed = 0L
@@ -159,16 +128,4 @@ internal class DecisionTicket {
     private val state = java.util.concurrent.atomic.AtomicInteger(0)
     fun claim() = state.compareAndSet(0, 1)
     fun expire() = state.compareAndSet(0, 2)
-}
-
-/** After discarded audio, never treat the tail of a phrase as a command. */
-internal class QuietRearm {
-    private var remaining = 0
-    val waiting: Boolean get() = remaining > 0
-    fun requireSilence() { remaining = 12 }
-    fun frame(probability: Int): Boolean {
-        if (remaining == 0) return true
-        remaining = if (probability < 350) remaining - 1 else 12
-        return false
-    }
 }

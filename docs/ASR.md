@@ -1,6 +1,6 @@
 # M1: streaming local voice recognition
 
-Mac v0.5.0 adds a separate stateful Silero endpoint stream on top of this ABI. See [live voice control](LIVE_VOICE.md). Android still uses the original manual-stop flow below.
+Mac and Android use a separate stateful Silero endpoint stream on top of this ABI. See [live voice control](LIVE_VOICE.md) for the current flow. The manual-stop diagram below records the original milestone.
 
 Actwire uses the same native **BloodASR** TinyASR engine on both platforms. No OS/cloud speech service; no audio uploads, no dip into user transcripts for training, and no text insertion or automated actions from partial transcripts. A final transcript can enter the explicit M2 command proposal path.
 
@@ -17,11 +17,23 @@ flowchart LR
   Display -. future explicit action approval .-> Decision[Typed command matcher]
 ```
 
+## Android streaming interface
+
+[SpeechWindow](../pkg/core/speech.blood) runs in the same runtime as BloodASR. [The build](../tools/build-asr.sh) stages that file in the isolated decoder namespace and includes it in the cache key. Android keeps its AudioRecord thread and a bounded queue. One inference worker owns the decoder and VAD handles.
+
+1. Begin an untidied live take. Pass exactly 512 PCM16 samples to `asr_stream_frame` per call. The low four bits describe the event, bit 4 marks voice and bit 5 requests one read. Zero signals failure.
+2. On a read request, call `asr_stream_read` once with both handles. A successful result is the number of UTF-8 bytes plus one. Zero signals failure. Live text includes a provisional suffix. Only an END event can dispatch committed words. A pending read or completed phrase rejects further frames.
+3. For a completed decision or overflow, start a new take and call `asr_stream_reset`. Require 12 consecutive quiet frames if audio was discarded. For an overlong phrase reset the take alone so the window keeps draining until quiet. Stop or lock discards unfinished speech.
+
+The original JSON ABI remains available to macOS and the [paired fixture test](../tools/test-live-asr.py). The test compares endpoint positions and final text from both interfaces.
+
 ## Build and model
 
 `tools/build-asr.sh` fetches upstream source at commit [0ff88a0](https://github.com/SaddexRnx/BloodASR/tree/0ff88a0c09c547f6d0f14ae1c81e01301e784fdc), builds its exported engine namespace with Blood 0.0.29 (applying the `std.os.Libc` service-wiring patch that version requires), and adds resource-release and stateful Silero VAD exports. No upstream binaries or upstream build scripts are executed. Platform builds package the native library, English model and license notices; rebuilds check the cached model SHA-256 or download the exact model again. No weights in Git.
 
-The donor's [English model](https://bloodasr.sdxrnx.xyz/languages/en) is 30,389,548 bytes; SHA-256 `c713954c2c20783b69137478aa4330fe66e5e21dac39aef8862dd6dc0f045ba5`. The model is Apache-2.0 (Telegram TinyASR, adapted by BloodASR), with MIT Silero VAD. Build packages retain the donor's `LICENSE`, `NOTICE` and `THIRD-PARTY.md`. Native model cache is approximately 37 MB after preparation. Models alone are downloaded at build time; the application needs no network to recognize speech. English only in this milestone. macOS uses ARM dot-product; Android initially uses ARM baseline for compatibility. Benchmark dot-product dispatch on device before enabling it on Android.
+The donor's [English model](https://bloodasr.sdxrnx.xyz/languages/en) is 30,389,548 bytes with SHA-256 `c713954c2c20783b69137478aa4330fe66e5e21dac39aef8862dd6dc0f045ba5`. The model is Apache-2.0 (Telegram TinyASR, adapted by BloodASR), with MIT Silero VAD. Build packages retain the donor's `LICENSE`, `NOTICE` and `THIRD-PARTY.md`. Native model cache is approximately 37 MB after preparation. The application needs no network to recognize speech. English only in this milestone.
+
+macOS uses ARM dot product. Android bundles one English asset and two engines. The serial ASR worker checks `AT_HWCAP & HWCAP_ASIMDDP` before opening the fast library. A missing capability, library or required symbol selects the baseline. The selected runtime stays bound for the process lifetime. Existing baseline prepared weights retain their path. The fast engine uses a separate `-dotprod-v1` directory so switching engines can cost another prepared cache on disk. See the [P0 measurements](ANDROID_NATIVE_PERFORMANCE.md#p0-instrument-before-changing-behavior-enable-arm-dot-product-asr) before drawing device performance conclusions.
 
 ## Native ABI
 

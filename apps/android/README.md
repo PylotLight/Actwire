@@ -1,6 +1,6 @@
 # Actwire Android proof of concept
 
-Android 9+ (API 28), ARM64, Vulkan 1.1. Built against SDK 35 with the official Blood 0.0.29 `ui.android` BloodView/Vulkan host. The animated status chip, live transcript preview, listener state machine, PCM peak meter, local speech inference, and deterministic click decision are written in Blood. The speech engine uses pinned BloodASR (English, ~30.4 MB model). Android requires Kotlin/JNI adapters for Activity, permissions, foreground service, AudioRecord, notifications, WindowManager and AccessibilityService; the existing host also contains capture orchestration and portable policies. This is not a claim of an all-Blood Android OS integration. See the [Android native architecture and performance roadmap](../../docs/ANDROID_NATIVE_PERFORMANCE.md) for the comparison with Blood Native/Plasma/Bone Native, ASR and JNI optimization priorities, and physical-device benchmark requirements.
+Android 16+ (API 36), ARM64, Vulkan 1.1. Built against SDK 36 with the official Blood 0.0.29 `ui.android` BloodView/Vulkan host. The animated status chip, live transcript preview, listener state machine, PCM peak meter, speech endpoint detection, pre-roll, inference batching, transcript assembly, and deterministic click decision are written in Blood. The speech engine uses pinned BloodASR (English, ~30.4 MB model). Android requires Kotlin/JNI adapters for Activity, permissions, foreground service, AudioRecord, notifications, WindowManager and AccessibilityService; the existing host also contains capture orchestration and portable policies. This is not a claim of an all-Blood Android OS integration. See the [Android native architecture and performance roadmap](../../docs/ANDROID_NATIVE_PERFORMANCE.md) for the comparison with Blood Native/Plasma/Bone Native, ASR and JNI optimization priorities, and physical-device benchmark requirements.
 
 ## Build on macOS or Linux
 
@@ -10,7 +10,7 @@ Install Blood 0.0.29, JDK 17 or newer, [Kotlin compiler 2.2.21](https://github.c
 export KOTLIN_HOME="$HOME/tools/kotlinc" # change to your unpacked Kotlin 2.2.21 directory
 export ANDROID_HOME="$HOME/Library/Android/sdk" # macOS; change to your own SDK path on Linux
 export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
-sdkmanager "platforms;android-35" "build-tools;36.1.0" "ndk;28.2.13676358" "platform-tools"
+sdkmanager "platforms;android-36" "build-tools;36.1.0" "ndk;28.2.13676358" "platform-tools"
 sdkmanager --licenses
 ./apps/android/build.sh
 adb install -r apps/android/build/Actwire-dev.apk
@@ -21,28 +21,32 @@ Set `BLOOD=/path/to/blood` if it is not on PATH; `ANDROID_NDK_HOME` can override
 
 ## Headless Android smoke test from T3 Code
 
-On Apple Silicon, keep the ARM64 emulator on the host. Use a local debug APK or pass the path to an APK exported from a HemVM build. The existing HemVM image supplies build tools. No nested virtualization or USB device is needed.
+Use the [Android 16 and 17 emulator guide](../../docs/ANDROID_EMULATOR.md) for the installed Apple Silicon devices, interactive launch, setup and troubleshooting. Run each smoke test separately from the checkout root.
 
 ```bash
-bash tools/android-emulator.sh setup
-bash tools/android-emulator.sh smoke apps/android/build/Actwire-dev.apk
+bash tools/android-emulator.sh smoke
+ACTWIRE_EMULATOR_API=37 bash tools/android-emulator.sh smoke
 ```
 
-Setup needs Google SDK repository access and accepted SDK licenses. It installs the emulator, platform tools and Google APIs API 35 ARM64 image and creates a dedicated AVD. Smoke uses a temporary read-only session on port 5580, checks the AVD name and ABI, launches Actwire, checks the foreground UI and process, and runs five separate Blood classifier probes. It stops the emulator on exit. Inspect the screenshot, UI XML, emulator log and classifier timings in `target/android-smoke/`. These checks leave microphone, accessibility and overlay permissions alone. Speech capture, the end-to-end hint UI and real device performance still need separate validation.
+The runner uses the local development APK by default. Append an ARM64 APK path to test a HemVM build. Each read-only run writes its screenshot, UI XML, log and classifier results under `target/android-smoke/api-36/` or `api-37/`. It leaves microphone, accessibility and overlay permissions unchanged.
+
+## Local regression tests
+
+After building the app, run `bash tools/test-android-host.sh` from the checkout root. It builds the shared spoken matcher as a host library, runs the C variant checks, and exercises the actual JNI array bridge in the Kotlin regression suite. Run `blood test pkg/core --engine vm` for the pure speech and ranking cases. The [emulator guide](../../docs/ANDROID_EMULATOR.md) covers testing the packaged ARM64 code.
 
 ## Inspecting failures
 
 Open **View diagnostic log** in Settings after a failure. **Refresh** shows recent activity. **Clear** removes the saved history. Actwire keeps the latest 150 timestamped events in private app storage across restarts. Entries include capture attempts, Android audio errors, recognition failures, command categories, and selection outcomes. Standard entries exclude audio, spoken text, app and control labels, and raw exception messages; optional matching trace is separately opt-in.
 
-For a microphone problem, look for the capture number and elapsed time. A stalled read, a full speech queue, or a recognition failure can trigger up to two retries within the original ten-minute session. On Android 10 and later the log also records when Android reports silencing or restoring input during successful reads.
+For a microphone problem, look for the capture number and elapsed time. A stalled read, a full speech queue, or a recognition failure can trigger up to two retries within the original ten-minute session. The log also records when Android reports silencing or restoring input during successful reads.
 
 ## What the controls do
 
-- **Setup walkthrough** opens on a fresh install and can be replayed from Settings. Tap the sample ruby to preview it without starting the microphone. The second step asks for microphone access, notifications on Android 13+, and permission to display over other apps. Android handles each grant. The optional voice-click test needs a connected Accessibility service. You can skip setup or finish without practicing.
+- **Setup walkthrough** opens on a fresh install and can be replayed from Settings. Tap the sample ruby to preview it without starting the microphone. The second step asks for microphone access, notifications, and permission to display over other apps. Android handles each grant. The optional voice-click test needs a connected Accessibility service. You can skip setup or finish without practicing.
 - **Show floating ruby** starts the foreground service with the microphone off. Drag the ruby to move it, or hold it to open Settings.
 - Tap the ruby or **Start listening** on Home. Actwire prepares the bundled English model, then starts 16 kHz, mono, signed 16-bit PCM from AudioRecord. The first launch copies the verified public model into app-private no-backup storage and prepares reusable weights there; only public model files are persisted. Listening appears only after successful PCM capture starts.
 - The microphone capture thread passes 512-sample frames (32 ms) through a bounded in-memory queue to a separate serial BloodASR worker. The overlay displays actual committed words plus the changing partial suffix, not synthetic text. The overlay grows only while listening/preparing/finalizing or when there is a result; the dock briefly shows up to 16 trailing Unicode codepoints. Neural Silero VAD detects speech and finalizes after approximately 384 ms of quiet, without restarting the model or recorder. Only committed words from a successful final call can act. Tap again or say **stop listening** to stop; an incomplete phrase is discarded. The notification stop disables the service.
-- Capture expires after 10 minutes; screen-off, service shutdown, or overlay removal stops capture and discards the session. No microphone data or transcript is written to disk, sent across a network, or supplied to a cloud model. PCM buffers are cleared after use. The transcript remains in memory only until the next session, disabling the service, or screen-off. Recognition may lag on a slow device; a full queue stops capture instead of silently dropping speech.
+- Capture expires after 10 minutes; screen-off, service shutdown, or overlay removal stops capture and discards the session. No microphone data or transcript is written to disk, sent across a network, or supplied to a cloud model. PCM buffers are cleared after use. The transcript remains in memory only until the next session, disabling the service, or screen-off. Recognition may lag on a slow device; a full queue discards the interrupted phrase and requires quiet before listening resumes.
 - The chip is a normal application overlay, not a privileged system assistant. Secure/system windows, OEM restrictions, and Android Auto may prevent it from appearing. No general command execution, Android Auto integration, always-on wake word, or LLM are implemented. Speech recognition and fixture proposal were tested on a physical device with v0.0.7; the new continuous endpoint, auto-fixture, and dictation changes require device verification.
 
 ## Floating listener troubleshooting
@@ -186,12 +190,12 @@ Settings → Diagnostics → Verbose matching trace is opt-in and off by default
 ### Armed through screen timeout and Quick Settings
 Locking or timing out the display suspends the microphone, restores the media volume lease when still owned, cancels pending selections, OCR, undo and queued actions, and hides the ruby. The already-running foreground service remains armed with its notification and microphone off. Screen wake alone never resumes recording. Once the keyguard is unlocked, the idle ruby reappears automatically; tap it to start a new listening session. Disable (notification, home or Quick Settings) still stops the service. Permission revocation or an actual Android/OEM process kill can end the service; there is no restart after force-stop, boot or process death.
 
-Add the native **Actwire** Quick Settings tile in Settings → Quick Settings (Android 13+) or swipe down twice, edit tiles, and drag Actwire into the active panel. The tile state reflects the actual running service, not a saved pretend-enabled flag. Tap on to arm the idle ruby; Android 14+ requires a visible Activity for a microphone-type foreground service, so a brief real enable Activity starts it, then closes. Missing permissions open the actual permission page. Tap off to disable the service; the tile never starts or resumes audio. Locked tile actions ask Android to unlock first.
+Add the native **Actwire** Quick Settings tile in Settings → Quick Settings or swipe down twice, edit tiles, and drag Actwire into the active panel. The tile state reflects the actual running service, not a saved pretend-enabled flag. Tap on to arm the idle ruby; Android requires a visible Activity for a microphone-type foreground service, so a brief real enable Activity starts it, then closes. Missing permissions open the actual permission page. Tap off to disable the service; the tile never starts or resumes audio. Locked tile actions ask Android to unlock first.
 
 ### Selection layers and explicit click rejection
 1. Accessibility is the primary source of visible, enabled semantic controls; the system Accessibility service must be connected.
-2. Blood parses final speech and ranks exact/semantic labels; local Kotlin Unicode/phonetic matching supplements this for ordinary unique spoken labels. The host revalidates the complete snapshot and applies protected/consequential/ambiguity gates; this layer is on whenever voice actions are available.
-3. Optional screen OCR runs local Tesseract on Android 14+ for explicit scans and unmatched explicit Click commands when enabled. It is off by default, must be enabled in Settings, and pixel-only OCR actions still require physical review.
+2. Blood parses final speech and ranks exact, semantic, and spoken phonetic/edit-distance labels; Kotlin handles Unicode normalization, revalidates the complete snapshot, and applies protected/consequential/ambiguity gates. This layer is on whenever voice actions are available.
+3. Optional screen OCR runs local Tesseract for explicit scans and unmatched explicit Click commands when enabled. It is off by default, must be enabled in Settings, and pixel-only OCR actions still require physical review.
 
 A fresh eligible direct semantic click first requests ACTION_CLICK. If Android explicitly returns false (not accepted, no exception/unknown outcome), Actwire can send one short coordinate gesture **only** to an independently revalidated known navigation role or verified Telegram title-only row, unchanged complete snapshot, same node identity, unchanged target bounds, no other overlapping eligible control, active unlocked visible window and exposed point outside Actwire's controls. It never retries accepted/unknown outcomes, unknown generic targets or protected/consequential actions. Gesture completion confirms delivery only, not the app's resulting state. Logs distinguish platform action rejection, rejected/accepted fallback and cancelled/completed gesture. Verify these cases on the phone, including the affected Telegram chat row, a locked wake followed by unlock with mic off, and tile on/off/update/permission paths.
 
@@ -199,7 +203,7 @@ A fresh eligible direct semantic click first requests ACTION_CLICK. If Android e
 
 With Actwire voice clicks enabled, open Telegram’s chat list, let scrolling settle and say **Show chats**. Say a number or a chat name. **Show topics** uses the same Accessibility path in a forum. Both work with Screen OCR off. **Show controls** also includes eligible tabs and buttons. Scroll to clear old numbers, then ask again. Actwire checks chat labels and positions again before acting. Duplicate or overlapping rows can produce a partial list.
 
-On Android 14+, **Scan screen** uses optional local OCR. For dark Telegram screens Actwire inverts the image in memory before recognition. When Android exposes multiple wide chat rows, Actwire filters OCR results to the header and likely title positions. This is a layout heuristic. Review the highlighted text before confirming a visual tap.
+**Scan screen** uses optional local OCR. For dark Telegram screens Actwire inverts the image in memory before recognition. When Android exposes multiple wide chat rows, Actwire filters OCR results to the header and likely title positions. This is a layout heuristic. Review the highlighted text before confirming a visual tap.
 
 ### Telegram topic pane and movable ruby
 Telegram's upstream DialogCell exposes click/long-click and a bounded title-first description; forum rows emit the distinct `Topic. <title>. ` grammar and may not expose Chat Preview. The semantic scan now treats verified topic rows separately, excludes the stale full-width chat rail when forum topic evidence exists, and rejects same-title/overlapping row ambiguity rather than linking a title to another row's badge. Every fresh revalidation repeats that filter. If a label is duplicated with different bounds, neither is assumed correct. The HUD offers scan-screen guidance when rows are unreliable; local OCR remains opt-in and physically reviewed. This is deliberately conservative: unsupported or missing semantics require OCR or manual selection, not guessed coordinates. Source: [Telegram DialogCell](https://github.com/DrKLO/Telegram/blob/master/TMessagesProj/src/main/java/org/telegram/ui/Cells/DialogCell.java), [English accessibility strings](https://github.com/DrKLO/Telegram/blob/master/TMessagesProj/src/main/res/values/strings.xml).

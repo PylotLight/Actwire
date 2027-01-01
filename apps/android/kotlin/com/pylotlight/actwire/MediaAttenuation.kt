@@ -8,7 +8,6 @@ import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.media.MediaRouter
-import android.os.Build
 import android.os.Handler
 
 /** Preferences are the only persisted media data; no playback metadata,
@@ -122,7 +121,6 @@ internal class MediaAttenuation(private val context: Context, private val main: 
     // than merely the connected outputs. Include connected output topology as
     // an extra conservative guard against unplugging/pairing. Never log IDs.
     private fun routeKey(): String? {
-        if (Build.VERSION.SDK_INT < 33) return null
         val manager = audio ?: return null
         val router = context.getSystemService(MediaRouter::class.java)
         val selected = router?.getSelectedRoute(MediaRouter.ROUTE_TYPE_LIVE_AUDIO)

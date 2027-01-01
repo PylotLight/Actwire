@@ -8,7 +8,6 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.graphics.drawable.StateListDrawable
-import android.os.Build
 import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
@@ -120,11 +119,6 @@ internal object RubyUi {
         add(parent, heading(parent.context, label, 18), gap)
     }
     fun page(activity: Activity): Pair<ScrollView, LinearLayout> {
-        val window = activity.window
-        window.statusBarColor = bg
-        window.navigationBarColor = bg
-        if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false)
-        else window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
         val scroll = ScrollView(activity).apply {
             setBackgroundColor(bg)
             isFillViewport = true
@@ -132,11 +126,8 @@ internal object RubyUi {
             isVerticalScrollBarEnabled = false
         }
         scroll.setOnApplyWindowInsetsListener { view, insets ->
-            if (Build.VERSION.SDK_INT >= 30) {
-                val area = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-                view.setPadding(area.left, area.top, area.right, area.bottom)
-            } else view.setPadding(insets.systemWindowInsetLeft, insets.systemWindowInsetTop,
-                insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
+            val area = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+            view.setPadding(area.left, area.top, area.right, area.bottom)
             insets
         }
         val body = object : LinearLayout(activity) {

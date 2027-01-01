@@ -6,7 +6,6 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
 import android.widget.Toast
@@ -69,7 +68,7 @@ internal object AccessibilitySetup {
             attached = true
             ActwireAccessibilityService.observeConnection(connection)
             manager?.addAccessibilityStateChangeListener(overall)
-            if (Build.VERSION.SDK_INT >= 33 && manager != null)
+            if (manager != null)
                 services = Api33.observe(manager, context, ::notifyChange)
             notifyChange()
         }
@@ -79,7 +78,7 @@ internal object AccessibilitySetup {
             ActwireAccessibilityService.forgetConnection(connection)
             manager?.removeAccessibilityStateChangeListener(overall)
             val listener = services
-            if (Build.VERSION.SDK_INT >= 33 && manager != null && listener != null)
+            if (manager != null && listener != null)
                 Api33.stop(manager, listener)
             services = null
         }

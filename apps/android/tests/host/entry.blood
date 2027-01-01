@@ -1,0 +1,6 @@
+namespace actwire.core
+
+@export("actwire_spoken")
+pub fn spoken(packet: [u16], mut scores: [u8]) -> u32 {
+    spoken_rank(packet, mut scores)
+}

@@ -3,7 +3,6 @@ package com.pylotlight.actwire
 import android.app.Activity
 import android.app.PendingIntent
 import android.content.Intent
-import android.os.Build
 import android.os.Bundle
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
@@ -42,7 +41,7 @@ class FloatingTileService : TileService() {
             else -> "Floating control off"
         }
         tile.contentDescription = "Actwire · $detail"
-        if (Build.VERSION.SDK_INT >= 29) tile.subtitle = detail
+        tile.subtitle = detail
         tile.updateTile()
     }
 
@@ -62,9 +61,8 @@ class FloatingTileService : TileService() {
         // Use a real foreground Activity, not a background start/permission bypass.
         val intent = Intent(this, TileEnableActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         try {
-            if (Build.VERSION.SDK_INT >= 34) startActivityAndCollapse(PendingIntent.getActivity(this, 91, intent,
+            startActivityAndCollapse(PendingIntent.getActivity(this, 91, intent,
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
-            else startActivityAndCollapse(intent)
         } catch (_: RuntimeException) {
             Toast.makeText(this, "Open Actwire to enable floating control.", Toast.LENGTH_LONG).show()
         }

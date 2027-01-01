@@ -152,6 +152,11 @@ pub fn decide(transcript: [u8], candidates: [u8], mut out: [u8]) -> u32 {
 pub fn rank(transcript: [u8], candidates: [u8], mut out: [u8]) -> u32 {
     actwire.core.rank_packet(transcript, candidates, mut out)
 }
+@export("actwire_spoken")
+pub fn spoken(packet: [u16], mut scores: [u8]) -> u32 {
+    actwire.core.spoken_rank(packet, mut scores)
+}
+
 @export("actwire_plan")
 pub fn plan(transcript: [u8], mut out: [u8]) -> u32 {
     actwire.core.plan_packet(transcript, mut out)

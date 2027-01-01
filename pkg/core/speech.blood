@@ -1,0 +1,94 @@
+namespace actwire.core
+
+// Wire events occupy the low nibble. Zero is a failure, never a final result.
+pub const SPEECH_IDLE: u32 = 1
+pub const SPEECH_START: u32 = 2
+pub const SPEECH_ACTIVE: u32 = 3
+pub const SPEECH_END: u32 = 4
+pub const SPEECH_LONG: u32 = 5
+pub const SPEECH_DRAIN: u32 = 6
+pub const SPEECH_WAIT: u32 = 7
+pub const SPEECH_READY: u32 = 8
+pub const SPEECH_VOICED: u32 = 16
+pub const SPEECH_DECODE: u32 = 32
+
+// 32 ms at 16 kHz. The same eight-frame ring holds pre-roll before onset
+// and the next inference batch afterwards. One owner on the ASR thread.
+pub struct SpeechWindow {
+    pub pcm: Vec<i16>
+    pub first: u64 = 0
+    pub used: u64 = 0
+    pub pending: u32 = 0
+    pub committed: str = ""
+    elapsed: u32 = 0
+    quiet: u32 = 0
+    waiting: bool = false
+    draining: bool = false
+    ended: bool = false
+}
+
+pub fn SpeechWindow.new() -> SpeechWindow {
+    SpeechWindow { pcm: Vec.filled(4096, 0i16) }
+}
+
+pub fn SpeechWindow.clear_batch(mut s: SpeechWindow) {
+    for i in 0..s.pcm.len() { s.pcm[i] = 0i16 }
+    s.used = 0
+    s.first = 0
+    s.pending = 0
+}
+
+pub fn SpeechWindow.reset(mut s: SpeechWindow, wait: bool) {
+    s.clear_batch()
+    s.committed = ""
+    s.elapsed = 0
+    s.quiet = 0
+    s.waiting = wait
+    s.draining = false
+    s.ended = false
+}
+
+pub fn SpeechWindow.frame(mut s: SpeechWindow, p: u32, sound: [i16]) -> u32 {
+    if p > 1000 || sound.len() != 512 || s.pending != 0 || s.ended { return 0 }
+    if s.waiting || s.draining {
+        s.quiet = if p < 350 { s.quiet + 1 } else { 0u32 }
+        let wait = s.waiting
+        if s.quiet == 12 {
+            s.reset(false)
+            if wait { return SPEECH_READY }
+        }
+        return if wait { SPEECH_WAIT } else { SPEECH_DRAIN }
+    }
+    let active = s.elapsed >= 2
+    let voice = if active { p >= 350 } else { p >= 600 }
+    s.elapsed = if active || voice { s.elapsed + 1 } else { 0u32 }
+    s.quiet = if active && !voice { s.quiet + 1 } else { 0u32 }
+    if s.elapsed >= 375 {
+        s.reset(false)
+        s.draining = true
+        return SPEECH_LONG
+    }
+
+    let at = (s.first + s.used) % 4096
+    for i in 0..512u64 { s.pcm[at + i] = sound[i] }
+    if s.used == 4096 { s.first = (s.first + 512) % 4096 }
+    else { s.used += 512 }
+    if s.elapsed < 2 { return SPEECH_IDLE }
+    s.ended = s.quiet >= 12
+    let event = if s.ended { SPEECH_END } else if active { SPEECH_ACTIVE } else { SPEECH_START }
+    if s.ended || s.used == 4096 { s.pending = event }
+    event + (if voice { SPEECH_VOICED } else { 0u32 }) + (if s.pending != 0 { SPEECH_DECODE } else { 0u32 })
+}
+
+// The untidied live decoder emits newly committed words and a provisional
+// suffix. Append the suffix to a preview copy only.
+pub fn append_speech(mut text: str, word: str) {
+    let token = word.trim()
+    if token.len() == 0 { return }
+    let b = token.byte(0)
+    let mark = b == 46u8 || b == 44u8 || b == 33u8 || b == 63u8 || b == 59u8 ||
+        b == 58u8 || b == 41u8 || b == 93u8 || b == 125u8 || b == 39u8 ||
+        (b == 226u8 && token.starts_with("’"))
+    if text.len() > 0 && !mark { text.push(" ") }
+    text.push(token)
+}

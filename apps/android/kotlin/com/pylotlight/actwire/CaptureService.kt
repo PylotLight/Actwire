@@ -19,7 +19,6 @@ import android.view.Display
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
-import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -200,7 +199,7 @@ class CaptureService : Service() {
             startupFailed("MicrophonePermissionOff")
             return START_NOT_STICKY
         }
-        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             startupFailed("NotificationPermissionOff")
             return START_NOT_STICKY
         }
@@ -212,8 +211,7 @@ class CaptureService : Service() {
             manager.createNotificationChannel(NotificationChannel(CHANNEL, "Actwire floating control", NotificationManager.IMPORTANCE_LOW))
             val n = notification(Native.IDLE)
             at(ListenerStage.FOREGROUND)
-            if (Build.VERSION.SDK_INT >= 29) startForeground(NOTIFICATION, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
-            else startForeground(NOTIFICATION, n)
+            startForeground(NOTIFICATION, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
             foreground = true
 
             at(ListenerStage.NATIVE)
@@ -225,8 +223,7 @@ class CaptureService : Service() {
                 addAction(Intent.ACTION_SCREEN_ON)
                 addAction(Intent.ACTION_USER_PRESENT)
             }
-            if (Build.VERSION.SDK_INT >= 33) registerReceiver(screenOff, filter, Context.RECEIVER_NOT_EXPORTED)
-            else registerReceiver(screenOff, filter)
+            registerReceiver(screenOff, filter, Context.RECEIVER_NOT_EXPORTED)
             receiverRegistered = true
             showChip()
             armed = true
@@ -269,9 +266,7 @@ class CaptureService : Service() {
         val display = checkNotNull(displayManager.getDisplay(Display.DEFAULT_DISPLAY))
         val displayContext = createDisplayContext(display)
         at(ListenerStage.WINDOW_CONTEXT)
-        val context = if (Build.VERSION.SDK_INT >= 30)
-            displayContext.createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null)
-            else displayContext
+        val context = displayContext.createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null)
         val manager = checkNotNull(context.getSystemService(WindowManager::class.java))
         windows = manager
         at(ListenerStage.HUD)
@@ -288,13 +283,10 @@ class CaptureService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             title = "Actwire edge lighting"
             alpha = .75f
-            if (Build.VERSION.SDK_INT >= 30) {
-                setFitInsetsTypes(0)
-                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-            }
+            setFitInsetsTypes(0)
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
         }
         val view = StatusChip(context, ::toggle, ::openSettingsFromHud)
         view.onDrag = { dx,dy,finished -> hudPresentation?.drag(dx,dy,finished) }
@@ -325,7 +317,7 @@ class CaptureService : Service() {
             y = dp(context, 16)
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
             title = "Actwire microphone control"
-            if (Build.VERSION.SDK_INT >= 30) setFitInsetsTypes(0)
+            setFitInsetsTypes(0)
         }
         at(ListenerStage.ATTACH)
         manager.addView(glow, glowParams)
@@ -429,6 +421,7 @@ class CaptureService : Service() {
             getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION, notification(Native.phase(handle)))
     }
     private fun toggle() {
+        val tap = System.nanoTime()
         if (shuttingDown || handle == 0L || screenSuspended || !screenAccessible()) return
         capture?.let {
             Diagnostics.record(this, "Stop requested by tap")
@@ -441,14 +434,14 @@ class CaptureService : Service() {
             stopSelf()
             return
         }
-        startCapture(SystemClock.elapsedRealtime() + MAX_CAPTURE_MS, 0)
+        startCapture(SystemClock.elapsedRealtime() + MAX_CAPTURE_MS, 0, tap)
     }
-    private fun startCapture(deadline: Long, attempt: Int) {
+    private fun startCapture(deadline: Long, attempt: Int, tap: Long) {
         if (screenSuspended || !screenAccessible()) { media.end(); return }
         val epoch = Native.request(handle)
         if (epoch == 0L) { media.end(); return }
         if (attempt == 0) media.begin()
-        val session = Capture(epoch, deadline, attempt)
+        val session = Capture(epoch, deadline, attempt, tap)
         Diagnostics.record(this, "Capture $epoch • " + if (attempt == 0) "starting" else "retry $attempt of 2")
         transcript = if (attempt == 0) "" else "Restarting listener…"
         capture = session
@@ -534,6 +527,7 @@ class CaptureService : Service() {
      * Foreground steps wait up to 2.4 s for the foreground package to change/match
      * before advancing; any failure, disconnect, lock, or Stop aborts cleanly. */
     private fun startWorkflow(plan: WorkflowPlan, service: ActwireAccessibilityService, done: () -> Unit): Boolean {
+        val timing = CommandTiming.current
         val activeSession = capture
         if (sequenceCancel != null) return false
         activeSession?.executingSequence = true
@@ -624,8 +618,9 @@ class CaptureService : Service() {
                     if (!live()) { finish("Plan stopped (${cursor.completed}/${plan.steps.size}); listener changed."); return }
                     val nowPkg = service.foregroundPackage()
                     if (cursor.matchesForeground(nowPkg)) {
+                        timing?.verified()
                         cursor.advance()
-                        main.postDelayed({ advance() }, 250L)
+                        main.postDelayed({ CommandTiming.during(timing) { advance() } }, 250L)
                     } else if (SystemClock.elapsedRealtime() >= deadline) {
                         finish("Plan stopped ($stepNum/${plan.steps.size}); expected screen did not open.")
                     } else {
@@ -637,17 +632,18 @@ class CaptureService : Service() {
             } else {
                 cursor.advance()
                 reportProposal("Step $stepNum/${plan.steps.size}: ${step.label()}…")
-                main.postDelayed({ advance() }, 450L)
+                main.postDelayed({ CommandTiming.during(timing) { advance() } }, 450L)
             }
         }
         Diagnostics.record(this, "Workflow started • ${plan.steps.size} step(s)")
-        main.post { advance() }
+        main.post { CommandTiming.during(timing) { advance() } }
         return true
     }
 
     /** A whole, exact local plan is validated before its first action. Every
      * step re-resolves the same fixture and waits for its real receipt. */
     private fun startSequence(steps: List<String>, service: ActwireAccessibilityService, done: () -> Unit): Boolean {
+        val timing = CommandTiming.current
         val session = capture ?: return false
         val fixture = activeFixture ?: return false
         val token = fixture.token
@@ -675,7 +671,7 @@ class CaptureService : Service() {
         sequenceCancel = { finish("Sequence cancelled (${receipts.completed}/${steps.size}).") }
         fun safely(action: () -> Unit) {
             if (finished) return
-            try { action() }
+            try { CommandTiming.during(timing, action) }
             catch (_: Exception) { finish("Sequence stopped (${receipts.completed}/${steps.size}); outcome unverified.") }
         }
         fun advance() {
@@ -697,6 +693,7 @@ class CaptureService : Service() {
                 val actual = fixture.receiptState()
                 when (receipts.observe(actual)) {
                     SequenceReceipts.Observation.ADVANCED -> {
+                        timing?.verified()
                         reportProposal("Sequence ${receipts.completed}/${steps.size}: ${actual.last}")
                         main.postDelayed({ safely { advance() } }, 160L)
                     }
@@ -719,6 +716,7 @@ class CaptureService : Service() {
      * during the short settle interval and then resume the existing listener.
      * The Stop button still cancels; never replay a phrase on a new screen. */
     private fun runRoute(done: () -> Unit, afterSettle: (() -> Unit)? = null, action: () -> String): Boolean {
+        val timing = CommandTiming.current
         val session = capture ?: return false
         session.executingSequence = true
         var finished = false
@@ -733,7 +731,7 @@ class CaptureService : Service() {
         catch (_: Exception) { reportProposal("Android action unavailable; outcome unverified.") }
         main.postDelayed({
             if (!finished && capture === session && session.isRunning() && !shuttingDown) {
-                try { afterSettle?.invoke() } catch (_: Exception) { reportProposal("Outcome not verified.") }
+                try { CommandTiming.during(timing) { afterSettle?.invoke() } } catch (_: Exception) { reportProposal("Outcome not verified.") }
             }
             finish()
         }, 450L)
@@ -838,8 +836,9 @@ class CaptureService : Service() {
             var accepted = false
             return runRoute(done, afterSettle = {
                 if (accepted) {
-                    reportProposal(if (service.stillCurrent(navigation.before)) "Returned to previous navigation controls."
-                        else "Back requested; previous screen not verified.")
+                    val returned = service.stillCurrent(navigation.before)
+                    if (returned) CommandTiming.current?.verified()
+                    reportProposal(if (returned) "Returned to previous navigation controls." else "Back requested; previous screen not verified.")
                 }
             }) {
                 val result = service.goBack()
@@ -1092,7 +1091,6 @@ class CaptureService : Service() {
     private fun scanVisual(service: ActwireAccessibilityService, command: String?, done: () -> Unit): Boolean {
         if (!VisualOcrSettings.enabled(this)) { reportProposal("Screen OCR is off. Hold ruby to enable it in settings."); return true }
         val session = capture ?: return false
-        if (android.os.Build.VERSION.SDK_INT < 34) { reportProposal("Screen OCR requires Android 14 or later."); return true }
         reportProposal(if (command == null) "Scanning screen · OCR" else "No accessibility match · scanning screen with OCR", 8000L)
         val request = OcrRequest()
         ocrRequest = request
@@ -1314,7 +1312,12 @@ class CaptureService : Service() {
         ListenerStartup.stopped()
         super.onDestroy()
     }
-    private inner class Capture(private val epoch: Long, private val deadline: Long, private val attempt: Int) : Runnable {
+    private class AudioFrame {
+        val pcm = ShortArray(512)
+        var readAt = 0L
+    }
+
+    private inner class Capture(private val epoch: Long, private val deadline: Long, private val attempt: Int, private val tap: Long) : Runnable {
         private val began = SystemClock.elapsedRealtime()
         private fun event(detail: String) {
             Diagnostics.record(this@CaptureService, "Capture $epoch +${SystemClock.elapsedRealtime() - began}ms • $detail")
@@ -1330,11 +1333,18 @@ class CaptureService : Service() {
         @Volatile private var asrReady = false
         private val initialized = CountDownLatch(1)
         // Limit inference backlog to about 2 seconds; fail rather than replay stale audio.
-        private val queue = ArrayBlockingQueue<ShortArray>(64)
+        private val queue = ArrayBlockingQueue<AudioFrame>(64)
+        // The producer and consumer can each own one extra frame.
+        private val available = ArrayBlockingQueue<AudioFrame>(66).apply { repeat(66) { add(AudioFrame()) } }
+        private fun recycle(frame: AudioFrame) {
+            frame.pcm.fill(0)
+            frame.readAt = 0L
+            available.add(frame)
+        }
         private val gate = UtteranceGate()
         private val bufferLock = Any()
         private val bufferGate = SpeechBufferGate()
-        private fun drainAudio() { while (true) { (queue.poll() ?: break).fill(0) } }
+        private fun drainAudio() { while (true) { recycle(queue.poll() ?: break) } }
         private fun acceptingAudio() = synchronized(bufferLock) { bufferGate.accepting() }
         private fun overflowed() = synchronized(bufferLock) { bufferGate.mode == SpeechBufferGate.Mode.OVERFLOW }
         private fun stopBuffer() = synchronized(bufferLock) { bufferGate.stop(); drainAudio() }
@@ -1373,37 +1383,33 @@ class CaptureService : Service() {
                 var desk = 0L
                 var vad = 0L
                 var entered = false
-                val out = ByteArray(128 * 1024)
-                var assembler = Transcript()
-                val endpoint = Endpoint()
-                val rearm = QuietRearm()
-                val pre = java.util.ArrayDeque<ShortArray>()
-                val chunk = ShortArray(512 * 8)
-                var used = 0
+                val out = ByteArray(16 * 1024)
                 var speechId = 0L
-                fun clearPre() { while (pre.isNotEmpty()) pre.removeFirst().fill(0) }
-                fun resetSpeech() {
-                    assembler = Transcript()
-                    chunk.fill(0); used = 0
-                    check(Native.asrBegin(desk)) { "Cannot reset ASR" }
-                }
+                var lastVoice = 0L
+                var rearmStarted: Long? = null
                 try {
                     if (cancelled) return
+                    val initStarted = System.nanoTime()
                     entered = Native.asrThreadEnter()
                     check(entered) { "Cannot initialize local ASR runtime" }
-                    desk = LocalAsr.open(this@CaptureService)
+                    val modelStart = System.nanoTime()
+                    val model = LocalAsr.open(this@CaptureService)
+                    desk = model.handle
+                    val modelUs = (System.nanoTime() - modelStart) / 1000
                     if (cancelled) return
                     vad = Native.vadOpen(desk)
                     check(vad != 0L) { "Cannot initialize neural VAD" }
                     check(Native.asrBegin(desk)) { "Cannot initialize local ASR" }
+                    val initUs = (System.nanoTime() - initStarted) / 1000
                     asrReady = true
                     initialized.countDown()
+                    event("us init=$initUs model=$modelUs cached=${if (model.cached) 1 else 0} dotprod=${if (Native.asrDotprod()) 1 else 0}")
                     while (!discard && !cancelled) {
                         if (overflowed()) {
+                            rearmStarted = null
                             synchronized(bufferLock) { drainAudio() }
-                            resetSpeech(); clearPre(); endpoint.reset()
-                            check(Native.vadReset(vad)) { "Cannot reset neural VAD" }
-                            rearm.requireSilence()
+                            check(Native.asrBegin(desk)) { "Cannot reset ASR" }
+                            check(Native.streamReset(vad, true)) { "Cannot reset neural VAD" }
                             val count = synchronized(bufferLock) { bufferGate.resume() }
                             if (count != null) {
                                 event("Audio backpressure recovered • dropped=$count")
@@ -1411,46 +1417,41 @@ class CaptureService : Service() {
                             }
                             continue
                         }
-                        val audio = queue.poll(100, TimeUnit.MILLISECONDS)
-                        if (audio == null) {
+                        val frame = queue.poll(100, TimeUnit.MILLISECONDS)
+                        if (frame == null) {
                             if (captureDone) break
                             continue
                         }
+                        val audio = frame.pcm
                         try {
                             if (!acceptingAudio()) continue
-                            val probability = Native.vadProbability(vad, audio)
-                            check(probability in 0..1000) { "Cannot read neural VAD probability" }
-                            if (!rearm.frame(probability)) {
-                                if (!rearm.waiting) publish("Ready · speak now")
-                                continue
-                            }
-                            val event = endpoint.frame(probability)
-                            if (event == Endpoint.Event.IDLE || event == Endpoint.Event.START) {
-                                pre.addLast(audio.copyOf())
-                                if (pre.size > 8) pre.removeFirst().fill(0)
-                                if (event == Endpoint.Event.IDLE) continue
-                                while (pre.isNotEmpty()) {
-                                    val f = pre.removeFirst()
-                                    f.copyInto(chunk, used); used += f.size; f.fill(0)
+                            val status = Native.streamFrame(vad, audio)
+                            val code = SpeechFrame.event(status)
+                            if (status and SpeechFrame.VOICED != 0) lastVoice = frame.readAt
+                            val ending = code == SpeechFrame.END
+                            val endpointAt = if (ending) System.nanoTime() else 0L
+                            when (code) {
+                                SpeechFrame.READY -> {
+                                    rearmStarted?.let { event("id=$speechId us rearm=${(System.nanoTime() - it) / 1000}") }
+                                    rearmStarted = null
+                                    publish("Ready · speak now")
                                 }
-                                publish("Hearing speech…")
-                            } else if (event == Endpoint.Event.TOO_LONG) {
-                                resetSpeech()
-                                publish("Phrase too long. Pause and try a short command.")
-                                continue
-                            } else if (event == Endpoint.Event.DRAIN) continue
-                            else { audio.copyInto(chunk, used); used += audio.size }
-                            val ending = event == Endpoint.Event.END
-                            if (!ending && used < chunk.size) continue
-                            val count = Native.asrHear(desk, chunk, used, if (ending) 2 else 1, out)
-                            assembler.update(out, count)
-                            chunk.fill(0); used = 0; out.fill(0)
+                                SpeechFrame.START -> publish("Hearing speech…")
+                                SpeechFrame.TOO_LONG -> {
+                                    check(Native.asrBegin(desk)) { "Cannot reset ASR" }
+                                    publish("Phrase too long. Pause and try a short command.")
+                                }
+                            }
+                            if (status and SpeechFrame.DECODE == 0) continue
+                            val count = Native.streamRead(desk, vad, out)
+                            check(count in 0..out.size) { "ASR returned no transcript packet" }
+                            val result = String(out, 0, count, Charsets.UTF_8)
+                            out.fill(0, 0, count)
                             if (!ending) {
-                                publish(assembler.text(false))
+                                publish(result)
                                 continue
                             }
-                            // Only committed words after a successful final call can dispatch.
-                            val result = assembler.text(true)
+                            val finalAt = System.nanoTime()
                             // Freeze the producer BEFORE queuing main-thread work.
                             // A full queue during inference invalidates this phrase.
                             val decisionStarted = synchronized(bufferLock) {
@@ -1459,6 +1460,9 @@ class CaptureService : Service() {
                             }
                             if (!decisionStarted) continue
                             val id = ++speechId
+                            val timing = CommandTiming(lastVoice)
+                            val endpointUs = (endpointAt - lastVoice) / 1000
+                            val finalUs = (finalAt - endpointAt) / 1000
                             val consumed = CountDownLatch(1)
                             val ticket = DecisionTicket()
                             val decisionAt = SystemClock.elapsedRealtime()
@@ -1467,7 +1471,10 @@ class CaptureService : Service() {
                                     if (capture === this && handle != 0L && !discard && !cancelled && ticket.claim() && gate.accept(id)) {
                                         transcript = "Working · pause"
                                         update(lastLevel)
-                                        if (result.isNotBlank() && !dispatchFinal(result) { consumed.countDown() }) requestStop()
+                                        val keep = result.isBlank() || CommandTiming.during(timing) {
+                                            dispatchFinal(result) { consumed.countDown() }
+                                        }
+                                        if (!keep) requestStop()
                                         else if (sequenceCancel == null && !cancelled) {
                                             transcript = result
                                             update(lastLevel)
@@ -1483,18 +1490,25 @@ class CaptureService : Service() {
                                     consumed.countDown()
                                 }
                             }
+                            val decisionEnd = System.nanoTime()
+                            main.post {
+                                event("id=$id us endpoint=$endpointUs final=$finalUs decision=${(decisionEnd - finalAt) / 1000}")
+                                event("id=$id ${timing.summary()}")
+                            }
                             if (cancelled) { ticket.expire(); break }
                             synchronized(bufferLock) { drainAudio() }
-                            resetSpeech(); clearPre(); endpoint.reset()
-                            check(Native.vadReset(vad)) { "Cannot reset neural VAD" }
+                            check(Native.asrBegin(desk)) { "Cannot reset ASR" }
                             executingSequence = false
-                            val dropped = synchronized(bufferLock) { bufferGate.resume() }
-                            if (dropped != null && dropped > 0) {
-                                rearm.requireSilence()
+                            val dropped = synchronized(bufferLock) { bufferGate.resume() } ?: break
+                            check(Native.streamReset(vad, dropped > 0)) { "Cannot reset neural VAD" }
+                            if (dropped > 0) {
+                                rearmStarted = decisionEnd
                                 event("Decision audio discarded • dropped=$dropped")
                                 publish("Working done · wait for quiet")
+                            } else {
+                                event("id=$id us rearm=${(System.nanoTime() - decisionEnd) / 1000}")
                             }
-                        } finally { audio.fill(0); out.fill(0) }
+                        } finally { recycle(frame) }
                     }
                 } catch (e: Exception) {
                     asrFailed = !discard
@@ -1511,8 +1525,8 @@ class CaptureService : Service() {
                         try { if (desk != 0L) Native.asrClose(desk) }
                         finally { if (entered) Native.asrThreadLeave() }
                     }
-                    clearPre(); chunk.fill(0); out.fill(0)
-                    while (true) { (queue.poll() ?: break).fill(0) }
+                    out.fill(0)
+                    drainAudio()
                 }
             }
         }
@@ -1521,7 +1535,7 @@ class CaptureService : Service() {
             var success = false
             var failure = false
             val pcm = ShortArray(512)
-            val chunk = ShortArray(512)
+            var input = available.remove()
             var used = 0
             var bufferGeneration = 0L
             val asrThread = Thread(::runAsr, "actwire-asr")
@@ -1548,6 +1562,7 @@ class CaptureService : Service() {
                 var last = 0L
                 while (!cancelled && SystemClock.elapsedRealtime() < deadline) {
                     val read = active.read(pcm, 0, pcm.size, AudioRecord.READ_NON_BLOCKING)
+                    val readAt = System.nanoTime()
                     if (read < 0) {
                         if (cancelled) break
                         event("AudioRecord.read returned $read")
@@ -1559,7 +1574,7 @@ class CaptureService : Service() {
                         continue
                     }
                     lastRead = SystemClock.elapsedRealtime()
-                    if (Build.VERSION.SDK_INT >= 29 && lastRead >= nextStatus) {
+                    if (lastRead >= nextStatus) {
                         nextStatus = lastRead + 2_000L
                         // A silenced recorder can still return successful reads.
                         val muted = try { active.activeRecordingConfiguration?.isClientSilenced }
@@ -1571,7 +1586,7 @@ class CaptureService : Service() {
                     }
                     if (!success) {
                         success = true
-                        event("Receiving audio")
+                        event("Receiving audio • us tapToPcm=${(readAt - tap) / 1000}")
                         main.post {
                             if (capture === this && handle != 0L && !screenSuspended && screenAccessible() && isRunning() && Native.started(handle, epoch)) {
                                 media.listening()
@@ -1585,6 +1600,7 @@ class CaptureService : Service() {
                         val level = Native.peak(pcm, read)
                         main.post { if (capture === this && handle != 0L) update(level) }
                     }
+                    var chunk = input.pcm
                     val generation = synchronized(bufferLock) { bufferGate.generation }
                     if (generation != bufferGeneration) {
                         chunk.fill(0); used = 0; bufferGeneration = generation
@@ -1600,15 +1616,18 @@ class CaptureService : Service() {
                         at += n
                         used += n
                         if (used == chunk.size) {
-                            val audio = chunk.copyOf()
+                            input.readAt = readAt
                             synchronized(bufferLock) {
                                 if (!bufferGate.accepting() || bufferGate.generation != bufferGeneration) {
                                     bufferGate.discard()
-                                    audio.fill(0)
-                                } else if (!queue.offer(audio)) {
+                                    chunk.fill(0)
+                                } else if (!queue.offer(input)) {
                                     bufferGate.overflow(queue.size)
                                     drainAudio()
-                                    audio.fill(0)
+                                    chunk.fill(0)
+                                } else {
+                                    input = available.remove()
+                                    chunk = input.pcm
                                 }
                             }
                             used = 0
@@ -1634,7 +1653,7 @@ class CaptureService : Service() {
                     record = null
                 }
                 pcm.fill(0)
-                chunk.fill(0)
+                recycle(input)
                 discard = true
                 cancelled = true
                 stopBuffer()
@@ -1652,7 +1671,7 @@ class CaptureService : Service() {
                 captureDone = true
                 // Never wait for model inference on the UI thread. A disabled service drops results.
                 asrThread.join()
-                while (true) { (queue.poll() ?: break).fill(0) }
+                drainAudio()
                 val failed = asrFailed || failure
                 if (!failed) event(if (SystemClock.elapsedRealtime() >= deadline) "Time limit reached" else "Stopped")
                 main.post {
@@ -1662,7 +1681,7 @@ class CaptureService : Service() {
                     capture = null
                     if (failed && !stopRequested && pending == null && pendingVisual == null && attempt < 2 &&
                         SystemClock.elapsedRealtime() < deadline && !shuttingDown && !screenSuspended && screenAccessible()) {
-                        startCapture(deadline, attempt + 1)
+                        startCapture(deadline, attempt + 1, tap)
                         return@post
                     }
                     media.end()

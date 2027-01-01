@@ -29,8 +29,10 @@ internal object MediaCommands {
         val manager = context.getSystemService(AudioManager::class.java) ?: return "Media control unavailable."
         return try {
             val now = SystemClock.uptimeMillis()
-            manager.dispatchMediaKeyEvent(KeyEvent(now,now,KeyEvent.ACTION_DOWN,command.key,0))
-            manager.dispatchMediaKeyEvent(KeyEvent(now,SystemClock.uptimeMillis(),KeyEvent.ACTION_UP,command.key,0))
+            CommandTiming.request {
+                manager.dispatchMediaKeyEvent(KeyEvent(now,now,KeyEvent.ACTION_DOWN,command.key,0))
+                manager.dispatchMediaKeyEvent(KeyEvent(now,SystemClock.uptimeMillis(),KeyEvent.ACTION_UP,command.key,0))
+            }
             Diagnostics.record(context,"Media control dispatched • ${command.name}")
             "${command.label} requested. Playback outcome not verified."
         } catch (_: RuntimeException) {
