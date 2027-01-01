@@ -157,7 +157,11 @@ fn parse_maps_search_target(clause: str, maps_context: bool) -> str {
 
 fn workflow_clause_step(raw: str, maps_context: bool) -> str {
     let clause = normalize_label(raw)
-    if clause.len() == 0 || workflow_has_blocked(clause) { return "" }
+    if clause.len() == 0 { return "" }
+    // Exact safe media stop is distinct from stop listening, cancel or stop a workflow.
+    let exact_media = parse_media_step(clause)
+    if exact_media == "pause" { return workflow_step("media", "pause", "safe", "dispatched") }
+    if workflow_has_blocked(clause) { return "" }
     if clause == "go home" || clause == "home" {
         return workflow_step("home", "", "safe", "dispatched")
     }
@@ -206,12 +210,8 @@ fn workflow_clause_step(raw: str, maps_context: bool) -> str {
     if place.len() > 0 {
         return workflow_step("maps", place, "safe", "foreground")
     }
-    if clause.starts_with("search for ") && clause.len() > 11 {
-        let q = normalize_label(clause[11..clause.len()].clone())
-        if workflow_safe_arg(q) {
-            return workflow_step("tap", "search", "safe", "dispatched")
-        }
-    }
+    // A non-Maps search with a query needs a separate verified focus+dictation
+    // contract. Never silently discard the query and claim a search occurred.
     if clause == "search" {
         return workflow_step("tap", "search", "safe", "dispatched")
     }
@@ -371,7 +371,7 @@ pub fn workflow_packet(transcript: [u8], mut out: [u8]) -> u32 {
     for i in 0..(steps.len() - 1) {
         if steps[i].starts_with("step\tshow\t") { return 0u32 }
     }
-    // Never chain two identical navigation-free media toggles blindly, or open after maps without review.
+    // Preserve explicit steps; the host must wait for an observed postcondition before chaining.
     let mode = if needs_review { "review" } else { "auto" }
     let summary = titles[0].clone()
     for i in 1..titles.len() {

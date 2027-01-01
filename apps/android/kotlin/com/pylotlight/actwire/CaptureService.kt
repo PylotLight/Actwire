@@ -582,44 +582,51 @@ class CaptureService : Service() {
                 null
             }
         }
-        fun advanceWithOutcome(step: WorkflowStep, stepNum: Int, beforePkg: String?, expectedPkg: String?, outcome: String, nextStep: () -> Unit) {
+        fun advanceWithOutcome(step: WorkflowStep, stepNum: Int, expectedPkg: String?, outcome: String,
+                               receipt: WorkflowReceipt, nextStep: () -> Unit) {
             if (finished) return
-            val rejected = outcome.startsWith("Android rejected") || outcome.startsWith("Android couldn't") ||
-                outcome.startsWith("No installed") || outcome.startsWith("App changed") ||
-                outcome.startsWith("Device locked") || outcome.startsWith("Screen unavailable") ||
-                outcome.startsWith("Protected screen") || outcome.startsWith("Media control unavailable") ||
-                outcome.startsWith("Destination unavailable") || outcome.startsWith("Protected destination") ||
-                outcome.startsWith("No unique") || outcome.startsWith("No eligible")
-            if (rejected) { finish("Plan stopped ($stepNum/${plan.steps.size}): $outcome"); return }
-            Diagnostics.record(this, "Workflow step $stepNum/${plan.steps.size} • ${step.kind.name}")
-            if (cursor.completed + 1 >= plan.steps.size) {
+            if (!live()) { finish("Plan stopped (${cursor.completed}/${plan.steps.size}); listener changed."); return }
+            Diagnostics.record(this, "Workflow step $stepNum/${plan.steps.size} • ${step.kind.name} • ${receipt.name}")
+            if (receipt == WorkflowReceipt.REJECTED) {
+                finish("Plan stopped ($stepNum/${plan.steps.size}): $outcome"); return
+            }
+            val terminal = cursor.completed + 1 >= plan.steps.size
+            fun settled() {
+                if (finished || !live()) { finish("Plan stopped; listener changed."); return }
                 cursor.advance()
-                finish(if (plan.steps.size == 1) outcome else "$outcome (${cursor.completed}/${plan.steps.size} steps)")
+                if (terminal) finish(if (plan.steps.size == 1) outcome else "$outcome (${cursor.completed}/${plan.steps.size} steps)")
+                else main.postDelayed({
+                    if (expectedPkg != null && service.foregroundPackage() != expectedPkg)
+                        finish("Plan stopped; foreground changed. Say the remaining command again.")
+                    else CommandTiming.during(timing) { nextStep() }
+                }, 100L)
+            }
+            // Opening a maps app is not proof that a search or route was applied.
+            if (!terminal && step.kind in setOf(WorkflowKind.MAPS, WorkflowKind.NAVIGATE, WorkflowKind.PLAY_QUERY)) {
+                finish("Step $stepNum requested; outcome unknown. Plan paused. Say the remaining command again.")
                 return
             }
-            if (step.verify == WorkflowVerify.FOREGROUND) {
-                cursor.expectForeground(beforePkg, expectedPkg)
+            // A known destination package can be observed even on the final step.
+            // A different arbitrary foreground app is never a receipt.
+            if (expectedPkg != null) {
+                cursor.expectForeground(expectedPkg)
                 val deadline = SystemClock.elapsedRealtime() + 2_400L
                 fun awaitForeground() {
                     if (finished) return
-                    if (!live()) { finish("Plan stopped (${cursor.completed}/${plan.steps.size}); listener changed."); return }
-                    val nowPkg = service.foregroundPackage()
-                    if (cursor.matchesForeground(nowPkg)) {
+                    if (!live()) { finish("Plan stopped; listener changed."); return }
+                    if (cursor.matchesForeground(service.foregroundPackage())) {
                         timing?.verified()
-                        cursor.advance()
-                        main.postDelayed({ CommandTiming.during(timing) { nextStep() } }, 250L)
+                        settled()
                     } else if (SystemClock.elapsedRealtime() >= deadline) {
-                        finish("Plan stopped ($stepNum/${plan.steps.size}); expected screen did not open.")
-                    } else {
-                        main.postDelayed({ awaitForeground() }, 120L)
-                    }
+                        finish("Plan stopped ($stepNum/${plan.steps.size}); expected app not observed. Request may have succeeded.")
+                    } else main.postDelayed({ awaitForeground() }, 100L)
                 }
                 reportProposal("Step $stepNum/${plan.steps.size}: ${step.label()}…")
-                main.postDelayed({ awaitForeground() }, 250L)
+                main.postDelayed({ awaitForeground() }, 100L)
+            } else if (receipt == WorkflowReceipt.OBSERVED || terminal) {
+                settled()
             } else {
-                cursor.advance()
-                reportProposal("Step $stepNum/${plan.steps.size}: ${step.label()}…")
-                main.postDelayed({ CommandTiming.during(timing) { nextStep() } }, 450L)
+                finish("Step $stepNum requested; outcome unknown. Plan paused. Say the remaining command again.")
             }
         }
         fun isMapsPkg(pkg: String?): Boolean {
@@ -632,38 +639,17 @@ class CaptureService : Service() {
             val step = cursor.current()
             if (step == null) { finish("Plan complete: ${cursor.completed}/${plan.steps.size} steps requested.", CueEvent.ACKNOWLEDGE); return }
             val stepNum = cursor.completed + 1
-            val beforePkg = if (step.verify == WorkflowVerify.FOREGROUND) service.foregroundPackage() else null
             var expectedPkg: String? = null
             val outcome = try {
                 when (step.kind) {
                     WorkflowKind.OPEN -> {
-                        val nextKind = plan.steps.getOrNull(cursor.completed + 1)?.kind
                         val appRank = service.appMatches(step.arg)
                         val app = appRank.direct?.takeIf { NavigationPolicy.strongMatch(step.arg, it.first) }
-                        // If the next step is NAVIGATE or MAPS, we can proceed with Google Maps even if an alias like "maps" matched multiple map apps.
-                        if (app == null && (nextKind == WorkflowKind.NAVIGATE || nextKind == WorkflowKind.MAPS)) {
-                            val fallbackMaps = appRank.matches.firstOrNull { it.second.packageName == "com.google.android.apps.maps" }
-                                ?: appRank.matches.firstOrNull()
-                            if (fallbackMaps != null) {
-                                expectedPkg = fallbackMaps.second.packageName
-                                lastOpenedPackage = expectedPkg
-                                // Directly let the next NAVIGATE/MAPS intent launch the app without an extra cold open!
-                                cursor.advance()
-                                CommandTiming.during(timing) { advance() }
-                                return
-                            }
-                        }
                         if (app == null) {
                             finish("Plan stopped ($stepNum/${plan.steps.size}); app “${step.arg}” not uniquely matched."); return
                         }
                         expectedPkg = app.second.packageName
                         lastOpenedPackage = expectedPkg
-                        // When opening Maps immediately followed by Navigate/Search, skip the redundant launcher open so turn-by-turn starts in one step.
-                        if (nextKind == WorkflowKind.NAVIGATE || nextKind == WorkflowKind.MAPS) {
-                            cursor.advance()
-                            CommandTiming.during(timing) { advance() }
-                            return
-                        }
                         service.openApp(app)
                     }
                     WorkflowKind.MAPS -> {
@@ -676,7 +662,11 @@ class CaptureService : Service() {
                         expectedPkg = preferred
                         service.navigateMaps(step.arg, preferredPackage = preferred)
                     }
-                    WorkflowKind.HOME -> service.goHome()
+                    WorkflowKind.HOME -> {
+                        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                        expectedPkg = home.resolveActivity(packageManager)?.packageName?.takeUnless { it == "android" }
+                        service.goHome()
+                    }
                     WorkflowKind.BACK -> service.goBack()
                     WorkflowKind.SCROLL_DOWN -> service.scroll(true)
                     WorkflowKind.SCROLL_UP -> service.scroll(false)
@@ -689,18 +679,17 @@ class CaptureService : Service() {
                         val cmd = step.mediaCommand()
                         if (cmd == null) { finish("Plan stopped ($stepNum/${plan.steps.size}); invalid media action."); return }
                         if (cmd == MediaCommand.PLAY || cmd == MediaCommand.TOGGLE) media.end()
-                        MediaCommands.dispatchVerified(this, cmd, service) { mediaResult ->
+                        MediaCommands.dispatchVerified(this, cmd) { mediaResult ->
                             CommandTiming.during(timing) {
-                                advanceWithOutcome(step, stepNum, beforePkg, expectedPkg, mediaResult) { advance() }
+                                advanceWithOutcome(step, stepNum, expectedPkg, mediaResult.message, WorkflowReceipts.fromMedia(mediaResult)) { advance() }
                             }
                         }
                         return
                     }
                     WorkflowKind.SHOW -> {
                         val err = stepShowControls()
-                        cursor.advance()
                         if (err != null) finish(err)
-                        else finish("")
+                        else { cursor.advance(); finish("") }
                         return
                     }
                 }
@@ -708,7 +697,7 @@ class CaptureService : Service() {
                 finish("Plan stopped ($stepNum/${plan.steps.size}); step failed.")
                 return
             }
-            advanceWithOutcome(step, stepNum, beforePkg, expectedPkg, outcome) { advance() }
+            advanceWithOutcome(step, stepNum, expectedPkg, outcome, WorkflowReceipts.fromNative(step.kind, outcome)) { advance() }
         }
         Diagnostics.record(this, "Workflow started • ${plan.steps.size} step(s)")
         main.post { CommandTiming.during(timing) { advance() } }
@@ -967,9 +956,9 @@ class CaptureService : Service() {
                     sequenceDone()
                 }
                 sequenceCancel = { finishMedia() }
-                MediaCommands.dispatchVerified(this, mediaCommand, ActwireAccessibilityService.current) { result ->
+                MediaCommands.dispatchVerified(this, mediaCommand) { result ->
                     if (!finished && capture === session && session.isRunning() && !shuttingDown) {
-                        reportProposal(result)
+                        reportProposal(result.message)
                     }
                     finishMedia()
                 }
@@ -1035,7 +1024,7 @@ class CaptureService : Service() {
                 showVoiceSetup(setupState)
                 return false
             }
-            if (workflow.requiresReview && !ConfirmPolicy.shouldSkipWorkflow(ConfirmPreferences.skipConfirmations(this))) {
+            if (workflow.requiresReview) {
                 offerWorkflow(workflow)
                 return false
             }

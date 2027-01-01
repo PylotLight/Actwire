@@ -67,8 +67,15 @@ test "workflow rejects unsafe, negated, compound, dictation and fixture sequence
         "Open Maps then go home then scroll down then show controls",
         "Find a cafe nearby and call them",
         "Don't find a cafe nearby",
-        "I like coffee nearby"
+        "I like coffee nearby",
+        "Open Discord then search for Alice",
+        "Open Spotify then stop listening"
     ] {
         assert wf_test(prompt) == ""
     }
+}
+
+test "workflow accepts explicit playback stop but not listener stop" {
+    assert wf_test("Stop music then go home") ==
+        "workflow\tauto\tpause music, then go home\nstep\tmedia\tpause\tsafe\tdispatched\nstep\thome\t\tsafe\tdispatched"
 }

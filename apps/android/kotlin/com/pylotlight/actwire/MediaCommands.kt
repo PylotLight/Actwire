@@ -54,117 +54,76 @@ internal object MediaCommands {
         }
     }
 
-    /** Asynchronous dispatch with verification, PLAY_PAUSE fallback (many Android
-     * players ignore dedicated PLAY/PAUSE keycodes), and optional foreground
-     * accessibility button fallback when no media session responded. */
+    /** Dispatch once, then observe global audio activity. Android does not
+     * expose a per-player receipt here. Never send a toggle or click another
+     * target after a merely unverified key, which could reverse or repeat it.
+     * The delayed callback only observes state; stopping cannot cause another action. */
     fun dispatchVerified(
         context: Context,
         command: MediaCommand,
-        service: ActwireAccessibilityService? = null,
-        onResult: (String) -> Unit
+        onResult: (MediaReceipt) -> Unit
     ) {
         val manager = context.getSystemService(AudioManager::class.java)
-        if (manager == null) { onResult("Media control unavailable."); return }
+        if (manager == null) {
+            onResult(MediaReceipt(false, false, "Media control unavailable.")); return
+        }
+        val timing = CommandTiming.current
         val wasActive = manager.isMusicActive
         try {
             sendKey(manager, command.key)
             Diagnostics.record(context, "Media control dispatched • ${command.name} • wasActive=$wasActive")
         } catch (_: RuntimeException) {
             Diagnostics.record(context, "Media control failed • ${command.name}")
-            onResult("Android couldn't dispatch media control.")
-            return
+            onResult(MediaReceipt(false, false, "Android couldn't dispatch media control.")); return
         }
-        val needsCheck = command == MediaCommand.PLAY || command == MediaCommand.PAUSE || command == MediaCommand.TOGGLE
-        if (!needsCheck) {
-            // For NEXT/PREVIOUS, if nothing is active and a visible Next/Previous button exists, try it.
-            main.postDelayed({
-                if (!wasActive && service != null && service.clickMediaControl(command)) {
-                    Diagnostics.record(context, "Media button fallback clicked • ${command.name}")
-                    onResult("${command.label} button clicked.")
-                } else {
-                    onResult("${command.label} requested. Playback outcome not verified.")
-                }
-            }, 120L)
+        if (command == MediaCommand.NEXT || command == MediaCommand.PREVIOUS) {
+            onResult(MediaReceipt(true, false, "${command.label} requested. Track change not verified."))
             return
-        }
-        fun alreadyMatched(): Boolean = when (command) {
-            MediaCommand.PLAY -> manager.isMusicActive
-            MediaCommand.PAUSE -> !manager.isMusicActive
-            MediaCommand.TOGGLE -> manager.isMusicActive != wasActive
-            else -> false
         }
         main.postDelayed({
-            if (alreadyMatched()) {
-                CommandTiming.current?.verified()
-                val msg = when (command) {
-                    MediaCommand.PLAY -> "Playback started."
-                    MediaCommand.PAUSE -> "Playback paused."
-                    else -> if (manager.isMusicActive) "Playback started." else "Playback paused."
+            CommandTiming.during(timing) {
+                val active = try { manager.isMusicActive } catch (_: RuntimeException) { null }
+                val observed = active != null && when (command) {
+                    MediaCommand.PLAY -> active
+                    MediaCommand.PAUSE -> !active
+                    MediaCommand.TOGGLE -> active != wasActive
+                    else -> false
                 }
-                Diagnostics.record(context, "Media outcome verified • ${command.name}")
-                onResult(msg)
-                return@postDelayed
+                // This is a device audio-state observation, not proof of which
+                // player handled the key or which track is playing.
+                Diagnostics.record(context, "Media audio state • ${command.name} • observed=$observed")
+                val message = if (observed) {
+                    if (active == true) "Play requested; media audio active." else "Pause requested; media audio inactive."
+                } else "${command.label} requested. Playback outcome not verified."
+                onResult(MediaReceipt(true, observed, message))
             }
-            // Many music apps only handle KEYCODE_MEDIA_PLAY_PAUSE, not dedicated PLAY/PAUSE.
-            val canToggleFallback = (command == MediaCommand.PLAY && !manager.isMusicActive) ||
-                (command == MediaCommand.PAUSE && manager.isMusicActive)
-            if (canToggleFallback) {
-                try { sendKey(manager, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) } catch (_: RuntimeException) {}
-            }
-            main.postDelayed({
-                if (alreadyMatched()) {
-                    CommandTiming.current?.verified()
-                    val msg = if (command == MediaCommand.PLAY) "Playback started." else "Playback paused."
-                    Diagnostics.record(context, "Media outcome verified via play/pause fallback • ${command.name}")
-                    onResult(msg)
-                    return@postDelayed
-                }
-                if (service != null && service.clickMediaControl(command)) {
-                    Diagnostics.record(context, "Media button fallback clicked • ${command.name}")
-                    main.postDelayed({
-                        val msg = if (alreadyMatched()) {
-                            CommandTiming.current?.verified()
-                            if (command == MediaCommand.PLAY) "Playback started." else "Playback paused."
-                        } else "${command.label} button tapped."
-                        onResult(msg)
-                    }, 220L)
-                } else {
-                    onResult("${command.label} requested. No active player confirmed change.")
-                }
-            }, 220L)
-        }, 200L)
+        }, 350L)
     }
 
-    /** Launch a media search & play intent (Spotify, YouTube Music, Auxio, etc.).
-     * Falls back to unscoped handler and then PLAY media key if unavailable. */
+    /** Send a literal search-and-play request, scoped to an explicitly
+     * selected app when one exists. A missing handler is not a generic Play. */
     fun playQuery(context: Context, query: String, preferredPackage: String? = null): String {
         val clean = query.trim()
-        if (clean.isEmpty()) return dispatch(context, MediaCommand.PLAY)
+        if (clean.isEmpty()) return "Media search query unavailable."
         val pm = context.packageManager
         val intent = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).apply {
             putExtra(SearchManager.QUERY, clean)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             if (!preferredPackage.isNullOrBlank()) setPackage(preferredPackage)
         }
-        val scopedTarget = if (!preferredPackage.isNullOrBlank()) intent.resolveActivity(pm) else null
-        val launchIntent = when {
-            scopedTarget != null -> intent
-            else -> Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).apply {
-                putExtra(SearchManager.QUERY, clean)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-        }
-        if (launchIntent.resolveActivity(pm) == null) {
-            Diagnostics.record(context, "No MEDIA_PLAY_FROM_SEARCH handler; falling back to PLAY key")
-            return dispatch(context, MediaCommand.PLAY)
+        if (intent.resolveActivity(pm) == null) {
+            Diagnostics.record(context, "No matching MEDIA_PLAY_FROM_SEARCH handler")
+            return "Selected media app cannot play from search. Nothing requested."
         }
         return try {
-            CommandTiming.request { context.startActivity(launchIntent) }
-            Diagnostics.record(context, "Media play-from-search dispatched • pkg=${launchIntent.`package` ?: "system"}")
-            "Android accepted playing “$clean”."
+            CommandTiming.request { context.startActivity(intent) }
+            Diagnostics.record(context, "Media play-from-search dispatched")
+            "Android accepted media search request. Playback outcome not verified."
         } catch (_: RuntimeException) {
             Diagnostics.record(context, "Media play-from-search failed")
-            dispatch(context, MediaCommand.PLAY)
+            "Android couldn't open media search."
         }
     }
 }
+
+internal data class MediaReceipt(val requested: Boolean, val audioStateObserved: Boolean, val message: String)
