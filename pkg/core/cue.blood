@@ -1,0 +1,126 @@
+namespace actwire.core
+
+// Pure sound feedback policy: outcome classification, duration guards,
+// preview gating, and LRU sample cache eviction. Zero OS/SoundPool access.
+
+pub const CUE_NONE: u32 = 0
+pub const CUE_ACKNOWLEDGE: u32 = 1
+pub const CUE_ERROR: u32 = 2
+pub const CUE_CANCEL: u32 = 3
+
+pub const CUE_TAIL_GUARD_MS: i64 = 250
+pub const CUE_MAX_ACTIVATION_MS: i64 = 500
+pub const CUE_MAX_DECISION_MS: i64 = 1200
+pub const CUE_MAX_CLIP_MS: i64 = 3000
+
+pub fn cue_outcome(message: str) -> u32 {
+    if message.starts_with("Cancelled") ||
+       message.starts_with("Sequence cancelled") ||
+       message.starts_with("Plan cancelled") {
+        return CUE_CANCEL
+    }
+    if message.starts_with("Android accepted") ||
+       message.starts_with("Navigation tap dispatched.") ||
+       message.starts_with("Sequence complete:") ||
+       message.starts_with("Plan complete:") ||
+       message.starts_with("Playback started.") ||
+       message.starts_with("Playback paused.") ||
+       message.starts_with("Starting navigation") ||
+       message.starts_with("Tapped Home in Maps.") ||
+       message.ends_with("button clicked.") ||
+       message.ends_with("button tapped.") ||
+       message.starts_with("Returned to previous") ||
+       message.starts_with("Actwire insertion undone.") {
+        return CUE_ACKNOWLEDGE
+    }
+    if message.starts_with("No accessibility match · scanning") ||
+       message.starts_with("Scanning screen") ||
+       message.starts_with("Step ") ||
+       message.starts_with("Running ") {
+        return CUE_NONE
+    }
+    if message.ends_with("Nothing typed.") ||
+       message.ends_with("Nothing undone.") ||
+       message.starts_with("No matching") ||
+       message.starts_with("No eligible") ||
+       message.starts_with("No unique") ||
+       message.starts_with("No installed") ||
+       message.starts_with("No active player") ||
+       message.starts_with("No such control") ||
+       message.starts_with("No Telegram rows") ||
+       message.starts_with("No recent verified") ||
+       message.starts_with("No verified recent") ||
+       message.starts_with("Android rejected") ||
+       message.starts_with("Android couldn't") ||
+       message.starts_with("Android action unavailable") ||
+       message.starts_with("Screen changed") ||
+       message.starts_with("Choices changed") ||
+       message.starts_with("Screen unavailable") ||
+       message.starts_with("Protected screen") ||
+       message.starts_with("Destination unavailable") ||
+       message.starts_with("Protected destination") ||
+       message.starts_with("Proposal expired") ||
+       message.starts_with("Plan expired") ||
+       message.starts_with("Plan stopped") ||
+       message.starts_with("Plan unavailable") ||
+       message.starts_with("Visual target changed") ||
+       message.starts_with("Visual target is covered") ||
+       message.starts_with("Visual choice expired") ||
+       message.starts_with("Click request failed") ||
+       message.starts_with("Screen OCR unavailable") ||
+       message.starts_with("Screen OCR timed out") ||
+       message.starts_with("Speech recognition stopped") ||
+       message.starts_with("Audio capture stopped") ||
+       message.starts_with("Device locked") ||
+       message.starts_with("Try saying") ||
+       message.starts_with("Sequence stopped") ||
+       message.contains("No active player confirmed") ||
+       message.contains("Playback still active.") ||
+       message.starts_with("Media control unavailable") {
+        return CUE_ERROR
+    }
+    if message.ends_with("requested. Playback outcome not verified.") {
+        return CUE_ACKNOWLEDGE
+    }
+    CUE_NONE
+}
+
+pub fn cue_activation_allowed(duration_ms: i64) -> bool {
+    duration_ms >= 1 && duration_ms <= CUE_MAX_ACTIVATION_MS
+}
+
+pub fn cue_guarded_duration(duration_ms: i64, during_decision: bool) -> i64 {
+    if duration_ms < 1 || duration_ms > CUE_MAX_CLIP_MS { return 0 }
+    if during_decision && duration_ms > CUE_MAX_DECISION_MS { return 0 }
+    duration_ms + CUE_TAIL_GUARD_MS
+}
+
+// 0 = allowed, 1 = listening, 2 = volume_zero, 3 = missing_clip
+pub fn cue_preview_block(reserved: bool, volume: i32, known_clip: bool) -> u32 {
+    if reserved { 1u32 }
+    else if volume <= 0 { 2u32 }
+    else if !known_clip { 3u32 }
+    else { 0u32 }
+}
+
+pub fn cue_eligible(event_id: str, duration_ms: i64) -> bool {
+    if event_id == "listen_start" { return cue_activation_allowed(duration_ms) }
+    if event_id == "choice" || event_id == "acknowledge" || event_id == "error" || event_id == "cancel" {
+        return duration_ms >= 1 && duration_ms <= CUE_MAX_DECISION_MS
+    }
+    duration_ms >= 1 && duration_ms <= CUE_MAX_CLIP_MS
+}
+
+pub fn cue_evict(lru_packet: str, protected_packet: str, current: str) -> str {
+    let protected: Vec<str> = []
+    for p in protected_packet.split("\n") {
+        if p.len() > 0 { protected.push(p.clone()) }
+    }
+    for item in lru_packet.split("\n") {
+        if item.len() == 0 || item == current { continue }
+        let is_prot = false
+        for p in protected { if p == item { is_prot = true; break } }
+        if !is_prot { return item.clone() }
+    }
+    ""
+}

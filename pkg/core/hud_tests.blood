@@ -1,0 +1,32 @@
+namespace actwire.core
+
+test "hud sizing, dock clamping and inertial fling math" {
+    assert hud_layout_width(0u32, false) == 52
+    assert hud_layout_width(3u32, false) == 160
+    assert hud_layout_width(2u32, false) == 184
+    assert hud_layout_width(0u32, true) == 264
+    assert hud_dock_width(300, true, 160) == 300
+    assert hud_dock_width(500, true, 160) == 344
+    assert hud_is_ephemeral("Working · pause")
+    assert hud_normalize_brief("Ready · speak now") == "Speak now"
+    assert hud_normalize_brief("  hello   world  ") == "hello world"
+
+    assert dock_shift(0.5, -10000.0, 1040, 72) == 0.0
+    assert dock_shift(0.5, 10000.0, 1040, 72) == 1.0
+    assert dock_anchor(540.0, 20, 1040, 52) == 0.5
+
+    let state = [540.0f64, 980.0f64, 2400.0f64, -1200.0f64]
+    let steps: i32 = 0
+    let moving = true
+    while moving && steps < 200 {
+        moving = dock_fling_step(mut state, 46.0, 1034.0, 66.0, 1894.0, 1.0 / 60.0)
+        steps += 1
+    }
+    assert !moving && steps >= 10 && steps <= 120
+    assert state[0] >= 46.0 && state[0] <= 1034.0
+    assert state[1] >= 66.0 && state[1] <= 1894.0
+
+    let bounce = [50.0f64, 500.0f64, -1000.0f64, 0.0f64]
+    assert dock_fling_step(mut bounce, 46.0, 1034.0, 66.0, 1894.0, 1.0 / 60.0)
+    assert bounce[0] == 46.0 && bounce[2] > 0.0 && bounce[2] < 300.0
+}

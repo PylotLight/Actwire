@@ -19,7 +19,7 @@ internal data class HudLayout(val width: Int, val phase: Int, val brief: String)
     }
 
     fun dockWidth(available: Int, hasPanel: Boolean): Int =
-        minOf(available, if (hasPanel) PANEL_WIDTH else width)
+        Native.hudDockWidth(available, hasPanel, width)
 }
 
 internal class HudPresentation {
@@ -29,7 +29,7 @@ internal class HudPresentation {
     private var until = 0L
     fun update(phase: Int, transcript: String, now: Long): HudLayout {
         this.phase = phase
-        val ephemeral = transcript in setOf("Working · pause", "Working done · wait for quiet", "Ready · speak now", "Speech busy · wait for quiet")
+        val ephemeral = Native.callBool(14, transcript)
         val visible = if (phase != Native.LISTENING && ephemeral) "" else transcript
         if (visible != latest) {
             latest = visible
@@ -39,23 +39,12 @@ internal class HudPresentation {
     }
     fun layout(now: Long): HudLayout {
         val brief = if (now < until) summarize(latest) else ""
-        val width = when {
-            brief.isNotBlank() -> 264
-            phase == Native.IDLE -> HudLayout.IDLE_WIDTH
-            phase == Native.LISTENING || phase == Native.PREVIEW -> 160
-            else -> 184
-        }
+        val width = Native.hudLayoutWidth(phase, brief.isNotBlank())
         return HudLayout(width, phase, brief)
     }
     fun expiry(now: Long) = (until - now).coerceAtLeast(0L)
     private fun summarize(s: String): String {
-        // A single line below the status. Reserve room for wide glyphs.
-        val text = when (s) {
-            "Working done · wait for quiet" -> "Wait for quiet"
-            "Speech busy · wait for quiet" -> "Wait for quiet"
-            "Ready · speak now" -> "Speak now"
-            else -> s
-        }.trim().replace(Regex("\\s+"), " ")
+        val text = Native.callTx(7, s, 2048)
         val count = text.codePointCount(0, text.length)
         val start = text.offsetByCodePoints(0, (count - 16).coerceAtLeast(0))
         return (if (start > 0) "…" else "") + text.substring(start)

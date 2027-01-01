@@ -4,3 +4,88 @@ namespace actwire.core
 pub fn spoken(packet: [u16], mut scores: [u8]) -> u32 {
     spoken_rank(packet, mut scores)
 }
+
+@export("actwire_str_bool")
+pub fn host_str_bool(op: u32, a: [u8], b: [u8]) -> bool { policy_str_bool(op, a, b) }
+
+@export("actwire_str_u32")
+pub fn host_str_u32(op: u32, a: [u8]) -> u32 { policy_str_u32(op, a) }
+
+@export("actwire_str_tx")
+pub fn host_str_tx(op: u32, a: [u8], mut out: [u8]) -> u32 { policy_str_tx(op, a, mut out) }
+
+@export("actwire_nav_classify")
+pub fn host_nav_classify(packet: [u8], flags: u32) -> u32 { policy_nav_classify(packet, flags) }
+
+@export("actwire_page_count")
+pub fn host_page_count(total: u32) -> u32 { page_count(total) }
+
+@export("actwire_armed_transition")
+pub fn host_armed_transition(armed: bool, suspended: bool, accessible: bool) -> u32 {
+    armed_transition(armed, suspended, accessible)
+}
+
+@export("actwire_semantic_tap")
+pub fn host_semantic_tap(flags: u32, l1: i32, t1: i32, r1: i32, b1: i32, l2: i32, t2: i32, r2: i32, b2: i32) -> bool {
+    policy_semantic_tap(flags, l1, t1, r1, b1, l2, t2, r2, b2)
+}
+
+@export("actwire_bounds_contains")
+pub fn host_bounds_contains(l: i32, t: i32, r: i32, b: i32, x: i32, y: i32) -> bool {
+    bounds_contains(l, t, r, b, x, y)
+}
+
+@export("actwire_media_target")
+pub fn host_media_target(index: i32, min_v: i32, max_v: i32, muted: bool, percent: i32) -> i32 {
+    media_target_index(index, min_v, max_v, muted, percent)
+}
+
+@export("actwire_media_percent")
+pub fn host_media_percent(index: i32, min_v: i32, max_v: i32) -> i32 {
+    media_percent(index, min_v, max_v)
+}
+
+@export("actwire_cue_guarded_ms")
+pub fn host_cue_guarded_ms(duration_ms: i64, during_decision: bool) -> i64 {
+    cue_guarded_duration(duration_ms, during_decision)
+}
+
+@export("actwire_cue_preview_block")
+pub fn host_cue_preview_block(reserved: bool, volume: i32, known_clip: bool) -> u32 {
+    cue_preview_block(reserved, volume, known_clip)
+}
+
+@export("actwire_cue_eligible")
+pub fn host_cue_eligible(event_id: [u8], duration_ms: i64) -> bool {
+    policy_cue_eligible(event_id, duration_ms)
+}
+
+@export("actwire_hud_layout_width")
+pub fn host_hud_layout_width(phase: u32, has_brief: bool) -> i32 {
+    hud_layout_width(phase, has_brief)
+}
+
+@export("actwire_hud_dock_width")
+pub fn host_hud_dock_width(available: i32, has_panel: bool, width: i32) -> i32 {
+    hud_dock_width(available, has_panel, width)
+}
+
+@export("actwire_dock_shift")
+pub fn host_dock_shift(anchor: f64, delta: f64, extent: i32, size: i32) -> f64 {
+    dock_shift(anchor, delta, extent, size)
+}
+
+@export("actwire_dock_anchor")
+pub fn host_dock_anchor(center: f64, origin: i32, extent: i32, size: i32) -> f64 {
+    dock_anchor(center, origin, extent, size)
+}
+
+@export("actwire_dock_fling")
+pub fn host_dock_fling(mut state: [f64], min_x: f64, max_x: f64, min_y: f64, max_y: f64, dt: f64) -> bool {
+    dock_fling_step(mut state, min_x, max_x, min_y, max_y, dt)
+}
+
+@export("actwire_ocr_bounds_near")
+pub fn host_ocr_bounds_near(l1: i32, t1: i32, r1: i32, b1: i32, l2: i32, t2: i32, r2: i32, b2: i32) -> bool {
+    ocr_bounds_near(l1, t1, r1, b1, l2, t2, r2, b2)
+}

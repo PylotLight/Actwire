@@ -1,0 +1,67 @@
+namespace actwire.core
+
+test "everyday policy blocks protected packages, targets and sensitive fields" {
+    assert blocked_package("android")
+    assert blocked_package("com.android.settings")
+    assert blocked_package("com.android.systemui")
+    assert blocked_package("com.google.android.permissioncontroller")
+    assert blocked_package("com.paypal.android")
+    assert blocked_package("com.commbank")
+    assert blocked_package("com.google.android.apps.walletnfcrel")
+    assert !blocked_package("org.telegram.messenger")
+    assert !blocked_package("com.discord")
+    assert !blocked_package("com.google.android.apps.maps")
+    assert !blocked_package("com.spotify.music")
+
+    assert blocked_target("Delete account")
+    assert blocked_target("Pay now")
+    assert blocked_target("Allow")
+    assert !blocked_target("Search")
+    assert !blocked_target("Chats")
+    assert !blocked_target("Send")
+    assert !blocked_target("No thanks")
+
+    assert sensitive_field("One-time verification code")
+    assert sensitive_field("password")
+    assert sensitive_field("card_number")
+    assert sensitive_field("enter pin")
+    assert !sensitive_field("Type a message")
+    assert !sensitive_field("pinned chat")
+}
+
+test "navigation classification, strong match and confirm skip policy" {
+    assert classify_navigation("com.discord.phoenix", "Blood", "android.widget.ImageView", "", "", false, false, false, false, false) == NAV_ORDINARY
+    assert classify_navigation("com.discord.phoenix", "Blood", "android.widget.Switch", "", "", false, false, false, false, false) == NAV_NONE
+    assert classify_navigation("com.discord.phoenix", "Blood", "android.widget.ImageView", "com.discord:id/message_body", "", false, false, false, false, false) == NAV_NONE
+    assert classify_navigation("com.discord.phoenix", "No thanks", "android.widget.Button", "", "", false, false, false, false, false) == NAV_NONE
+    assert classify_navigation("com.discord.phoenix", "Chats", "com.example.TabView", "", "", false, false, false, false, false) == NAV_TAB
+    assert classify_navigation("com.discord.phoenix", "General", "android.widget.Button", "", "", false, true, true, true, false) == NAV_CHAT_ROW
+    assert strong_match("telegram", "Telegram")
+    assert strong_match("discord", "Discord - Talk & Hang Out")
+    assert !strong_match("d", "Discord")
+    assert confirm_should_skip(true, "com.google.android.gms", "No thanks")
+    assert !confirm_should_skip(false, "com.google.android.gms", "No thanks")
+    assert !confirm_should_skip(true, "com.android.settings", "Reset")
+    assert !confirm_should_skip(true, "com.discord", "Delete account")
+}
+
+test "number parsing, paging, armed transitions and semantic tap gates" {
+    assert choice_number("two.") == 2u32
+    assert choice_number("Select option two.") == 2u32
+    assert choice_number("the second one") == 2u32
+    assert choice_number("choose number two") == 2u32
+    assert choice_number("2!") == 2u32
+    assert choice_number("say two") == 0u32
+    assert page_count(47u32) == 5u32
+    assert page_count(0u32) == 0u32
+    assert armed_transition(false, false, false) == 0u32
+    assert armed_transition(true, false, false) == 1u32
+    assert armed_transition(true, true, false) == 0u32
+    assert armed_transition(true, true, true) == 2u32
+    assert semantic_tap_permitted(true, true, true, true, true, 20, 30, 180, 90, true, 20, 30, 180, 90, true, false)
+    assert !semantic_tap_permitted(true, true, true, true, true, 20, 30, 180, 90, true, 21, 30, 180, 90, true, false)
+    assert bounds_contains(20, 30, 180, 90, 100, 60)
+    assert !bounds_contains(20, 30, 180, 90, 180, 90)
+    assert combine_control_labels("Hello\nWorld\nHello") == "Hello · World"
+    assert combine_control_labels("a\nb\nc\nd") == ""
+}

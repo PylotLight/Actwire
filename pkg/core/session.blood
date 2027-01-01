@@ -1,0 +1,143 @@
+namespace actwire.core
+
+// Pure voice command parsing, media command parsing, compound detection,
+// text insertion math, and media volume attenuation policy. Zero OS access.
+
+pub const MEDIA_NONE: u32 = 0
+pub const MEDIA_PLAY: u32 = 1
+pub const MEDIA_PAUSE: u32 = 2
+pub const MEDIA_TOGGLE: u32 = 3
+pub const MEDIA_NEXT: u32 = 4
+pub const MEDIA_PREVIOUS: u32 = 5
+
+pub fn parse_media_command(raw: str) -> u32 {
+    let text = normalize_label(raw)
+    match text {
+        "play" => MEDIA_PLAY,
+        "play music" => MEDIA_PLAY,
+        "resume music" => MEDIA_PLAY,
+        "resume media" => MEDIA_PLAY,
+        "play media" => MEDIA_PLAY,
+        "play audio" => MEDIA_PLAY,
+        "resume" => MEDIA_PLAY,
+        "unpause" => MEDIA_PLAY,
+        "continue playing" => MEDIA_PLAY,
+        "start music" => MEDIA_PLAY,
+        "start playing" => MEDIA_PLAY,
+        "pause" => MEDIA_PAUSE,
+        "pause music" => MEDIA_PAUSE,
+        "pause media" => MEDIA_PAUSE,
+        "pause audio" => MEDIA_PAUSE,
+        "stop music" => MEDIA_PAUSE,
+        "stop media" => MEDIA_PAUSE,
+        "stop playing" => MEDIA_PAUSE,
+        "stop playback" => MEDIA_PAUSE,
+        "play pause" => MEDIA_TOGGLE,
+        "play/pause" => MEDIA_TOGGLE,
+        "toggle playback" => MEDIA_TOGGLE,
+        "toggle music" => MEDIA_TOGGLE,
+        "toggle media" => MEDIA_TOGGLE,
+        "skip track" => MEDIA_NEXT,
+        "next track" => MEDIA_NEXT,
+        "next song" => MEDIA_NEXT,
+        "skip song" => MEDIA_NEXT,
+        "skip music" => MEDIA_NEXT,
+        "skip this song" => MEDIA_NEXT,
+        "skip" => MEDIA_NEXT,
+        "previous track" => MEDIA_PREVIOUS,
+        "previous song" => MEDIA_PREVIOUS,
+        "last track" => MEDIA_PREVIOUS,
+        "last song" => MEDIA_PREVIOUS,
+        "prev track" => MEDIA_PREVIOUS,
+        _ => MEDIA_NONE
+    }
+}
+
+fn has_iso_control(text: str) -> bool {
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        if b < 32u8 || b == 127u8 { return true }
+    }
+    false
+}
+
+// Wire format:
+//   "stop"
+//   "back"
+//   "type\t<payload>"
+//   "click\t<command>"
+//   "unknown"
+pub fn parse_voice_command(raw: str) -> str {
+    let trimmed = raw.trim()
+    if trimmed.len() == 0 { return "unknown" }
+    let lowered = normalize_label(trimmed)
+    if lowered == "stop listening" { return "stop" }
+    if lowered == "go back" || lowered == "back" { return "back" }
+    let lc = lower_ascii(trimmed)
+    if lc.starts_with("type ") || lc.starts_with("say ") {
+        let prefix_len = if lc.starts_with("type ") { 5 } else { 4 }
+        let payload = trimmed[prefix_len..trimmed.len()].trim()
+        if payload.len() >= 1 && payload.len() <= 512 && !has_iso_control(payload) {
+            return "type\t${payload}"
+        }
+        return "unknown"
+    }
+    let aliases = ["select ", "choose ", "pick "]
+    for a in aliases {
+        if lc.starts_with(a) && trimmed.len() > a.len() {
+            let rest = trimmed[a.len()..trimmed.len()].clone()
+            return "click\tclick ${rest}"
+        }
+    }
+    let verbs = ["click ", "tap ", "press "]
+    for v in verbs {
+        if lc.starts_with(v) && trimmed.len() > v.len() {
+            return "click\t${trimmed}"
+        }
+    }
+    "unknown"
+}
+
+fn count_word_bounded(text: str, needle: str) -> u32 {
+    if needle.len() == 0 || text.len() < needle.len() { return 0u32 }
+    let count: u32 = 0
+    let limit = text.len() - needle.len() + 1
+    for i in 0..limit {
+        let left_ok = i == 0 || !is_word_char(text.byte(i - 1))
+        if !left_ok { continue }
+        let matched = true
+        for j in 0..needle.len() {
+            if text.byte(i + j) != needle.byte(j) { matched = false; break }
+        }
+        if !matched { continue }
+        let right_idx = i + needle.len()
+        if right_idx == text.len() || !is_word_char(text.byte(right_idx)) {
+            count += 1u32
+        }
+    }
+    count
+}
+
+pub fn looks_compound(raw: str) -> bool {
+    let text = normalize_label(raw)
+    if text.contains(",") || text.contains(";") { return true }
+    if has_any_word_bounded(text, ["then", "twice", "times"]) { return true }
+    let verbs = count_word_bounded(text, "click") + count_word_bounded(text, "tap") + count_word_bounded(text, "press")
+    verbs > 1u32
+}
+
+// MediaVolumePolicy (returns -1 if no attenuation should apply).
+pub fn media_target_index(index: i32, minimum: i32, maximum: i32, muted: bool, percent: i32) -> i32 {
+    if muted || minimum < 0 || maximum <= minimum || index < minimum || index > maximum {
+        return -1
+    }
+    let clamped = if percent < 0 { 0 } else if percent > 100 { 100 } else { percent }
+    let target = minimum + ((maximum - minimum) * clamped + 50) / 100
+    if target < index { target } else { -1 }
+}
+
+pub fn media_percent(index: i32, minimum: i32, maximum: i32) -> i32 {
+    if maximum <= minimum { return 0 }
+    let p = ((index - minimum) * 100 + (maximum - minimum) / 2) / (maximum - minimum)
+    if p < 0 { 0 } else if p > 100 { 100 } else { p }
+}

@@ -1,0 +1,29 @@
+namespace actwire.core
+
+test "cue outcome classification, duration guards and LRU eviction" {
+    assert cue_outcome("Android accepted the click request.") == CUE_ACKNOWLEDGE
+    assert cue_outcome("Playback started.") == CUE_ACKNOWLEDGE
+    assert cue_outcome("Starting navigation home.") == CUE_ACKNOWLEDGE
+    assert cue_outcome("Plan complete: 2/2 steps requested.") == CUE_ACKNOWLEDGE
+    assert cue_outcome("Next track requested. Playback outcome not verified.") == CUE_ACKNOWLEDGE
+    assert cue_outcome("Cancelled. Nothing clicked.") == CUE_CANCEL
+    assert cue_outcome("Plan cancelled (1/2).") == CUE_CANCEL
+    assert cue_outcome("Android rejected the click request.") == CUE_ERROR
+    assert cue_outcome("Plan stopped (1/2): failed.") == CUE_ERROR
+    assert cue_outcome("No eligible text field. Nothing typed.") == CUE_ERROR
+    assert cue_outcome("Listening stopped.") == CUE_NONE
+    assert cue_outcome("Step 1/2: Opening…") == CUE_NONE
+
+    assert cue_activation_allowed(180)
+    assert !cue_activation_allowed(501)
+    assert cue_guarded_duration(180, false) == 430
+    assert cue_guarded_duration(1500, true) == 0
+    assert cue_guarded_duration(1500, false) == 1750
+    assert cue_preview_block(false, 30, true) == 0u32
+    assert cue_preview_block(true, 30, true) == 1u32
+    assert cue_preview_block(false, 0, true) == 2u32
+    assert cue_preview_block(false, 30, false) == 3u32
+    assert !cue_eligible("listen_start", 600)
+    assert cue_eligible("menu_open", 900)
+    assert cue_evict("protected\nplaying\nold\nnew", "protected", "playing") == "old"
+}

@@ -13,6 +13,7 @@ Package {
             "actwire_goal_hint", "actwire_spoken",
             "JNI_OnLoad", "actwire_android_register", "blood_android_open", "blood_android_close", "blood_android_event", "blood_android_snapshot",
             "actwire_listener_open", "actwire_listener_close", "actwire_listener_request", "actwire_listener_started", "actwire_listener_stopped", "actwire_listener_complete", "actwire_listener_fail", "actwire_listener_cancel", "actwire_listener_phase", "actwire_pcm_peak", "actwire_decide", "actwire_rank", "actwire_plan", "actwire_workflow",
+            "actwire_str_bool", "actwire_str_u32", "actwire_str_tx", "actwire_nav_classify", "actwire_page_count", "actwire_armed_transition", "actwire_semantic_tap", "actwire_bounds_contains", "actwire_media_target", "actwire_media_percent", "actwire_cue_guarded_ms", "actwire_cue_preview_block", "actwire_cue_eligible", "actwire_hud_layout_width", "actwire_hud_dock_width", "actwire_dock_shift", "actwire_dock_anchor", "actwire_dock_fling", "actwire_ocr_bounds_near",
         ]
         common: Link {
             c_sources: [

@@ -96,11 +96,8 @@ internal object CueManifest {
  * eligibility is independent of category and search, and still enforced by
  * capture runtime guards even for previously stored preferences. */
 internal object CuePickerPolicy {
-    fun eligible(clip: CueClip,event: CueEvent?): Boolean = when(event) {
-        CueEvent.LISTEN_START -> CuePolicy.activationAllowed(clip.durationMs)
-        CueEvent.CHOICE,CueEvent.ACKNOWLEDGE,CueEvent.ERROR,CueEvent.CANCEL -> clip.durationMs<=CuePolicy.MAX_DECISION_CLIP_MS
-        else -> clip.durationMs in 1..CuePolicy.MAX_CLIP_MS
-    }
+    fun eligible(clip: CueClip, event: CueEvent?): Boolean =
+        Native.cueEligible((event?.id ?: "other").toByteArray(Charsets.UTF_8), clip.durationMs)
     private val hints=mapOf(
         CueEvent.UI_TAP to listOf("tap","click","button","tick","detent","snap","thock","keyboard","key"),
         CueEvent.MENU_OPEN to listOf("menu","transition","whoosh","swipe","motion","slide","sweep"),
@@ -130,7 +127,9 @@ internal object CuePickerPolicy {
  * current event sounds and any current/queued audition; previews evict older
  * inactive samples instead of loading the entire catalogue. */
 internal object CueCachePolicy {
-    const val MAX_SAMPLES=24
-    fun evict(lru:List<String>,protected:Set<String>,current:String?):String? =
-        lru.firstOrNull { it != current && it !in protected }
+    const val MAX_SAMPLES = 24
+    fun evict(lru: List<String>, protected: Set<String>, current: String?): String? {
+        val packet = "${lru.joinToString("\n")}\t${protected.joinToString("\n")}\t${current.orEmpty()}"
+        return Native.callTx(8, packet, 256).takeIf { it.isNotEmpty() }
+    }
 }

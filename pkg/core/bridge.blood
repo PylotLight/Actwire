@@ -1,0 +1,117 @@
+namespace actwire.core
+
+// Shared C-ABI dispatchers for pure core policies.
+// Reused verbatim by both Android (listener_native.blood) and JVM host tests.
+
+fn slice_to_str(bytes: [u8]) -> str {
+    (try std.text.from_utf8_slice(bytes)).ok() ?? ""
+}
+
+fn write_str(value: str, mut out: [u8]) -> u32 {
+    if value.len() == 0 || value.len() > out.len() { return 0u32 }
+    for i in 0..value.len() { out[i] = value.byte(i) }
+    value.len().to_u32()
+}
+
+pub fn policy_str_bool(op: u32, a_bytes: [u8], b_bytes: [u8]) -> bool {
+    if a_bytes.len() > 8192 || b_bytes.len() > 8192 { return false }
+    let a = slice_to_str(a_bytes)
+    let b = slice_to_str(b_bytes)
+    match op {
+        1u32 => blocked_package(a),
+        2u32 => blocked_target(a),
+        3u32 => sensitive_field(a),
+        4u32 => chat_app(a),
+        5u32 => {
+            let parts = b.split("\t")
+            if parts.len() != 2 { false } else { control_role(a, parts[0], parts[1]) }
+        },
+        6u32 => custom_composer(a, b),
+        7u32 => consequential(a),
+        8u32 => strong_match(a, b),
+        9u32 => {
+            let enabled = b_bytes.len() > 0 && b_bytes[0] != 0u8
+            let parts = a.split("\t")
+            if parts.len() != 2 { false } else { confirm_should_skip(enabled, parts[0], parts[1]) }
+        },
+        10u32 => looks_compound(a),
+        11u32 => telegram_supported(a),
+        12u32 => telegram_is_topic(a),
+        13u32 => ocr_is_secret(a),
+        14u32 => hud_is_ephemeral(a),
+        _ => false
+    }
+}
+
+pub fn policy_str_u32(op: u32, a_bytes: [u8]) -> u32 {
+    if a_bytes.len() > 8192 { return 0u32 }
+    let a = slice_to_str(a_bytes)
+    match op {
+        1u32 => choice_number(a),
+        2u32 => parse_number_word(a),
+        3u32 => parse_media_command(a),
+        4u32 => cue_outcome(a),
+        _ => 0u32
+    }
+}
+
+pub fn policy_str_tx(op: u32, a_bytes: [u8], mut out: [u8]) -> u32 {
+    if a_bytes.len() > 16384 { return 0u32 }
+    let a = slice_to_str(a_bytes)
+    let res = match op {
+        1u32 => strip_option_prefix(a),
+        2u32 => parse_voice_command(a),
+        3u32 => combine_control_labels(a),
+        4u32 => telegram_title(a),
+        5u32 => telegram_navigation_label(a),
+        6u32 => ocr_clean_label(a),
+        7u32 => hud_normalize_brief(a),
+        8u32 => {
+            let parts = a.split("\t")
+            if parts.len() != 3 { "" } else { cue_evict(parts[0], parts[1], parts[2]) }
+        },
+        _ => ""
+    }
+    write_str(res, mut out)
+}
+
+// packet: pkg\tlabel\tklass\tresourceId\tidentity
+// flags: bit0=checkable, bit1=longClickable, bit2=collectionItem, bit3=hasListAncestor, bit4=launcher
+pub fn policy_nav_classify(packet_bytes: [u8], flags: u32) -> u32 {
+    if packet_bytes.len() > 16384 { return NAV_NONE }
+    let packet = slice_to_str(packet_bytes)
+    let parts = packet.split("\t")
+    if parts.len() != 5 { return NAV_NONE }
+    classify_navigation(
+        parts[0], parts[1], parts[2], parts[3], parts[4],
+        (flags & 1u32) != 0u32,
+        (flags & 2u32) != 0u32,
+        (flags & 4u32) != 0u32,
+        (flags & 8u32) != 0u32,
+        (flags & 16u32) != 0u32
+    )
+}
+
+pub fn policy_semantic_tap(
+    flags: u32,
+    l1: i32, t1: i32, r1: i32, b1: i32,
+    l2: i32, t2: i32, r2: i32, b2: i32
+) -> bool {
+    semantic_tap_permitted(
+        (flags & 1u32) != 0u32,
+        (flags & 2u32) != 0u32,
+        (flags & 4u32) != 0u32,
+        (flags & 8u32) != 0u32,
+        (flags & 16u32) != 0u32,
+        l1, t1, r1, b1,
+        (flags & 32u32) != 0u32,
+        l2, t2, r2, b2,
+        (flags & 64u32) != 0u32,
+        (flags & 128u32) != 0u32
+    )
+}
+
+pub fn policy_cue_eligible(event_bytes: [u8], duration_ms: i64) -> bool {
+    if event_bytes.len() > 64 { return false }
+    cue_eligible(slice_to_str(event_bytes), duration_ms)
+}

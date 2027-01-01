@@ -1,0 +1,128 @@
+namespace actwire.core
+
+// Pure Telegram label/title parsing and visual OCR safety filtering.
+// Zero Android/Tesseract dependencies.
+
+pub fn telegram_supported(pkg: str) -> bool {
+    pkg == "org.telegram.messenger" || pkg == "org.telegram.messenger.web"
+}
+
+pub fn telegram_navigation_label(title: str) -> str {
+    match title {
+        "Chats" => title.clone(),
+        "Contacts" => title.clone(),
+        "Calls" => title.clone(),
+        "Settings" => title.clone(),
+        "Search" => title.clone(),
+        "More options" => title.clone(),
+        "All chats" => title.clone(),
+        "Archived Chats" => title.clone(),
+        "Saved Messages" => title.clone(),
+        "New message" => title.clone(),
+        "Back" => title.clone(),
+        _ => ""
+    }
+}
+
+pub fn telegram_is_topic(desc: str) -> bool {
+    desc.starts_with("Topic. ") || desc.starts_with("Topic\n")
+}
+
+pub fn telegram_title(desc: str) -> str {
+    if desc.len() == 0 { return "" }
+    let seg1_end = 0u64
+    let seg1_delim = false
+    let next1 = 0u64
+    while seg1_end < desc.len() && seg1_end <= 120 {
+        let b = desc.byte(seg1_end)
+        if b == 10u8 || b == 13u8 {
+            seg1_delim = true
+            next1 = if b == 13u8 && seg1_end + 1 < desc.len() && desc.byte(seg1_end + 1) == 10u8 { seg1_end + 2 } else { seg1_end + 1 }
+            break
+        }
+        if b == 46u8 && seg1_end + 1 < desc.len() && (desc.byte(seg1_end + 1) == 32u8 || desc.byte(seg1_end + 1) == 9u8) {
+            seg1_delim = true
+            next1 = seg1_end + 2
+            break
+        }
+        if b < 32u8 || b == 127u8 { return "" }
+        seg1_end += 1
+    }
+    if seg1_end > 120 { return "" }
+    let first = desc[0..seg1_end].trim()
+    if !seg1_delim && first != "Archived Chats" && first != "Saved Messages" { return "" }
+    let first_lc = lower_ascii(first)
+    if first_lc == "secret chat" { return "" }
+    let is_prefix = first_lc == "group" || first_lc == "channel" || first_lc == "topic" || first_lc == "bot"
+    let name = if is_prefix {
+        let seg2_len = 0u64
+        let seg2_delim = false
+        while next1 + seg2_len < desc.len() && seg2_len <= 120 {
+            let b = desc.byte(next1 + seg2_len)
+            if b == 10u8 || b == 13u8 { seg2_delim = true; break }
+            if b == 46u8 && next1 + seg2_len + 1 < desc.len() && (desc.byte(next1 + seg2_len + 1) == 32u8 || desc.byte(next1 + seg2_len + 1) == 9u8) {
+                seg2_delim = true; break
+            }
+            if b < 32u8 || b == 127u8 { return "" }
+            seg2_len += 1
+        }
+        if !seg2_delim || seg2_len > 120 { return "" }
+        desc[next1..(next1 + seg2_len)].trim()
+    } else {
+        first
+    }
+    if name.len() == 0 || name.len() > 120 || lower_ascii(name) == "secret chat" { "" } else { name }
+}
+
+pub fn ocr_is_secret(raw: str) -> bool {
+    let text = lower_ascii(raw)
+    if contains_any(text, [
+        "password", "passcode", "verification code", "credit card",
+        "card number", "cvv", "security code", "payment", "checkout",
+        "sign in", "log in", "login"
+    ]) { return true }
+    has_opt_sep_pair(text, "one", "time")
+}
+
+pub fn ocr_clean_label(raw: str) -> str {
+    let bytes: Vec<u8> = []
+    let gap = false
+    for i in 0..raw.len() {
+        let b = raw.byte(i)
+        if b == 32u8 || b == 9u8 || b == 10u8 || b == 13u8 {
+            if bytes.len() > 0 { gap = true }
+            continue
+        }
+        if b < 32u8 || b == 127u8 { return "" }
+        // Reject Unicode FORMAT controls (zero-width, bidi overrides/isolates, BOM).
+        if b == 0xE2u8 && i + 2 < raw.len() {
+            let b1 = raw.byte(i + 1)
+            let b2 = raw.byte(i + 2)
+            if (b1 == 0x80u8 && ((b2 >= 0x8Bu8 && b2 <= 0x8Fu8) || (b2 >= 0xAAu8 && b2 <= 0xAEu8))) ||
+               (b1 == 0x81u8 && b2 >= 0xA0u8 && b2 <= 0xA9u8) {
+                return ""
+            }
+        }
+        if b == 0xEFu8 && i + 2 < raw.len() && raw.byte(i + 1) == 0xBBu8 && raw.byte(i + 2) == 0xBFu8 {
+            return ""
+        }
+        if gap { bytes.push(32u8); gap = false }
+        bytes.push(b)
+    }
+    if bytes.len() < 2 || bytes.len() > 100 { return "" }
+    let clean = (try std.text.from_utf8_slice(bytes.view_of())).ok() ?? ""
+    let has_alnum = false
+    for i in 0..clean.len() {
+        let b = clean.byte(i)
+        if is_ascii_alnum(b) || b >= 128u8 { has_alnum = true; break }
+    }
+    if !has_alnum || ocr_is_secret(clean) { "" } else { clean }
+}
+
+pub fn ocr_bounds_near(l1: i32, t1: i32, r1: i32, b1: i32, l2: i32, t2: i32, r2: i32, b2: i32) -> bool {
+    let dl = if l1 > l2 { l1 - l2 } else { l2 - l1 }
+    let dt = if t1 > t2 { t1 - t2 } else { t2 - t1 }
+    let dr = if r1 > r2 { r1 - r2 } else { r2 - r1 }
+    let db = if b1 > b2 { b1 - b2 } else { b2 - b1 }
+    dl <= 8 && dt <= 8 && dr <= 8 && db <= 8
+}

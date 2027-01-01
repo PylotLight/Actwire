@@ -45,64 +45,26 @@ internal enum class CuePreviewStatus {
 }
 
 internal object CuePolicy {
-    fun outcome(message: String): CueEvent? = when {
-        message.startsWith("Cancelled") || message.startsWith("Sequence cancelled") ||
-            message.startsWith("Plan cancelled") -> CueEvent.CANCEL
-        message.startsWith("Android accepted") ||
-            message.startsWith("Navigation tap dispatched.") ||
-            message.startsWith("Sequence complete:") ||
-            message.startsWith("Plan complete:") ||
-            message.startsWith("Playback started.") ||
-            message.startsWith("Playback paused.") ||
-            message.startsWith("Starting navigation") ||
-            message.startsWith("Tapped Home in Maps.") ||
-            message.endsWith("button clicked.") ||
-            message.endsWith("button tapped.") ||
-            message.startsWith("Returned to previous") ||
-            message.startsWith("Actwire insertion undone.") -> CueEvent.ACKNOWLEDGE
-        message.startsWith("No accessibility match · scanning") || message.startsWith("Scanning screen") ||
-            message.startsWith("Step ") || message.startsWith("Running ") -> null
-        message.endsWith("Nothing typed.") || message.endsWith("Nothing undone.") ||
-            message.startsWith("No matching") || message.startsWith("No eligible") ||
-            message.startsWith("No unique") || message.startsWith("No installed") ||
-            message.startsWith("No active player") || message.startsWith("No such control") ||
-            message.startsWith("No Telegram rows") || message.startsWith("No recent verified") ||
-            message.startsWith("No verified recent") ||
-            message.startsWith("Android rejected") || message.startsWith("Android couldn't") ||
-            message.startsWith("Android action unavailable") ||
-            message.startsWith("Screen changed") || message.startsWith("Choices changed") ||
-            message.startsWith("Screen unavailable") || message.startsWith("Protected screen") ||
-            message.startsWith("Destination unavailable") || message.startsWith("Protected destination") ||
-            message.startsWith("Proposal expired") || message.startsWith("Plan expired") ||
-            message.startsWith("Plan stopped") || message.startsWith("Plan unavailable") ||
-            message.startsWith("Visual target changed") || message.startsWith("Visual target is covered") ||
-            message.startsWith("Visual choice expired") || message.startsWith("Click request failed") ||
-            message.startsWith("Screen OCR unavailable") || message.startsWith("Screen OCR timed out") ||
-            message.startsWith("Speech recognition stopped") || message.startsWith("Audio capture stopped") ||
-            message.startsWith("Device locked") || message.startsWith("Try saying") ||
-            message.startsWith("Sequence stopped") || message.contains("No active player confirmed") ||
-            message.contains("Playback still active.") ||
-            message.startsWith("Media control unavailable") -> CueEvent.ERROR
-        // Media keys were dispatched, not a verified playback change.
-        message.endsWith("requested. Playback outcome not verified.") -> CueEvent.ACKNOWLEDGE
+    fun outcome(message: String): CueEvent? = when (Native.callU32(4, message)) {
+        1 -> CueEvent.ACKNOWLEDGE
+        2 -> CueEvent.ERROR
+        3 -> CueEvent.CANCEL
         else -> null
     }
     const val TAIL_GUARD_MS = 250L
     const val MAX_ACTIVATION_CLIP_MS = 500L
     const val MAX_DECISION_CLIP_MS = 1200L
     const val MAX_CLIP_MS = 3000L
-    fun activationAllowed(durationMs: Long): Boolean = durationMs in 1..MAX_ACTIVATION_CLIP_MS
+    fun activationAllowed(durationMs: Long): Boolean = Native.cueGuardedMs(durationMs, false) > 0L && durationMs <= MAX_ACTIVATION_CLIP_MS
     fun guardedDuration(durationMs: Long, duringDecision: Boolean): Long =
-        if (durationMs !in 1..MAX_CLIP_MS || (duringDecision && durationMs > MAX_DECISION_CLIP_MS)) 0L
-        else durationMs + TAIL_GUARD_MS
-    /** Explicit audition ignores ringer Vibrate/Silent/DND (played via USAGE_MEDIA),
-     * while still refusing playback during active mic reservation or 0% cue volume. */
-    fun previewBlock(reserved: Boolean, volume: Int, knownClip: Boolean): CuePreviewStatus? = when {
-        reserved -> CuePreviewStatus.LISTENING
-        volume <= 0 -> CuePreviewStatus.VOLUME_ZERO
-        !knownClip -> CuePreviewStatus.MISSING_CLIP
-        else -> null
-    }
+        Native.cueGuardedMs(durationMs, duringDecision)
+    fun previewBlock(reserved: Boolean, volume: Int, knownClip: Boolean): CuePreviewStatus? =
+        when (Native.cuePreviewBlock(reserved, volume, knownClip)) {
+            1 -> CuePreviewStatus.LISTENING
+            2 -> CuePreviewStatus.VOLUME_ZERO
+            3 -> CuePreviewStatus.MISSING_CLIP
+            else -> null
+        }
     fun previewMessage(status: CuePreviewStatus, label: String): String = when (status) {
         CuePreviewStatus.PLAYED -> "Preview dispatched · $label"
         CuePreviewStatus.PLAYED_MEDIA_MUTED -> "Preview dispatched · $label (media volume is 0)"

@@ -1,0 +1,443 @@
+namespace actwire.core
+
+// Shared platform-independent policy engine. Zero OS access, zero caps.
+// All helpers operate on UTF-8 slices using deterministic byte scanners.
+
+fn is_ascii_alpha(b: u8) -> bool { (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) }
+fn is_ascii_lower(b: u8) -> bool { b >= 97u8 && b <= 122u8 }
+fn is_ascii_digit(b: u8) -> bool { b >= 48u8 && b <= 57u8 }
+fn is_ascii_alnum(b: u8) -> bool { is_ascii_alpha(b) || is_ascii_digit(b) }
+fn is_word_char(b: u8) -> bool { is_ascii_alpha(b) }
+fn is_pkg_sep(b: u8) -> bool { b == 46u8 || b == 95u8 } // '.' or '_'
+
+fn lower_ascii(text: str) -> str {
+    let bytes: Vec<u8> = []
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        bytes.push(if b >= 65u8 && b <= 90u8 { b + 32u8 } else { b })
+    }
+    (try std.text.from_utf8_slice(bytes.view_of())).ok() ?? ""
+}
+
+fn contains_bytes(haystack: str, needle: str) -> bool {
+    haystack.contains(needle)
+}
+
+fn contains_any(haystack: str, needles: [str]) -> bool {
+    for n in needles {
+        if haystack.contains(n) { return true }
+    }
+    false
+}
+
+// Match needle at byte index i with non-ASCII-alpha boundaries on both sides.
+fn has_word_bounded(text: str, needle: str) -> bool {
+    if needle.len() == 0 || text.len() < needle.len() { return false }
+    let limit = text.len() - needle.len() + 1
+    for i in 0..limit {
+        let left_ok = i == 0 || !is_word_char(text.byte(i - 1))
+        if !left_ok { continue }
+        let matched = true
+        for j in 0..needle.len() {
+            if text.byte(i + j) != needle.byte(j) { matched = false; break }
+        }
+        if !matched { continue }
+        let right_idx = i + needle.len()
+        if right_idx == text.len() || !is_word_char(text.byte(right_idx)) {
+            return true
+        }
+    }
+    false
+}
+
+fn has_any_word_bounded(text: str, needles: [str]) -> bool {
+    for n in needles {
+        if has_word_bounded(text, n) { return true }
+    }
+    false
+}
+
+// Match package token bounded by start/end or '.'/'_'.
+fn has_pkg_token(pkg: str, token: str) -> bool {
+    if token.len() == 0 || pkg.len() < token.len() { return false }
+    let limit = pkg.len() - token.len() + 1
+    for i in 0..limit {
+        let left_ok = i == 0 || is_pkg_sep(pkg.byte(i - 1))
+        if !left_ok { continue }
+        let matched = true
+        for j in 0..token.len() {
+            if pkg.byte(i + j) != token.byte(j) { matched = false; break }
+        }
+        if !matched { continue }
+        let right_idx = i + token.len()
+        if right_idx == pkg.len() || is_pkg_sep(pkg.byte(right_idx)) {
+            return true
+        }
+    }
+    false
+}
+
+// Check pattern `<left>.<right>` allowing any single char separator (or none? no, Regex `.?` is 0 or 1 char).
+fn has_opt_sep_pair(text: str, left: str, right: str) -> bool {
+    if text.len() < left.len() + right.len() { return false }
+    let limit = text.len() - left.len()
+    for i in 0..limit {
+        let matched = true
+        for j in 0..left.len() {
+            if text.byte(i + j) != left.byte(j) { matched = false; break }
+        }
+        if !matched { continue }
+        let after = i + left.len()
+        if after + right.len() <= text.len() {
+            let m0 = true
+            for k in 0..right.len() {
+                if text.byte(after + k) != right.byte(k) { m0 = false; break }
+            }
+            if m0 { return true }
+        }
+        if after + 1 + right.len() <= text.len() {
+            let m1 = true
+            for k in 0..right.len() {
+                if text.byte(after + 1 + k) != right.byte(k) { m1 = false; break }
+            }
+            if m1 { return true }
+        }
+    }
+    false
+}
+
+// ---- EverydayPolicy ----
+
+pub fn blocked_package(raw: str) -> bool {
+    let pkg = lower_ascii(raw)
+    if pkg == "android" { return true }
+    let exact_tokens = [
+        "systemui", "settings", "permissioncontroller", "packageinstaller",
+        "keychain", "authenticator", "wallet", "bank", "banking", "payment",
+        "finance", "crypto", "vending", "passwordmanager", "securitycenter",
+        "devicepolicy"
+    ]
+    for tok in exact_tokens {
+        if has_pkg_token(pkg, tok) { return true }
+    }
+    contains_any(pkg, [
+        "bank", "paypal", "wallet", "authenticator", "passwordmanager",
+        "keychain", "payment", "crypto", "finance", "securitycenter"
+    ])
+}
+
+pub fn blocked_target(raw: str) -> bool {
+    let label = lower_ascii(raw)
+    has_any_word_bounded(label, [
+        "buy", "purchase", "pay", "payment", "transfer", "checkout",
+        "subscribe", "donate", "delete", "erase", "remove account", "reset",
+        "uninstall", "install", "allow", "grant", "approve", "authorize",
+        "authorise", "password", "passcode", "otp", "pin", "sign in", "login",
+        "sign out", "unlock", "lock", "shut down", "reboot",
+        "enable accessibility", "disable accessibility", "emergency"
+    ])
+}
+
+pub fn sensitive_field(raw: str) -> bool {
+    let id = lower_ascii(raw)
+    if contains_any(id, [
+        "password", "passcode", "verification", "otp", "credential",
+        "secret", "token", "cvv", "cvc", "login"
+    ]) { return true }
+    if has_opt_sep_pair(id, "one", "time") ||
+       has_opt_sep_pair(id, "card", "number") ||
+       has_opt_sep_pair(id, "account", "number") ||
+       has_opt_sep_pair(id, "email", "address") ||
+       has_opt_sep_pair(id, "phone", "number") {
+        return true
+    }
+    has_word_bounded(id, "pin")
+}
+
+pub fn chat_app(raw: str) -> bool {
+    let pkg = lower_ascii(raw)
+    contains_any(pkg, [
+        "telegram", "discord", "whatsapp", "signal",
+        "messenger", "slack", "teams", "message", "sms"
+    ])
+}
+
+pub fn control_role(pkg: str, klass_raw: str, view_id_raw: str) -> bool {
+    if !chat_app(pkg) { return true }
+    let view_id = lower_ascii(view_id_raw)
+    if has_opt_sep_pair(view_id, "message", "body") ||
+       has_opt_sep_pair(view_id, "message", "text") ||
+       has_opt_sep_pair(view_id, "chat", "preview") ||
+       has_opt_sep_pair(view_id, "conversation", "preview") ||
+       has_opt_sep_pair(view_id, "message", "content") ||
+       contains_bytes(view_id, "bubble") {
+        return false
+    }
+    let klass = lower_ascii(klass_raw)
+    if contains_any(klass, ["button", "imageview", "checkbox", "radiobutton", "switch", "tab", "menuitem"]) {
+        return true
+    }
+    if contains_any(view_id, ["search", "toolbar", "navigation", "action_", "menu", "tab", "back", "compose", "send", "attach", "reaction"]) {
+        return true
+    }
+    has_opt_sep_pair(view_id, "channel", "title") || has_opt_sep_pair(view_id, "chat", "title")
+}
+
+pub fn custom_composer(pkg: str, identity_raw: str) -> bool {
+    if !chat_app(pkg) || sensitive_field(identity_raw) { return false }
+    let id = lower_ascii(identity_raw)
+    if contains_any(id, ["composer", "compose"]) { return true }
+    has_opt_sep_pair(id, "message", "input") ||
+        has_opt_sep_pair(id, "chat", "input") ||
+        has_opt_sep_pair(id, "message", "edit") ||
+        has_opt_sep_pair(id, "chat", "edit") ||
+        contains_bytes(id, "type a message") ||
+        contains_bytes(id, "write a message") ||
+        contains_bytes(id, "send a message") ||
+        has_opt_sep_pair(id, "message", "field")
+}
+
+pub fn strip_option_prefix(raw: str) -> str {
+    let s = normalize_label(raw)
+    let rest = s.clone()
+    let verbs = ["click ", "tap ", "press ", "select ", "choose ", "pick ", "open "]
+    for v in verbs {
+        if rest.starts_with(v) {
+            rest = rest[v.len()..rest.len()].clone()
+            break
+        }
+    }
+    if rest.starts_with("the ") {
+        rest = rest[4..rest.len()].clone()
+    }
+    let nouns = ["option ", "number ", "item "]
+    for n in nouns {
+        if rest.starts_with(n) {
+            rest = rest[n.len()..rest.len()].clone()
+            break
+        }
+    }
+    rest
+}
+
+pub fn parse_number_word(raw: str) -> u32 {
+    let value = lower_ascii(raw).trim()
+    let clean = if value.ends_with(" one") { value[0..value.len() - 4].clone() } else { value.clone() }
+    // Check decimal integer first (1..=1_000_000).
+    let digits = value.len() > 0 && value.len() <= 9
+    let n: u32 = 0
+    if digits {
+        for i in 0..value.len() {
+            let b = value.byte(i)
+            if !is_ascii_digit(b) { digits = false; break }
+            n = n * 10u32 + (b - 48u8).to_u32()
+        }
+        if digits { return n }
+    }
+    match value {
+        "one" => 1u32, "two" => 2u32, "three" => 3u32, "four" => 4u32, "five" => 5u32,
+        "six" => 6u32, "seven" => 7u32, "eight" => 8u32, "nine" => 9u32, "ten" => 10u32,
+        _ => match clean {
+            "first" => 1u32, "second" => 2u32, "third" => 3u32, "fourth" => 4u32, "fifth" => 5u32,
+            "sixth" => 6u32, "seventh" => 7u32, "eighth" => 8u32, "ninth" => 9u32, "tenth" => 10u32,
+            _ => 0u32
+        }
+    }
+}
+
+pub fn choice_number(spoken: str) -> u32 {
+    let opt = strip_option_prefix(spoken)
+    let end = opt.len()
+    while end > 0 {
+        let b = opt.byte(end - 1)
+        if b == 46u8 || b == 33u8 || b == 63u8 || b == 44u8 || b == 59u8 || b == 58u8 || b == 32u8 {
+            end -= 1
+        } else { break }
+    }
+    if end == 0 { return 0u32 }
+    parse_number_word(opt[0..end].clone())
+}
+
+pub fn page_count(total: u32) -> u32 {
+    if total == 0u32 { 0u32 } else { (total + 9u32) / 10u32 }
+}
+
+// ---- NavigationPolicy & ConfirmPolicy ----
+
+pub const NAV_NONE: u32 = 0
+pub const NAV_ORDINARY: u32 = 1
+pub const NAV_TAB: u32 = 2
+pub const NAV_CHAT_ROW: u32 = 3
+pub const NAV_LAUNCHER_TILE: u32 = 4
+
+pub fn consequential(raw: str) -> bool {
+    let text = normalize_label(raw)
+    if text.len() == 0 || text.contains("://") || text.starts_with("www.") { return true }
+    if blocked_target(text) { return true }
+    has_any_word_bounded(text, [
+        "send", "share", "post", "publish", "reply", "comment", "like", "follow",
+        "unfollow", "vote", "invite", "report", "submit", "upload", "download",
+        "buy", "purchase", "pay", "payment", "transfer", "checkout", "subscribe",
+        "donate", "delete", "erase", "remove", "reset", "uninstall", "install",
+        "allow", "grant", "approve", "confirm", "continue", "done", "finish",
+        "apply", "ok", "yes", "no", "save", "agree", "accept", "authorize",
+        "authorise", "password", "pin", "otp", "passcode", "login", "sign in",
+        "sign-in", "sign up", "register", "sign out", "call", "dial", "emergency",
+        "record", "join", "leave", "block", "unblock", "mute", "unmute",
+        "reaction", "react", "attach", "forward", "connect", "disconnect",
+        "enable", "disable", "unlock", "lock", "shutdown", "reboot"
+    ])
+}
+
+fn is_tab_class(klass: str) -> bool {
+    let parts = klass.split(".")
+    let last = parts[parts.len() - 1].clone()
+    let sub = last.split("$")
+    let leaf = lower_ascii(sub[sub.len() - 1].clone())
+    leaf == "tab" || leaf == "tabview" || leaf == "tabitem"
+}
+
+fn is_chat_client(pkg: str) -> bool {
+    pkg == "com.discord" || pkg == "com.discord.phoenix" ||
+        pkg == "org.telegram.messenger" || pkg == "org.telegram.messenger.web" ||
+        pkg == "com.whatsapp" || pkg == "com.whatsapp.w4b" ||
+        pkg == "org.thoughtcrime.securesms"
+}
+
+pub fn classify_navigation(
+    pkg: str,
+    label: str,
+    klass_raw: str,
+    resource_id_raw: str,
+    identity_raw: str,
+    checkable: bool,
+    long_clickable: bool,
+    collection_item: bool,
+    has_list_ancestor: bool,
+    launcher: bool
+) -> u32 {
+    if blocked_package(pkg) || consequential(label) || checkable { return NAV_NONE }
+    let klass = lower_ascii(klass_raw)
+    if contains_any(klass, ["switch", "toggle", "checkbox", "radiobutton", "seekbar", "slider"]) {
+        return NAV_NONE
+    }
+    let res = lower_ascii(resource_id_raw).replace("direct_message_list", "dm_list").replace("directmessagelist", "dm_list")
+    if has_opt_sep_pair(res, "message", "body") ||
+       has_opt_sep_pair(res, "message", "content") ||
+       has_opt_sep_pair(res, "message", "text") ||
+       has_opt_sep_pair(res, "message", "list") ||
+       has_opt_sep_pair(res, "message", "row") ||
+       has_opt_sep_pair(res, "message", "item") ||
+       has_opt_sep_pair(res, "chat", "preview") ||
+       has_opt_sep_pair(res, "conversation", "preview") ||
+       has_opt_sep_pair(res, "call", "button") ||
+       contains_any(res, ["bubble", "send", "delete", "purchase", "payment", "reaction", "compose", "attach", "permission", "link"]) {
+        return NAV_NONE
+    }
+    if is_tab_class(klass_raw) { return NAV_TAB }
+    let row_role = contains_any(klass, ["button", "imageview", "textview", "viewgroup"])
+    let identity = lower_ascii(identity_raw)
+    if launcher && row_role && (
+        has_opt_sep_pair(identity, "app", "icon") ||
+        has_opt_sep_pair(identity, "application", "icon") ||
+        has_opt_sep_pair(identity, "app", "item") ||
+        has_opt_sep_pair(identity, "icon", "view") ||
+        has_opt_sep_pair(identity, "all", "apps")
+    ) { return NAV_LAUNCHER_TILE }
+    if is_chat_client(pkg) && row_role {
+        let is_nav = has_opt_sep_pair(identity, "guild", "list") ||
+            has_opt_sep_pair(identity, "server", "list") ||
+            has_opt_sep_pair(identity, "channel", "list") ||
+            has_opt_sep_pair(identity, "conversation", "list") ||
+            has_opt_sep_pair(identity, "chat", "list") ||
+            has_opt_sep_pair(identity, "guild", "item") ||
+            has_opt_sep_pair(identity, "server", "item") ||
+            has_opt_sep_pair(identity, "channel", "item") ||
+            has_opt_sep_pair(identity, "conversation", "item") ||
+            has_opt_sep_pair(identity, "chat", "item") ||
+            has_opt_sep_pair(identity, "dm", "item") ||
+            has_opt_sep_pair(identity, "dm", "row") ||
+            has_opt_sep_pair(identity, "channel", "row") ||
+            has_opt_sep_pair(identity, "server", "row") ||
+            has_opt_sep_pair(identity, "guild", "row") ||
+            has_opt_sep_pair(identity, "conversation", "row") ||
+            has_opt_sep_pair(identity, "chat", "row") ||
+            has_opt_sep_pair(identity, "guild", "icon") ||
+            has_opt_sep_pair(identity, "server", "icon") ||
+            has_opt_sep_pair(identity, "channel", "title") ||
+            has_opt_sep_pair(identity, "chat", "title") ||
+            has_opt_sep_pair(identity, "navigation", "bar") ||
+            has_opt_sep_pair(identity, "navigation", "rail") ||
+            has_opt_sep_pair(identity, "tab", "bar") ||
+            contains_bytes(identity, "inbox")
+        if is_nav || (klass.ends_with("button") && long_clickable && collection_item && has_list_ancestor) {
+            return NAV_CHAT_ROW
+        }
+    }
+    NAV_ORDINARY
+}
+
+pub fn strong_match(query_raw: str, target_raw: str) -> bool {
+    let q = normalize_label(query_raw)
+    let t = normalize_label(target_raw)
+    if q == t { return true }
+    if q.len() < 3 || consequential(q) || q.contains(",") || q.contains(";") { return false }
+    if t.starts_with("${q} ") { return true }
+    for word in t.split(" ") {
+        if word == q { return true }
+    }
+    false
+}
+
+pub fn confirm_should_skip(skip_enabled: bool, pkg: str, label: str) -> bool {
+    skip_enabled && !blocked_package(pkg) && !blocked_target(label)
+}
+
+// ---- ArmedScreenPolicy ----
+// 0 = NONE, 1 = SUSPEND, 2 = RESTORE_IDLE
+pub fn armed_transition(armed: bool, suspended: bool, accessible: bool) -> u32 {
+    if !armed { 0u32 }
+    else if !accessible && !suspended { 1u32 }
+    else if accessible && suspended { 2u32 }
+    else { 0u32 }
+}
+
+// ---- SemanticTapPolicy ----
+pub fn semantic_tap_permitted(
+    explicit_rejected: bool,
+    same_snapshot: bool,
+    known_navigation: bool,
+    fresh_role: bool,
+    has_old: bool,
+    old_left: i32, old_top: i32, old_right: i32, old_bottom: i32,
+    has_new: bool,
+    new_left: i32, new_top: i32, new_right: i32, new_bottom: i32,
+    clear_point: bool,
+    conflicting: bool
+) -> bool {
+    let old_valid = has_old && old_right > old_left && old_bottom > old_top
+    let same_bounds = has_new && old_left == new_left && old_top == new_top && old_right == new_right && old_bottom == new_bottom
+    explicit_rejected && same_snapshot && known_navigation && fresh_role && old_valid && same_bounds && clear_point && !conflicting
+}
+
+pub fn bounds_contains(left: i32, top: i32, right: i32, bottom: i32, x: i32, y: i32) -> bool {
+    x >= left && x < right && y >= top && y < bottom
+}
+
+// ---- ControlLabels ----
+pub fn combine_control_labels(packet: str) -> str {
+    let unique: Vec<str> = []
+    for raw in packet.split("\n") {
+        let s = raw.trim()
+        if s.len() == 0 || s.len() > 80 || s.contains("\n") || s.contains("\r") { continue }
+        let dup = false
+        for u in unique { if u == s { dup = true; break } }
+        if !dup { unique.push(s) }
+    }
+    if unique.len() == 0 || unique.len() > 3 { return "" }
+    let out = unique[0].clone()
+    for i in 1..unique.len() {
+        out = "${out} · ${unique[i]}"
+    }
+    if out.len() > 256 { "" } else { out }
+}

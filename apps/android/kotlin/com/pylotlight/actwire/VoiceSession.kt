@@ -18,20 +18,14 @@ internal sealed interface VoiceCommand {
     data object Unknown : VoiceCommand
     companion object {
         fun parse(text: String): VoiceCommand {
-            val trimmed = text.trim()
-            val command = trimmed.trimEnd('.', '!', '?').lowercase(java.util.Locale.ROOT)
-            if (command == "stop listening") return Stop
-            if (command == "go back" || command == "back") return Back
-            val m = Regex("^(?:type|say)\\s+(.+)$", RegexOption.IGNORE_CASE).matchEntire(trimmed)
-            if (m != null) {
-                val payload = m.groupValues[1].trim()
-                if (payload.length in 1..512 && payload.none { Character.isISOControl(it) || Character.getType(it) == Character.FORMAT.toInt() })
-                    return Type(payload)
-                return Unknown
+            val packet = Native.callTx(2, text, 1024)
+            return when {
+                packet == "stop" -> Stop
+                packet == "back" -> Back
+                packet.startsWith("type\t") -> Type(packet.substring(5))
+                packet.startsWith("click\t") -> Click(packet.substring(6))
+                else -> Unknown
             }
-            val alias = Regex("^(?:select|choose|pick)\\s+(.+)$", RegexOption.IGNORE_CASE).matchEntire(trimmed)
-            if (alias != null) return Click("click " + alias.groupValues[1])
-            return if (Regex("^(click|tap|press)\\s+.+$", RegexOption.IGNORE_CASE).matches(trimmed)) Click(trimmed) else Unknown
         }
     }
 }
@@ -47,13 +41,8 @@ internal fun insertText(existing: String, start: Int, end: Int, payload: String)
         start + prefix.length + payload.length)
 }
 
-/** A malformed or unsupported compound must not fall back to literal/fuzzy clicks. */
-internal fun looksCompound(text: String): Boolean {
-    val normalized = text.trim().trimEnd('.', '!', '?')
-    return normalized.contains(',') || normalized.contains(';') ||
-        Regex("\\b(then|twice|times)\\b", RegexOption.IGNORE_CASE).containsMatchIn(normalized) ||
-        Regex("\\b(click|tap|press)\\b", RegexOption.IGNORE_CASE).findAll(normalized).count() > 1
-}
+/** Delegated to Blood (`actwire.core.looks_compound`). */
+internal fun looksCompound(text: String): Boolean = Native.callBool(10, text)
 
 /** Receipt gate shared by the real Android main-thread queue and JVM tests.
  * A dispatch can be acknowledged once and cannot advance on a stale receipt. */

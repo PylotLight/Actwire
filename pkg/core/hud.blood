@@ -1,0 +1,139 @@
+namespace actwire.core
+
+// Pure HUD layout math, dock clamping, and inertial fling physics.
+// Zero Android WindowManager or Choreographer dependencies.
+
+pub const HUD_HEIGHT: i32 = 52
+pub const HUD_IDLE_WIDTH: i32 = 52
+pub const HUD_PANEL_WIDTH: i32 = 344
+
+pub fn exp_neg(x: f64) -> f64 {
+    // Accurate Padé/Taylor approximation for 0 <= x <= 1 (dt <= 0.05 => 5.2*dt <= 0.26).
+    let clamped = if x < 0.0 { 0.0 } else if x > 1.0 { 1.0 } else { x }
+    let term = 1.0
+    let sum = 1.0
+    for i in 1..9 {
+        term = term * (-clamped) / i.to_f64()
+        sum += term
+    }
+    if sum < 0.0 { 0.0 } else { sum }
+}
+
+pub fn sqrt_approx(v: f64) -> f64 {
+    if v <= 0.0 { return 0.0 }
+    let x = v
+    for _ in 0..16 {
+        x = 0.5 * (x + v / x)
+    }
+    x
+}
+
+pub fn dock_shift(anchor: f64, delta: f64, extent: i32, size: i32) -> f64 {
+    if delta == 0.0 || extent <= size { return anchor }
+    let ext = extent.to_f64()
+    let radius = size.to_f64() * 0.5
+    let raw = anchor * ext
+    let clamped = if raw < radius { radius } else if raw > ext - radius { ext - radius } else { raw }
+    let center = clamped + delta
+    if center <= radius { 0.0 }
+    else if center >= ext - radius { 1.0 }
+    else { center / ext }
+}
+
+pub fn dock_anchor(center: f64, origin: i32, extent: i32, size: i32) -> f64 {
+    if extent <= size { return 0.5 }
+    let ext = extent.to_f64()
+    let radius = size.to_f64() * 0.5
+    let local = center - origin.to_f64()
+    if local <= radius { 0.0 }
+    else if local >= ext - radius { 1.0 }
+    else { local / ext }
+}
+
+pub fn hud_layout_width(phase: u32, has_brief: bool) -> i32 {
+    if has_brief { 264 }
+    else if phase == 0u32 { HUD_IDLE_WIDTH }
+    else if phase == 3u32 || phase == 1u32 { 160 }
+    else { 184 }
+}
+
+pub fn hud_dock_width(available: i32, has_panel: bool, width: i32) -> i32 {
+    let target = if has_panel { HUD_PANEL_WIDTH } else { width }
+    if available < target { available } else { target }
+}
+
+pub fn hud_is_ephemeral(transcript: str) -> bool {
+    transcript == "Working · pause" ||
+        transcript == "Working done · wait for quiet" ||
+        transcript == "Ready · speak now" ||
+        transcript == "Speech busy · wait for quiet"
+}
+
+pub fn hud_normalize_brief(raw: str) -> str {
+    let base = match raw {
+        "Working done · wait for quiet" => "Wait for quiet",
+        "Speech busy · wait for quiet" => "Wait for quiet",
+        "Ready · speak now" => "Speak now",
+        _ => raw
+    }
+    let bytes: Vec<u8> = []
+    let gap = false
+    for i in 0..base.len() {
+        let b = base.byte(i)
+        if b == 32u8 || b == 9u8 || b == 10u8 || b == 13u8 {
+            if bytes.len() > 0 { gap = true }
+        } else {
+            if gap { bytes.push(32u8); gap = false }
+            bytes.push(b)
+        }
+    }
+    (try std.text.from_utf8_slice(bytes.view_of())).ok() ?? ""
+}
+
+// One inertial step on [cx, cy, vx, vy] written back to out[0..4].
+// Returns true while still moving.
+pub fn dock_fling_step(
+    mut state: [f64],
+    min_x: f64, max_x: f64,
+    min_y: f64, max_y: f64,
+    dt_raw: f64
+) -> bool {
+    if state.len() != 4 { return false }
+    let friction = 5.2
+    let bounce = 0.28
+    let stop_speed = 45.0
+    let dt = if dt_raw < 0.0 { 0.0 } else if dt_raw > 0.05 { 0.05 } else { dt_raw }
+    let cx = state[0]
+    let cy = state[1]
+    let vx = state[2]
+    let vy = state[3]
+    if dt <= 0.0 { return sqrt_approx(vx * vx + vy * vy) >= stop_speed }
+    let decay = exp_neg(friction * dt)
+    cx += vx * dt
+    cy += vy * dt
+    vx *= decay
+    vy *= decay
+    if cx < min_x {
+        cx = min_x
+        if vx < 0.0 { vx = -vx * bounce }
+    } else if cx > max_x {
+        cx = max_x
+        if vx > 0.0 { vx = -vx * bounce }
+    }
+    if cy < min_y {
+        cy = min_y
+        if vy < 0.0 { vy = -vy * bounce }
+    } else if cy > max_y {
+        cy = max_y
+        if vy > 0.0 { vy = -vy * bounce }
+    }
+    if min_x >= max_x { vx = 0.0 }
+    if min_y >= max_y { vy = 0.0 }
+    let moving = sqrt_approx(vx * vx + vy * vy) >= stop_speed
+    if !moving { vx = 0.0; vy = 0.0 }
+    state[0] = cx
+    state[1] = cy
+    state[2] = vx
+    state[3] = vy
+    moving
+}

@@ -1,0 +1,27 @@
+namespace actwire.core
+
+test "telegram label parsing and ocr safety filters" {
+    assert telegram_supported("org.telegram.messenger")
+    assert telegram_supported("org.telegram.messenger.web")
+    assert !telegram_supported("com.discord")
+    assert telegram_title("Archived Chats. ") == "Archived Chats"
+    assert telegram_title("Saved Messages. ") == "Saved Messages"
+    assert telegram_title("Example Friend. 2 new messages. Received yesterday. preview") == "Example Friend"
+    assert telegram_title("Group. Example Club. Received today. preview") == "Example Club"
+    assert telegram_title("Secret chat. Very private. ") == ""
+    assert telegram_title("") == ""
+    assert telegram_is_topic("Topic. General. ")
+    assert !telegram_is_topic("Group. General. ")
+    assert telegram_navigation_label("Chats") == "Chats"
+    assert telegram_navigation_label("private message") == ""
+
+    assert ocr_is_secret("One-time verification code")
+    assert ocr_is_secret("Enter your password")
+    assert !ocr_is_secret("Coffee shop")
+    assert ocr_clean_label("  Search  places  ") == "Search places"
+    assert ocr_clean_label("Password") == ""
+    assert ocr_clean_label("bad\u{202E}text") == ""
+    assert ocr_clean_label("x") == ""
+    assert ocr_bounds_near(10, 20, 100, 50, 16, 24, 95, 55)
+    assert !ocr_bounds_near(10, 20, 100, 50, 25, 20, 100, 50)
+}

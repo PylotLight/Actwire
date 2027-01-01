@@ -18,15 +18,12 @@ internal enum class MediaCommand(val key: Int, val label: String) {
     PREVIOUS(KeyEvent.KEYCODE_MEDIA_PREVIOUS, "Previous track");
 
     companion object {
-        fun parse(text: String): MediaCommand? = when (EverydayPolicy.normLabel(text).trimEnd('.', '!', '?')) {
-            "play", "play music", "resume music", "resume media", "play media",
-            "play audio", "resume", "unpause", "continue playing", "start music", "start playing" -> PLAY
-            "pause", "pause music", "pause media", "pause audio",
-            "stop music", "stop media", "stop playing", "stop playback" -> PAUSE
-            "play pause", "play/pause", "toggle playback", "toggle music", "toggle media" -> TOGGLE
-            "skip track", "next track", "next song", "skip song", "skip music",
-            "skip this song", "skip" -> NEXT
-            "previous track", "previous song", "last track", "last song", "prev track" -> PREVIOUS
+        fun parse(text: String): MediaCommand? = when (Native.callU32(3, text)) {
+            1 -> PLAY
+            2 -> PAUSE
+            3 -> TOGGLE
+            4 -> NEXT
+            5 -> PREVIOUS
             else -> null
         }
     }

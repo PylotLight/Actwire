@@ -31,17 +31,12 @@ internal data class MediaReading(val index: Int, val minimum: Int, val maximum: 
                                  val muted: Boolean, val route: String)
 internal object MediaVolumePolicy {
     fun target(original: MediaReading, percent: Int): Int? {
-        if (original.muted || original.minimum < 0 || original.maximum <= original.minimum ||
-            original.index !in original.minimum..original.maximum || original.route.isBlank()) return null
-        val target = original.minimum + ((original.maximum - original.minimum) * percent.coerceIn(0, 100) + 50) / 100
-        // Absolute target against Android's media stream steps, NEVER a boost.
-        return target.takeIf { it < original.index }
+        if (original.route.isBlank()) return null
+        val t = Native.mediaTarget(original.index, original.minimum, original.maximum, original.muted, percent)
+        return t.takeIf { it >= 0 }
     }
     fun percent(reading: MediaReading): Int =
-        if (reading.maximum > reading.minimum)
-            (((reading.index - reading.minimum) * 100 + (reading.maximum - reading.minimum) / 2) /
-                (reading.maximum - reading.minimum)).coerceIn(0, 100)
-        else 0
+        Native.mediaPercent(reading.index, reading.minimum, reading.maximum)
 }
 internal data class MediaLease(val original: MediaReading, val applied: MediaReading) {
     fun owns(current: MediaReading?) = current == applied

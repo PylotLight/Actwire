@@ -1,0 +1,32 @@
+namespace actwire.core
+
+test "media, voice command, compound detection and volume policy" {
+    assert parse_media_command("Play music.") == MEDIA_PLAY
+    assert parse_media_command("play media") == MEDIA_PLAY
+    assert parse_media_command("resume") == MEDIA_PLAY
+    assert parse_media_command("pause") == MEDIA_PAUSE
+    assert parse_media_command("stop music") == MEDIA_PAUSE
+    assert parse_media_command("next track") == MEDIA_NEXT
+    assert parse_media_command("skip this song") == MEDIA_NEXT
+    assert parse_media_command("previous song") == MEDIA_PREVIOUS
+    assert parse_media_command("next") == MEDIA_NONE
+    assert parse_media_command("click play") == MEDIA_NONE
+
+    assert parse_voice_command("stop listening.") == "stop"
+    assert parse_voice_command("go back") == "back"
+    assert parse_voice_command("type hello world") == "type\thello world"
+    assert parse_voice_command("select Search") == "click\tclick Search"
+    assert parse_voice_command("Tap Next") == "click\tTap Next"
+    assert parse_voice_command("hello") == "unknown"
+
+    assert looks_compound("click next, click previous")
+    assert looks_compound("click next then scroll down")
+    assert looks_compound("click next twice")
+    assert looks_compound("click next click previous")
+    assert !looks_compound("click drop of blood")
+
+    assert media_target_index(10, 0, 15, false, 20) == 3
+    assert media_target_index(2, 0, 15, false, 20) == -1
+    assert media_target_index(10, 0, 15, true, 20) == -1
+    assert media_percent(3, 0, 15) == 20
+}

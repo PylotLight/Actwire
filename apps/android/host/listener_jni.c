@@ -9,6 +9,7 @@
 #include "asr.h"
 #include "asr_variant.h"
 #include "spoken_jni.h"
+#include "policy_jni.h"
 
 extern uint64_t actwire_listener_open(void);
 extern bool actwire_listener_close(uint64_t);
@@ -308,6 +309,25 @@ int32_t actwire_android_register(uint64_t raw_vm) {
         {"vadClose", "(J)V", aw_vadClose},
         {"streamRead", "(JJ[B)I", aw_streamRead},
         {"asrClose", "(J)V", aw_asrClose},
+        {"strBool", "(I[B[B)Z", aw_strBool},
+        {"strU32", "(I[B)I", aw_strU32},
+        {"strTx", "(I[B[B)I", aw_strTx},
+        {"navClassify", "([BI)I", aw_navClassify},
+        {"pageCount", "(I)I", aw_pageCount},
+        {"armedTransition", "(ZZZ)I", aw_armedTransition},
+        {"semanticTap", "(IIIIIIIII)Z", aw_semanticTap},
+        {"boundsContains", "(IIIIII)Z", aw_boundsContains},
+        {"mediaTarget", "(IIIZI)I", aw_mediaTarget},
+        {"mediaPercent", "(III)I", aw_mediaPercent},
+        {"cueGuardedMs", "(JZ)J", aw_cueGuardedMs},
+        {"cuePreviewBlock", "(ZIZ)I", aw_cuePreviewBlock},
+        {"cueEligible", "([BJ)Z", aw_cueEligible},
+        {"hudLayoutWidth", "(IZ)I", aw_hudLayoutWidth},
+        {"hudDockWidth", "(IZI)I", aw_hudDockWidth},
+        {"dockShift", "(DDII)D", aw_dockShift},
+        {"dockAnchor", "(DIII)D", aw_dockAnchor},
+        {"dockFling", "([DDDDDD)Z", aw_dockFling},
+        {"ocrBoundsNear", "(IIIIIIII)Z", aw_ocrBoundsNear},
     };
     jint ok = (*env)->RegisterNatives(env, klass, methods, sizeof methods / sizeof methods[0]);
     (*env)->DeleteLocalRef(env, klass);
