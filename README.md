@@ -1,43 +1,58 @@
 <div align="center">
 
-<img src="docs/assets/actwire-mark.svg" width="104" alt="Actwire ruby drop and signal mark">
+<img src="docs/assets/actwire-mark.svg" width="96" alt="Actwire ruby drop and signal mark">
 
 # Actwire
 
-**Speak. Review. Act.**
+**Your voice. Your device. Your actions.**
 
-A local-first voice control layer for your Mac and Android phone. Speak naturally, see what Actwire understood, and turn your words into actions across apps — without sending your voice or screen to a cloud model.
+A lightweight, local-first voice control layer for Android and macOS. Open apps, navigate visible controls, dictate into text fields, and manage playback with a short spoken command. No cloud account, no remote desktop, and no always-on microphone.
 
-[![Status](https://img.shields.io/badge/status-early%20prototype-C93A60?style=flat-square)](#project-status)
-[![macOS](https://img.shields.io/badge/macOS-15%2B%20%C2%B7%20Apple%20silicon-111?style=flat-square&logo=apple)](#macos)
+[![Status](https://img.shields.io/badge/status-active%20development-C93A60?style=flat-square)](#project-status)
 [![Android](https://img.shields.io/badge/Android-9%2B%20%C2%B7%20ARM64-3DDC84?style=flat-square&logo=android&logoColor=black)](#android)
+[![macOS](https://img.shields.io/badge/macOS-15%2B%20%C2%B7%20Apple%20silicon-111?style=flat-square&logo=apple)](#macos)
 [![Blood](https://img.shields.io/badge/native-Blood%200.0.28-A12B50?style=flat-square)](https://github.com/anomalyco/blood)
 [![License](https://img.shields.io/github/license/PylotLight/Actwire?style=flat-square)](LICENSE)
 
-[![Build for macOS](https://img.shields.io/badge/Build-macOS-0A84FF?style=for-the-badge&logo=apple)](#macos)
-[![Build for Android](https://img.shields.io/badge/Build-Android-3DDC84?style=for-the-badge&logo=android&logoColor=black)](#android)
+[![Android APK](https://img.shields.io/badge/Download-Android%20v0.0.16-3DDC84?style=for-the-badge&logo=android&logoColor=black)](https://github.com/PylotLight/Actwire/releases/download/v0.0.16/Actwire-android-arm64.apk)
+[![Build Mac](https://img.shields.io/badge/Build-macOS-0A84FF?style=for-the-badge&logo=apple)](#macos)
 
-[Quick start](#quick-start) · [Experience](#the-experience) · [Why Actwire](#why-actwire) · [Privacy](#privacy) · [Roadmap](#roadmap) · [Development](#development)
+[Quick start](#quick-start) · [Experience](#the-experience) · [Commands](#what-you-can-say) · [How it works](#how-it-works) · [Privacy](#privacy) · [Status](#project-status)
 
 <br>
 
-<img src="docs/assets/actwire-hero.svg" width="100%" alt="Illustration of Actwire's floating Mac listening HUD and Android action confirmation panel">
+<img src="docs/assets/actwire-android-workflow.svg" width="100%" alt="Illustrative Actwire Android experience showing the home screen, numbered application controls and the settings page">
 
-<sub>Product concept: a floating listening HUD on macOS and a semantic action proposal on Android. Not a production screenshot.</sub>
+<sub>Illustrative product view based on the current Android UI, with fictional app content. Not a captured device screenshot.</sub>
 
 </div>
 
-Actwire is an open-source experiment in a smaller kind of personal assistant: a native system companion that listens when you ask, understands the context of the app you are in, and helps perform the thing you meant. Not another chat window, remote desktop service, or always-listening recorder.
+Actwire is built around a small, unobtrusive ruby that lives above your apps. Tap to speak, pause naturally after a command, and see the device respond. Drag the ruby where you want it; hold it for settings. A clear match can act directly, an uncertain match asks you to choose, and sensitive or visual-only actions retain explicit review.
 
-The goal is **fast, private device control with as little model as necessary**. Familiar commands should use deterministic logic or a tiny local decision model. More complicated requests can optionally use a larger local planner. The same Blood core powers both platforms, with native OS APIs for microphone capture and semantic accessibility actions.
+The design is **small intelligence first**: realtime local speech recognition, native accessibility, and a compact deterministic matcher before considering a larger model. The Android app is the actively developed daily-use preview; macOS has its own native proof of concept on the shared Blood core.
 
-> **Early development (0.x).** Local ASR and the first exact-label accessibility action path are implemented in source. Native Linux inference and proposal tests passed; the new macOS/Android app paths still need device validation. Broader assistant capabilities described below are the intended direction, not shipped features. No Android release has been published yet; a manual signed APK workflow is available after one-time signing setup. No Homebrew formula yet.
+> **Development preview.** The current signed Android release is **[v0.0.16](https://github.com/PylotLight/Actwire/releases/tag/v0.0.16)**, built and verified by the manual release workflow. It supports in-place Komi updates using the same signing identity. Features below describe the current release and source; new device behavior still requires physical-phone validation. Real device behavior depends on the app, Android version, permissions and accessibility implementation. Actwire is not a universal automation or security guarantee.
 
 ## Quick start
 
+### Android
+
+**Android 9+ · ARM64 · Vulkan 1.1** (Screen OCR requires Android 14+).
+
+1. Install the signed [v0.0.16 APK](https://github.com/PylotLight/Actwire/releases/download/v0.0.16/Actwire-android-arm64.apk) (or see [latest releases](https://github.com/PylotLight/Actwire/releases/latest)), or follow the repository in Komi and install/update there. The same signing identity is preserved across signed releases.
+2. Open Actwire and follow the first-run walkthrough. Grant microphone, notification and floating-control permissions. For app actions, enable **Actwire voice clicks** in Android Accessibility settings; the permission page reports when it is connected.
+3. **Enable floating control**, then tap the ruby to begin. Pause after each phrase. Tap again or say **Stop listening** to stop.
+4. Try **Open command test page** and say `Click Next`. The fixture increments a real receipt counter. This is a useful way to confirm that the microphone, recognition and accessibility path all work before trying another app.
+
+**Quick Settings:** add the Actwire tile through Settings → Quick Settings (Android 13+) or manually edit Android's tiles. It arms/disables the floating control; it never starts the microphone. Screen timeout or lock stops recording and hides the ruby, but keeps the service armed so the idle ruby returns after unlock. An actual force-stop, OS kill or permission revocation can still end the service.
+
+**Optional:** lower media volume while listening to a configurable absolute target, enable local **Screen OCR** for screens with poor accessibility, and turn on the temporary diagnostic matching trace if debugging.
+
+Actwire is a personal sideloaded development app, not a Play Store release.
+
 ### macOS
 
-Apple silicon, macOS 15 or later. Install [Blood 0.0.28](https://github.com/anomalyco/blood/releases/tag/v0.0.28) and Xcode Command Line Tools, then:
+**Apple silicon · macOS 15+**. The Mac proof of concept is version 0.5.2 in source. Install [Blood 0.0.28](https://github.com/anomalyco/blood/releases/tag/v0.0.28) and Xcode Command Line Tools, then:
 
 ```sh
 git clone https://github.com/PylotLight/Actwire.git
@@ -46,13 +61,121 @@ sh apps/macos/build.sh
 open dist/macos/Actwire.app
 ```
 
-A drop appears in the menu bar. Use **Control+Option+Space** or **Start Listening** to open the floating HUD, and allow microphone access. Use the same shortcut to stop and finalize the transcript. Choose **Set Up Voice Control** from the optional setup cue or menu for command proposals; Actwire opens the normal system permission screen and reports when access is enabled. **Quit Actwire** is always in the menu. Launch the .app rather than `blood run` so the bundled model and microphone permission metadata are available. [Full Mac guide](apps/macos/README.md).
+A ruby appears in the menu bar. Press **Control+Option+Space** (or select Start Listening), grant microphone access, and pause naturally after a command. The same shortcut or Stop ends capture. Select **Set Up Voice Control** for the standard Accessibility permission flow. Try `Open Calculator`, the local Command Test fixture, or `Show controls`. Quit the previous agent before rebuilding; launch the packaged .app rather than `blood run`.
 
-### Android
+The Mac HUD, global shortcut, local streaming ASR and its own accessibility workflows are implemented separately. Android's recent dock, media, Quick Settings and screen OCR features are not implied to exist on Mac. [Full Mac guide](apps/macos/README.md).
 
-For install/update through Komi, see [Android release setup](docs/ANDROID_RELEASE.md). The workflow publishes a signed ARM64 APK to [GitHub Releases](https://github.com/PylotLight/Actwire/releases) when explicitly dispatched. No release is promised until a signed build succeeds.
+## The experience
 
-Android 9+ (ARM64, Vulkan 1.1). Install Blood, JDK 17+, Kotlin 2.2.21 and Android SDK/NDK tooling using the [Android build guide](apps/android/README.md).
+| | |
+| :--- | :--- |
+| **Always within reach** | Android floating ruby, drag to reposition, hold for settings, edge lighting that reacts to listening; Mac menu bar and global shortcut. |
+| **Live and local** | Streaming English recognition, real microphone level, automatic speech endpoints and a ten-minute session bound. No request to a cloud speech API. |
+| **Say the name or number** | Match a visible app control by its name, punctuation or narrow sound-alike spelling. Show numbered controls when names are ambiguous. |
+| **Use your apps** | Launch installed apps, navigate, scroll, dictate into an eligible focused field, search a map and control the OS media session. |
+| **Review when it matters** | Ordinary unique semantic actions can dispatch automatically on a fresh screen. Sensitive, consequential, ambiguous or OCR-only actions are reviewed or refused. |
+| **Make it yours** | First-run walkthrough, dedicated permissions screen, media attenuation target, optional local OCR, Quick Settings tile and diagnostics. |
+
+### What you can say
+
+On Android, start listening once, then speak short commands with a natural pause in between.
+
+| Command | Behavior |
+| :--- | :--- |
+| **Open Telegram** / **Open Spotify** | Launch a uniquely identified installed app, or select a verified visible control when appropriate. |
+| **Click Search** / **Open Books** | Select an eligible visible control. Unique strong ordinary matches can dispatch without a second confirmation. |
+| **Show controls** · **Two** · **Next controls** | Discover a bounded, paged list of visible accessibility targets. Choose a page-relative number or name; ask again if the screen changes. |
+| **Type hello there** / **Say hello there** | Insert literal words at the cursor of a focused eligible editable field. Never submit automatically. |
+| **Send message** | Propose an eligible exact Send action for physical review; inspect the recipient and draft first. |
+| **Go home** · **Go back** · **Scroll down** | Request standard Android navigation or a unique eligible scrolling surface. |
+| **Undo** | Reverse a supported verified recent insertion or navigation; not an undo for sending, deleting or arbitrary app actions. |
+| **Search maps for Sydney Airport** | Open a standard map search intent. Choose the route/start navigation yourself. |
+| **Play music** · **Pause music** · **Next track** · **Previous track** | Dispatch standard media keys to the OS-selected media session. Home has quick playback buttons too. |
+| **Scan screen** | If Screen OCR is enabled on Android 14+, discover visible text visually. Pixel-only taps require separate physical review. |
+| **Stop listening** | End the current microphone session without executing an incomplete utterance. |
+
+Sequences of 2–4 exact fixture commands are implemented for verifying ordered actions; general arbitrary multi-app plans are not. Mac supports its own known app-launch list, numbered controls, native browser toolbar navigation, and fixture command queue, documented in the [Mac guide](apps/macos/README.md).
+
+**Compatibility in practice:** messaging apps, launchers and media apps may draw custom views that expose incomplete or stale semantic data. Actwire filters known Telegram title-only chat/topic rows, rejects duplicate or overlapping unreliable rows, and offers visual scan guidance instead of guessing coordinates. Phone validation is ongoing. An OS acceptance receipt confirms a request was accepted, not that the app achieved the intended result.
+
+## How it works
+
+```mermaid
+flowchart TD
+    U[User taps ruby or invokes Mac shortcut] --> M[Native microphone]
+    M --> A[BloodASR · local TinyASR + neural VAD]
+    A -->|Partial speech: display only| H[Listening HUD]
+    A -->|Final phrase| B[Blood command parser]
+    B --> K[Typed OS actions: launch, back, media, dictation]
+    B --> S[1 · Foreground accessibility]
+    S --> D[2 · Exact / semantic / spoken label ranking]
+    D -->|Strong ordinary match| R[Fresh target + safety check]
+    D -->|Ambiguous or consequential| P[Choose / review]
+    D -->|No match| O[3 · Optional local screen OCR, Android 14+]
+    O -->|Visual candidate| V[Physical review + fresh visual recheck]
+    P --> R
+    R --> E[Native semantic action]
+    E -->|Explicit rejection: verified navigation only| G[One bounded, fresh semantic tap]
+    V --> G
+    K --> F[Request or verified fixture receipt]
+    E --> F
+    G --> F
+```
+
+### Three selection layers
+
+| Layer | What is running now |
+| :--- | :--- |
+| **1 · Accessibility** | The preferred source of eligible visible controls. Native Android accessibility and Mac AX adapters require explicit permission. The host scans only for a final command, not continuously. |
+| **2 · Spoken decisions** | Blood parses commands and ranks exact/semantic labels; Android adds narrow Unicode, phonetic and bounded edit-distance heuristics. Automatic ordinary actions require a strong unique match and fresh target. Weak or duplicate matches do not auto-dispatch. This is deterministic, not a trained model. |
+| **3 · Visual fallback** | Optional Android 14+ active-window OCR, with [Tesseract4Android](docs/VISUAL_FALLBACK.md) and pinned English trained data. Off by default. Pixel-only targets are physically reviewed and rechecked; secure/protected windows remain excluded. No screenshots are written to disk. |
+
+If Android explicitly rejects a semantic navigation click, Actwire may attempt one coordinate gesture for a verified navigation role or verified Telegram title-only row after rechecking the complete screen, unchanged bounds and uncovered target. An accepted or unknown outcome is never retried. This path is separate from visual-only OCR.
+
+### Native stack
+
+- **[Blood](https://github.com/anomalyco/blood) 0.0.28** — shared state, typed commands, semantic ranker, native rendering.
+- **[BloodASR](https://github.com/SaddexRnx/BloodASR)** — local streaming TinyASR, neural VAD, checksum-verified English model (~30 MB).
+- **Android** — narrow Kotlin/JNI platform host, Vulkan UI, microphone foreground service, native accessibility and optional local Tesseract OCR.
+- **macOS** — native AppKit/Metal host, AVFoundation microphone capture, Carbon shortcut and AX accessibility.
+- **Future intelligence** — the [Hematite experiment](experiments/hematite) proves a small Blood training loop; no learned production decision model or local LLM is required by the current app.
+
+## Privacy
+
+- **Mic only when requested.** Tap or shortcut starts an explicit session. Stop, time limit and screen lock stop capture. Unlock restores the idle ruby without restarting speech.
+- **Local speech and vision.** No cloud inference or audio recording history. Public prepared model weights may be cached locally. Android does not request INTERNET permission.
+- **Scoped accessibility.** Only eligible visible controls after a final command; no continuous screen scraping. Explicit dictation reads only the already-focused eligible non-secret draft necessary to insert at its cursor. Protected apps, password/credential fields, and recognized sensitive or consequential targets are excluded or reviewed. Exclusion rules are conservative heuristics, not a security audit.
+- **No stored screenshots.** Optional OCR processes the active eligible window in memory, never bypasses Android secure capture restrictions, and discards pixels and text.
+- **Diagnostics by choice.** Standard logs are redacted local events. Android's optional verbose matching trace can include spoken selection targets and eligible control/chat names with heuristic scores. Off by default; disabling clears the trace. It does not record dictation, raw audio, screenshots, OCR output or known protected targets.
+- **No automatic send/purchase.** Review consequential actions and check the intended target; native dispatch success does not verify an app-side effect.
+
+## Project status
+
+| Area | Current status |
+| :--- | :--- |
+| **Android releases** | Signed v0.0.16 ARM64 preview published; build/signing checks passed. In-place GitHub Releases/Komi updates; latest changes awaiting phone testing. |
+| **Android listener** | Live neural endpoint recognition, draggable ruby, edge glow, permission walkthrough, Quick Settings, armed lock suspension. Source and host regression checks passed; latest behavior needs phone verification. |
+| **Android commands** | App launch, navigation, numbered discovery, strong spoken matching, eligible dictation, bounded undo, map search, media keys and guarded selection. Individual app compatibility remains under test. |
+| **Android screen OCR** | Local English OCR on Android 14+, opt-in, explicit visual review. Device qualification ongoing. |
+| **Mac v0.5.2** | Separate native local-ASR/menu-bar/HUD PoC with live endpoints, fixture receipts, exact/semantic controls and browser navigation. Some author testing; full native device qualification remains open. |
+| **Native validation** | Linux BloodASR test audio produced real streaming partials and final text. Blood VM tests and Android Kotlin host regression suites exercise parsing, matching, safety, lifecycle, OCR policy, dock geometry and media grammar. They are not substitutes for OS/device integration tests. |
+| **Decision models** | Deterministic matcher in use. Hematite training and larger local model research remain experiments. |
+| **Android Auto / Assist Probe** | Separate research and diagnostic prototype. Not a shipping in-car assistant or universal replacement for Google Assistant. |
+
+### What is next
+
+- **Reliability:** refine actual Android app semantics, forum/split-panel discovery, stale target handling, media routing, device-specific overlay behavior and low-latency speech.
+- **Small local intelligence:** benchmark trained candidate scoring and abstention against representative non-sensitive fixtures; preserve fast deterministic matching.
+- **Personal workflows:** verified, typed sequences, local tools and integrations, optional local planning.
+- **Mac evolution:** bring lessons from the active Android build into the native Mac experience after native verification.
+- **Assistant/Auto research:** [Android Auto feasibility](docs/ANDROID_AUTO_RESEARCH.md) and the standalone [Assist Probe](experiments/assist-probe/README.md) test whether a parked car trigger invokes the phone assistant role. Probe has no mic, screen capture or car automation; routing is unverified and the original assistant must be restored after testing.
+- **Broader languages and TTS:** future work, not implemented product features.
+
+## Build from source
+
+### Android development build
+
+Install the pinned Blood compiler, JDK 17+, Kotlin 2.2.21, Android SDK platform 35, Build Tools and ARM64 NDK per the [Android build guide](apps/android/README.md).
 
 ```sh
 git clone https://github.com/PylotLight/Actwire.git
@@ -61,119 +184,11 @@ cd Actwire
 adb install -r apps/android/build/Actwire-dev.apk
 ```
 
-Open Actwire, grant the requested microphone/notification/overlay permissions and enable the floating control. Tap it to start and stop a take. Accessibility is **optional**. Use **Set up voice clicks** to open Android Settings and enable `Actwire voice clicks`; the app shows its grant/connection status. Actwire is a personal sideloaded app, not a Google Play release.
+A local debug-signed APK cannot replace a differently signed release. Use the signed release for normal in-place updates. Model and OCR dependencies are fetched and verified during the build; no runtime model download is needed after installation.
 
-The build fetches and verifies the ~30 MB English TinyASR model once. Recognition runs on-device without a network connection after installation.
+Release builds use the [manual signing workflow](docs/ANDROID_RELEASE.md) and canonical private signing identity. Normal pushes do not consume CI build minutes.
 
-## The experience
-
-| 1 · Speak | 2 · Understand | 3 · Act |
-| --- | --- | --- |
-| Invoke Actwire with the global shortcut or floating control. The animated drop and waveform indicate actual microphone capture. | On Mac, neural voice activity detection ends a phrase when you pause. Android still uses stop-to-finalize. | Mac opens known local apps and handles verified safe controls directly; other eligible controls ask once per action. The target flashes on screen. |
-
-**Try a first command on Mac:** start once, say `Open Calculator`, pause. Open **Command Test** from the droplet menu and say `Click Next, click Next, click Next, click Next` or `Click Next four times`. The safe fixture queue advances only after observing each receipt. In an ordinary app or browser, say **Show controls** to display numbered targets; say **Click number one** (or any shown number). This avoids guessing accessibility labels and disambiguates duplicate names. Supported browser-native toolbar navigation (Back, Forward, New Tab) can run directly; webpage actions show the target and require confirmation. Say `Stop listening` or use the shortcut/HUD to stop. See [live voice control](docs/LIVE_VOICE.md) and [control discovery](docs/CONTROL_HINTS.md).
-
-Android still uses the M2 exact-label proposal and manual finalization path. For Android Auto, see the [research and optional development probes](docs/ANDROID_AUTO_RESEARCH.md); they are not required to install the APK.
-
-## Why Actwire
-
-| | |
-| --- | --- |
-| **Always within reach** | A global Mac shortcut and menu-bar utility; a tap-accessible Android floating control. No dedicated chat window. |
-| **Speech on your device** | Pure Blood [BloodASR](https://github.com/SaddexRnx/BloodASR) streaming TinyASR inference. Visible live text, a final transcript, and no cloud account. |
-| **Understand the UI** | Native accessibility labels and roles, not blind coordinate taps. Exact matching, fresh foreground controls and observable test receipts; more general commands remain guarded. |
-| **Small intelligence first** | Exact rules already handle straightforward commands. Next: a tiny trainable local candidate ranker, calibrated abstention, and an optional decision model for ambiguous tasks. |
-| **One core, native platforms** | Blood state, decision logic, inference and HUD rendering; thin AppKit/AVFoundation and Kotlin/JNI integration where the OS requires it. |
-| **Designed for control** | Opt-in microphone and accessibility permissions, direct safe commands, confirmation for other eligible actions, cancellation, stale-target checks and a visible stop. |
-
-### Where this is going
-
-- **Everyday device actions:** navigate apps, toggle routine controls, launch tools, and use short phrases rather than repetitive clicking.
-- **Context-aware local intelligence:** understand the current screen, suggest the right control even when the phrasing isn't exact, and chain a small number of typed steps with observed outcomes.
-- **Personal skills:** user-authored repeatable workflows and integrations with tools such as Inkfish and Wallfish, without needing a server for ordinary commands.
-- **Optional larger reasoning:** local decision models and LLMs for complex requests, with latency and memory budgets rather than invoking a large model on every action.
-- **Hands-free companion:** investigate permission-compatible Android Auto voice interaction for supported use cases. Not implemented, and projected Auto assistant routing remains an open feasibility question.
-
-These are product goals. The current POC intentionally excludes complex workflows, system/protected surfaces, credentials, recognized sensitive actions and arbitrary navigation.
-
-## How it works
-
-```mermaid
-flowchart LR
-    U[Shortcut or floating control] --> A[Native microphone]
-    A --> B[BloodASR · local speech]
-    B -->|Live partials| H[Native HUD]
-    B -->|Neural endpoint / final transcript| C[Blood command matcher]
-    OS[Foreground accessibility] --> C
-    C -->|Known safe command| R[Re-observe target]
-    C -->|Other unique target| P[Review proposal]
-    C -->|Ambiguous or missing| X[Abstain]
-    P -->|Explicit confirmation| R[Re-observe target]
-    R --> E[Native semantic action + target outline]
-    E --> V[Verify receipt / continue queue]
-    M[Future tiny trained ranker / d1] -.-> C
-```
-
-Today the app uses an exact single-label matcher rather than a learned action model. The [Hematite experiment](experiments/hematite) proves a small Blood training loop. Next we will benchmark a learned ranker on real, labelled, non-sensitive candidate fixtures; only then expand to semantic suggestions and broader planning.
-
-## Privacy
-
-- **No cloud speech service.** The English TinyASR weights are verified during the build; ASR runs locally with no audio uploads.
-- **No audio or transcript history.** Voice samples, interim/final text and eligible control labels are transient in RAM. Public prepared model weights are cached on device.
-- **Accessibility is opt-in.** The current adapter reads eligible foreground control labels only after a valid finalized command, never editable/password values, and rechecks the original target before dispatch. The test fixture exposes only its own receipt for verification. No continuous screenshot capture or background text harvesting.
-- **Live control stays scoped.** Safe typed Mac launches and explicitly supported navigation can run directly; other eligible actions require confirmation. A partial transcript can never act. Expired, missing, ambiguous, changed or recognized protected targets are rejected. Native acceptance is not proof of an app-side effect; the current exclusion rules are conservative heuristics, not a security audit.
-- **No accounts or telemetry.** Network is needed at build time to fetch pinned dependencies and model assets. The Android application does not request INTERNET permission.
-
-## Project status
-
-| Capability | Status |
-| --- | --- |
-| Native Mac HUD/global shortcut | POC; initial HUD ran on author’s Mac |
-| Menu-bar controls and Quit | Implemented; native device verification pending |
-| Android floating listener | Implemented; APK/device verification pending |
-| Local English streaming ASR | Native Linux speech tests passed; Mac/Android mic tests pending |
-| Exact command proposals and explicit confirmation | Native Blood speech-to-decision test passed; OS dispatch verification pending |
-| Native accessibility | Mac AXPress observed by the author in the fixture; Android ACTION_CLICK implemented; new live/queue/outline device checks pending |
-| Direct app opening | Mac: known local apps via public NSWorkspace API, no per-action confirmation |
-| Live neural voice endpoints | Native Linux VAD + ASR test passed; Mac live host implemented; Android port pending |
-| Ordered safe commands and target outline | Mac fixture queue with natural spoken separators and receipt gate; Mac device check pending |
-| Browser and numbered controls | Visible native/website AX controls, number hints, scoped toolbar navigation; Mac device checks pending |
-| Learned decision model | Hematite training experiment only; production ranker not integrated |
-| Multilingual ASR, TTS, skills, Android Auto and local LLMs | Planned |
-
-## Roadmap
-
-- **M0 — Native shell:** shared Blood state, global trigger and overlay.
-- **M1 — Speech:** true microphone capture and live local ASR.
-- **M2 — Action surface:** final commands, exact matching, explicit confirmation, semantic accessibility action. Device qualification is next.
-- **M3 — Live decisions:** Mac neural endpoints, continuous listening and scoped auto-dispatch, fixture command queue and target highlight; Android parity + compact candidate ranker next.
-- **M4 — Skills:** typed actions with verified postconditions, short safe workflows and optional local model planning.
-- **M5 — Companion:** investigate integrations, TTS and Android Auto within its supported safety and permission boundaries.
-
-## FAQ
-
-<details><summary><b>Does it replace Siri, Gemini or Google Assistant?</b></summary>
-
-Not yet. Actwire is a local voice control utility, not a privileged system assistant. The first goal is a reliable native companion for app actions. Assistant roles and Android Auto are separate platform feasibility work.
-
-</details>
-<details><summary><b>Does it need a large language model or API subscription?</b></summary>
-
-No. The current ASR and command selection are local, small and deterministic. Later local decision models are optional; the simple path should stay fast.
-
-</details>
-<details><summary><b>Can it click anything on screen?</b></summary>
-
-No. Actwire matches exact eligible semantic controls and revalidates the target. The live Mac build directly runs known local launches and a small safe action set; other eligible controls still require confirmation. Protected apps/screens, sensitive actions and arbitrary multi-step tasks are excluded. Supported browsers can expose their visible semantic controls; website actions keep confirmation.
-
-</details>
-<details><summary><b>Why Blood instead of Electron or a web UI?</b></summary>
-
-Actwire needs a small native always-available surface, responsive audio processing and low-overhead local inference. The shared [Blood](https://github.com/anomalyco/blood) code supplies these; OS permission and accessibility APIs use deliberately narrow platform adapters.
-
-</details>
-
-## Development
+### Shared developer checks
 
 ```sh
 blood pkg fetch
@@ -183,16 +198,11 @@ blood test apps/macos --engine vm
 blood test apps/android --engine vm
 ```
 
-To reproduce actual native ASR and command matching on Linux, see [ASR integration](docs/ASR.md) and [M2 command pipeline](docs/COMMANDS.md). These tests do not exercise OS accessibility; the platform guides include device test checklists.
-
-- [Accessibility setup, permissions and local signing](docs/PERMISSIONS.md)
-- [Architecture and staged implementation](docs/ARCHITECTURE.md)
-- [Streaming ASR](docs/ASR.md) · [Voice commands and accessibility](docs/COMMANDS.md)
-- [Native models and Hematite training](docs/MODELS.md) · [Donor projects](docs/DONORS.md)
-- [Android Auto feasibility](docs/ANDROID_AUTO.md) · [Deep dive and parked test plan](docs/ANDROID_AUTO_RESEARCH.md)
-- [Validation ledger](docs/VALIDATION.md)
-- [macOS build and usage](apps/macos/README.md) · [Android build and usage](apps/android/README.md) · [Manual APK releases for Komi](docs/ANDROID_RELEASE.md)
+- [Architecture](docs/ARCHITECTURE.md) · [Streaming ASR](docs/ASR.md) · [Voice commands](docs/COMMANDS.md)
+- [Control discovery](docs/CONTROL_HINTS.md) · [Screen OCR](docs/VISUAL_FALLBACK.md) · [Permissions](docs/PERMISSIONS.md)
+- [Models and training](docs/MODELS.md) · [Donor projects](docs/DONORS.md) · [Validation ledger](docs/VALIDATION.md)
+- [Android build and device tests](apps/android/README.md) · [Mac build and device tests](apps/macos/README.md)
 
 ## License
 
-MIT. See [LICENSE](LICENSE). BloodASR, TinyASR weights and other dependencies retain their respective licenses; model weights are downloaded and verified during builds, not committed in this repository.
+MIT. See [LICENSE](LICENSE). BloodASR, TinyASR, Tesseract and other dependencies retain their respective licenses; pinned weights and third-party notices are included or fetched by the build as documented.
