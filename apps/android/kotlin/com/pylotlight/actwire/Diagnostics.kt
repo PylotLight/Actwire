@@ -70,6 +70,9 @@ internal object Diagnostics {
         return if (trace.isEmpty()) base else "MATCH TRACE (opt-in, heuristics only)\n$trace\n\nEVENTS\n$base"
     }
 
+    @Synchronized fun timingReport(context: Context): String =
+        TimingReport.summarize(prefs(context).getString(KEY, "").orEmpty())
+
     @Synchronized fun clear(context: Context) = prefs(context).edit().remove(KEY).remove(MATCH_TRACE).apply()
 
     // Never persist raw exceptions, transcripts, labels, or result strings.

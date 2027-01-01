@@ -52,6 +52,10 @@ class MainActivity : Activity() {
             setOnClickListener { startActivity(Intent(context, SettingsActivity::class.java)) }
         })
         RubyUi.add(body, header)
+        val version = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
+        RubyUi.add(body, RubyUi.quiet(this, "v$version · Updates & changelog ›", cue = CueEvent.MENU_OPEN).apply {
+            setOnClickListener { startActivity(Intent(context, UpdatesActivity::class.java)) }
+        }, 4)
 
         val hero = RubyUi.card(this, accent = true)
         val signal = RubyUi.row(this)
@@ -84,17 +88,17 @@ class MainActivity : Activity() {
         RubyUi.section(body, "Voice commands")
         val commands = RubyUi.card(this)
         for ((phrase, hint) in listOf(
-            "Open Maps and navigate home" to "Launch turn-by-turn navigation home in one flow",
-            "Open Maps and navigate to Sydney Airport" to "Auto-search and start navigation to a place",
-            "Open Spotify and play jazz" to "Open your music app and start playing a search or media",
+            "Open Maps and navigate home" to "Open Maps and request directions home",
+            "Open Maps and navigate to Sydney Airport" to "Request a route to a named place",
+            "Open Spotify and play jazz" to "Request a search in the selected music app",
             "Show controls" to "Numbered list — say a number or the item name",
-            "Go back" to "Navigate, scroll or say “undo”",
+            "Go back" to "Navigate back; undo restores Actwire text edits",
             "Type hello" to "Insert text in a focused field (never submits)"
         )) {
             RubyUi.add(commands, RubyUi.text(this, "“$phrase”", 16, RubyUi.ink, true), if (commands.childCount == 0) 0 else 12)
             RubyUi.add(commands, RubyUi.text(this, hint, 13, RubyUi.secondary), 2)
         }
-        RubyUi.add(commands, RubyUi.text(this, "Click confirmations can be toggled in Settings (skipped by default for non-protected targets). Abstract phrases like “keep reading” suggest a command without acting.", 12, RubyUi.muted), 12)
+        RubyUi.add(commands, RubyUi.text(this, "Unique everyday controls can run directly. Suggestions, ambiguous targets and sensitive actions need review. Try “what can I tap?” for guidance.", 12, RubyUi.muted), 12)
         practice = RubyUi.button(this, "", cue = CueEvent.MENU_OPEN)
         RubyUi.add(commands, practice, 16)
         practice.setOnClickListener {

@@ -89,6 +89,7 @@ internal object CuePreferences {
     fun volume(c: Context) = store(c).getInt("volume",DEFAULT_VOLUME).coerceIn(0,100)
     fun playInSilent(c: Context) = store(c).getBoolean("play_in_silent",true)
     fun setPlayInSilent(c: Context,v: Boolean) { store(c).edit().putBoolean("play_in_silent",v).apply() }
+    // Legacy preference now means guarded session cues, never playback into accepted PCM.
     fun playWhileListening(c: Context) = store(c).getBoolean("play_while_listening",true)
     fun setPlayWhileListening(c: Context,v: Boolean) { store(c).edit().putBoolean("play_while_listening",v).apply() }
     fun override(c: Context,e: CueEvent) = store(c).getString("event.${e.id}",CueCatalog.PACK_DEFAULT)
@@ -144,6 +145,7 @@ internal object CueAudio {
     private var previewContext: Context? = null
     private var pendingLiveId: String? = null
     private var pendingLiveContext: Context? = null
+    private var pendingLiveDeadline = 0L
 
     private fun engine(c: Context): SoundPool? {
         pool?.let { return it }
@@ -158,7 +160,7 @@ internal object CueAudio {
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()).build()
             p.setOnLoadCompleteListener { _,sample,status ->
                 main.post {
-                    if (!samples.containsValue(sample)) return@post
+                    if (pool !== p || !samples.containsValue(sample)) return@post
                     val failedId=if(status==0) null else samples.entries.firstOrNull { it.value==sample }?.key
                     if (status == 0) ready.add(sample)
                     else failedId?.let { failed.add(it) }
@@ -166,7 +168,7 @@ internal object CueAudio {
                     val wantedCtx = pendingLiveContext
                     if (wanted != null && wantedCtx != null && samples[wanted] == sample) {
                         pendingLiveId = null; pendingLiveContext = null
-                        if (status == 0 && (CuePreferences.playWhileListening(wantedCtx) || !reserved))
+                        if (status == 0 && !reserved && SystemClock.elapsedRealtime() <= pendingLiveDeadline)
                             playId(wantedCtx, wanted, duringDecision = false)
                     }
                     if(failedId!=null) {
@@ -203,7 +205,7 @@ internal object CueAudio {
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()).build()
             p.setOnLoadCompleteListener { _,sample,status ->
                 main.post {
-                    if (!previewSamples.containsValue(sample)) return@post
+                    if (previewPool !== p || !previewSamples.containsValue(sample)) return@post
                     val failedId=if(status==0) null else previewSamples.entries.firstOrNull { it.value==sample }?.key
                     if (status == 0) previewReady.add(sample)
                     else failedId?.let { previewFailed.add(it) }
@@ -289,7 +291,7 @@ internal object CueAudio {
     }
 
     private fun playPreviewId(c: Context, id: String): CuePreviewStatus {
-        val block = CuePolicy.previewBlock(!CuePreferences.playWhileListening(c) && reserved, CuePreferences.volume(c), id in CueCatalog.library(c).byId)
+        val block = CuePolicy.previewBlock(reserved, CuePreferences.volume(c), id in CueCatalog.library(c).byId)
         if (block != null) return block
         val duration = CuePolicy.guardedDuration(duration(c, id), false)
         if (duration == 0L) return CuePreviewStatus.MISSING_CLIP
@@ -311,22 +313,24 @@ internal object CueAudio {
     }
 
     private fun playId(c: Context,id: String,duringDecision: Boolean): Long {
-        val allowWhileListening = CuePreferences.playWhileListening(c)
-        if (!audible(c) || (!allowWhileListening && !reservations.allows(c,duringDecision))) return 0
-        val duration=CuePolicy.guardedDuration(duration(c,id),!allowWhileListening && duringDecision)
+        if (!audible(c) || !reservations.allows(c,duringDecision) ||
+            (duringDecision && !CuePreferences.playWhileListening(c))) return 0
+        val duration=CuePolicy.guardedDuration(duration(c,id),duringDecision)
         if (duration == 0L) return 0
         val sample=load(c,id) ?: return 0
         if (sample !in ready) {
             // Queue the first uncached tap so it plays once ready instead of dropping silently.
-            if (allowWhileListening || (!reserved && !duringDecision)) {
+            if (!reserved && !duringDecision) {
                 pendingLiveId = id
                 pendingLiveContext = c.applicationContext
+                pendingLiveDeadline = SystemClock.elapsedRealtime() + 250L
             }
             return 0
         }
         val p=pool ?: return 0
         return try {
             if (activePreviewStream != 0) { previewPool?.stop(activePreviewStream); activePreviewStream = 0; activePreviewSample = null; activePreview = false }
+            if (activeStream != 0) p.stop(activeStream)
             val v=CuePreferences.volume(c)/100f
             activeStream=p.play(sample,v,v,1,0,1f)
             if (activeStream==0) 0L else {
@@ -341,26 +345,26 @@ internal object CueAudio {
     fun play(c: Context,event: CueEvent,duringDecision: Boolean=false): Long =
         CuePreferences.resolved(c,event)?.let { playId(c,it,duringDecision) } ?: 0L
 
-    /** Play the activation cue on listen start. When playWhileListening is
-     * enabled (default), cues share the media volume stream and do not block
-     * microphone startup with a pre-mic silence guard. */
+    /** Reserve the entire microphone session. Quiet mode suppresses both
+     * activation and decision cues; old playback still gets its tail guard. */
     fun reserve(c: Context): Long {
-        val allowWhileListening = CuePreferences.playWhileListening(c)
-        if (allowWhileListening) {
-            val id=CuePreferences.resolved(c,CueEvent.LISTEN_START)
-            if(id!=null) playId(c,id,false)
+        if (reserved) {
+            stopPlayback()
             reservations.acquire(c)
-            return 0L
+            return (guardUntil-SystemClock.elapsedRealtime()).coerceAtLeast(0L)
         }
-        if (reserved) { reservations.acquire(c); return 0L }
         stopPlayback()
         val id=CuePreferences.resolved(c,CueEvent.LISTEN_START)
-        if(id!=null && CuePolicy.activationAllowed(duration(c,id))) playId(c,id,false)
+        if(CuePreferences.playWhileListening(c) && id!=null && CuePolicy.activationAllowed(duration(c,id)))
+            playId(c,id,false)
+        // Never replay an activation asynchronously after PCM begins.
+        pendingLiveId=null; pendingLiveContext=null; pendingLiveDeadline=0L
         reservations.acquire(c)
         return (guardUntil-SystemClock.elapsedRealtime()).coerceAtLeast(0L)
     }
     fun release(owner: Context) { reservations.release(owner) }
     fun stopPlayback() {
+        pendingLiveId=null; pendingLiveContext=null; pendingLiveDeadline=0L
         cancelPreview()
         var hadStream = false
         if (activeStream != 0) {
@@ -404,7 +408,7 @@ internal object CueAudio {
     }
     fun preview(c: Context,id: String,reply: (CuePreviewStatus)->Unit) {
         cancelPreview()
-        val block = CuePolicy.previewBlock(!CuePreferences.playWhileListening(c) && reserved, CuePreferences.volume(c), id in CueCatalog.library(c).byId)
+        val block = CuePolicy.previewBlock(reserved, CuePreferences.volume(c), id in CueCatalog.library(c).byId)
         if (block != null) { reply(block); return }
         val sample=loadPreview(c,id) ?: run { reply(CuePreviewStatus.LOAD_FAILED); return }
         if (sample in previewReady) { reply(playPreviewId(c,id)); return }
@@ -412,6 +416,6 @@ internal object CueAudio {
         main.postDelayed({ if (previewReply === reply) cancelPreview(CuePreviewStatus.TIMEOUT) },2000L)
     }
     fun previewBlock(c: Context): CuePreviewStatus? =
-        CuePolicy.previewBlock(!CuePreferences.playWhileListening(c) && reserved, CuePreferences.volume(c), true)
+        CuePolicy.previewBlock(reserved, CuePreferences.volume(c), true)
     fun previewAllowed(c: Context) = previewBlock(c) == null
 }

@@ -1,0 +1,750 @@
+{
+  "schema": "actwire-goal-charhash-v1",
+  "seed": 260101,
+  "epochs": 100,
+  "bins": 2048,
+  "score_scale": 1024,
+  "feature_scale": 16,
+  "margin_threshold": 4327,
+  "int32_weight_bytes": 40980,
+  "weight_sha256": "15f30630ca0194d24c6065e976f8c169abdf3f0eaa2b6d8f747a6da3a8fa1bdf",
+  "corpus_sha256": "b36fb279c3f9ab70a9696ca7f850fae71e3c44ad25b90fd336e2f0f8a9c21006",
+  "splits": {
+    "train": {
+      "families": 50,
+      "baseline": {
+        "cases": 300,
+        "eligible": 168,
+        "negatives": 132,
+        "correct_suggestions": 25,
+        "wrong_suggestions": 0,
+        "missed_eligible": 143,
+        "correct_abstentions": 132,
+        "false_suggestions_on_negative": 0,
+        "precision": 1.0,
+        "recall": 0.1488095238095238,
+        "coverage": 0.08333333333333333,
+        "negative_abstention": 1.0,
+        "confusion": {
+          "controls": {
+            "controls": 4,
+            "down": 0,
+            "back": 0,
+            "pause": 0,
+            "abstain": 38
+          },
+          "down": {
+            "controls": 0,
+            "down": 4,
+            "back": 0,
+            "pause": 0,
+            "abstain": 38
+          },
+          "back": {
+            "controls": 0,
+            "down": 0,
+            "back": 10,
+            "pause": 0,
+            "abstain": 32
+          },
+          "pause": {
+            "controls": 0,
+            "down": 0,
+            "back": 0,
+            "pause": 7,
+            "abstain": 35
+          },
+          "abstain": {
+            "controls": 0,
+            "down": 0,
+            "back": 0,
+            "pause": 0,
+            "abstain": 132
+          }
+        }
+      },
+      "raw_argmax": {
+        "cases": 300,
+        "eligible": 168,
+        "negatives": 132,
+        "correct_suggestions": 168,
+        "wrong_suggestions": 0,
+        "missed_eligible": 0,
+        "correct_abstentions": 132,
+        "false_suggestions_on_negative": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "coverage": 0.56,
+        "negative_abstention": 1.0,
+        "confusion": {
+          "controls": {
+            "controls": 42,
+            "down": 0,
+            "back": 0,
+            "pause": 0,
+            "abstain": 0
+          },
+          "down": {
+            "controls": 0,
+            "down": 42,
+            "back": 0,
+            "pause": 0,
+            "abstain": 0
+          },
+          "back": {
+            "controls": 0,
+            "down": 0,
+            "back": 42,
+            "pause": 0,
+            "abstain": 0
+          },
+          "pause": {
+            "controls": 0,
+            "down": 0,
+            "back": 0,
+            "pause": 42,
+            "abstain": 0
+          },
+          "abstain": {
+            "controls": 0,
+            "down": 0,
+            "back": 0,
+            "pause": 0,
+            "abstain": 132
+          }
+        }
+      },
+      "guard_only": {
+        "cases": 300,
+        "eligible": 168,
+        "negatives": 132,
+        "correct_suggestions": 168,
+        "wrong_suggestions": 0,
+        "missed_eligible": 0,
+        "correct_abstentions": 132,
+        "false_suggestions_on_negative": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "coverage": 0.56,
+        "negative_abstention": 1.0,
+        "confusion": {
+          "controls": {
+            "controls": 42,
+            "down": 0,
+            "back": 0,
+            "pause": 0,
+            "abstain": 0
+          },
+          "down": {
+            "controls": 0,
+            "down": 42,
+            "back": 0,
+            "pause": 0,
+            "abstain": 0
+          },
+          "back": {
+            "controls": 0,
+            "down": 0,
+            "back": 42,
+            "pause": 0,
+            "abstain": 0
+          },
+          "pause": {
+            "controls": 0,
+            "down": 0,
+            "back": 0,
+            "pause": 42,
+            "abstain": 0
+          },
+          "abstain": {
+            "controls": 0,
+            "down": 0,
+            "back": 0,
+            "pause": 0,
+            "abstain": 132
+          }
+        }
+      },
+      "shadow": {
+        "cases": 300,
+        "eligible": 168,
+        "negatives": 132,
+        "correct_suggestions": 35,
+        "wrong_suggestions": 0,
+        "missed_eligible": 133,
+        "correct_abstentions": 132,
+        "false_suggestions_on_negative": 0,
+        "precision": 1.0,
+        "recall": 0.20833333333333334,
+        "coverage": 0.11666666666666667,
+        "negative_abstention": 1.0,
+        "confusion": {
+          "controls": {
+            "controls": 8,
+            "down": 0,
+            "back": 0,
+            "pause": 0,
+            "abstain": 34
+          },
+          "down": {
+            "controls": 0,
+            "down": 12,
+            "back": 0,
+            "pause": 0,
+            "abstain": 30
+          },
+          "back": {
+            "controls": 0,
+            "down": 0,
+            "back": 9,
+            "pause": 0,
+            "abstain": 33
+          },
+          "pause": {
+            "controls": 0,
+            "down": 0,
+            "back": 0,
+            "pause": 6,
+            "abstain": 36
+          },
+          "abstain": {
+            "controls": 0,
+            "down": 0,
+            "back": 0,
+            "pause": 0,
+            "abstain": 132
+          }
+        }
+      },
+      "guarded": 55,
+      "wrong_rows": [],
+      "margin_bins_unguarded_non_abstain": [
+        {
+          "score_range": [
+            0,
+            1024
+          ],
+          "suggestions": 0,
+          "correct": 0
+        },
+        {
+          "score_range": [
+            1024,
+            2048
+          ],
+          "suggestions": 7,
+          "correct": 7
+        },
+        {
+          "score_range": [
+            2048,
+            4096
+          ],
+          "suggestions": 113,
+          "correct": 113
+        },
+        {
+          "score_range": [
+            4096,
+            1000000000
+          ],
+          "suggestions": 48,
+          "correct": 48
+        }
+      ]
+    },
+    "dev": {
+      "families": 21,
+      "baseline": {
+        "cases": 126,
+        "eligible": 72,
+        "negatives": 54,
+        "correct_suggestions": 0,
+        "wrong_suggestions": 0,
+        "missed_eligible": 72,
+        "correct_abstentions": 54,
+        "false_suggestions_on_negative": 0,
+        "precision": null,
+        "recall": 0.0,
+        "coverage": 0.0,
+        "negative_abstention": 1.0,
+        "confusion": {
+          "controls": {
+            "controls": 0,
+            "down": 0,
+            "back": 0,
+            "pause": 0,
+            "abstain": 18
+          },
+          "down": {
+            "controls": 0,
+            "down": 0,
+            "back": 0,
+            "pause": 0,
+            "abstain": 18
+          },
+          "back": {
+            "controls": 0,
+            "down": 0,
+            "back": 0,
+            "pause": 0,
+            "abstain": 18
+          },
+          "pause": {
+            "controls": 0,
+            "down": 0,
+            "back": 0,
+            "pause": 0,
+            "abstain": 18
+          },
+          "abstain": {
+            "controls": 0,
+            "down": 0,
+            "back": 0,
+            "pause": 0,
+            "abstain": 54
+          }
+        }
+      },
+      "raw_argmax": {
+        "cases": 126,
+        "eligible": 72,
+        "negatives": 54,
+        "correct_suggestions": 63,
+        "wrong_suggestions": 17,
+        "missed_eligible": 9,
+        "correct_abstentions": 37,
+        "false_suggestions_on_negative": 17,
+        "precision": 0.7875,
+        "recall": 0.875,
+        "coverage": 0.6349206349206349,
+        "negative_abstention": 0.6851851851851852,
+        "confusion": {
+          "controls": {
+            "controls": 14,
+            "down": 0,
+            "back": 0,
+            "pause": 0,
+            "abstain": 4
+          },
+          "down": {
+            "controls": 0,
+            "down": 17,
+            "back": 0,
+            "pause": 0,
+            "abstain": 1
+          },
+          "back": {
+            "controls": 0,
+            "down": 0,
+            "back": 18,
+            "pause": 0,
+            "abstain": 0
+          },
+          "pause": {
+            "controls": 0,
+            "down": 0,
+            "back": 0,
+            "pause": 14,
+            "abstain": 4
+          },
+          "abstain": {
+            "controls": 2,
+            "down": 5,
+            "back": 2,
+            "pause": 8,
+            "abstain": 37
+          }
+        }
+      },
+      "guard_only": {
+        "cases": 126,
+        "eligible": 72,
+        "negatives": 54,
+        "correct_suggestions": 63,
+        "wrong_suggestions": 7,
+        "missed_eligible": 9,
+        "correct_abstentions": 47,
+        "false_suggestions_on_negative": 7,
+        "precision": 0.9,
+        "recall": 0.875,
+        "coverage": 0.5555555555555556,
+        "negative_abstention": 0.8703703703703703,
+        "confusion": {
+          "controls": {
+            "controls": 14,
+            "down": 0,
+            "back": 0,
+            "pause": 0,
+            "abstain": 4
+          },
+          "down": {
+            "controls": 0,
+            "down": 17,
+            "back": 0,
+            "pause": 0,
+            "abstain": 1
+          },
+          "back": {
+            "controls": 0,
+            "down": 0,
+            "back": 18,
+            "pause": 0,
+            "abstain": 0
+          },
+          "pause": {
+            "controls": 0,
+            "down": 0,
+            "back": 0,
+            "pause": 14,
+            "abstain": 4
+          },
+          "abstain": {
+            "controls": 1,
+            "down": 3,
+            "back": 0,
+            "pause": 3,
+            "abstain": 47
+          }
+        }
+      },
+      "shadow": {
+        "cases": 126,
+        "eligible": 72,
+        "negatives": 54,
+        "correct_suggestions": 2,
+        "wrong_suggestions": 0,
+        "missed_eligible": 70,
+        "correct_abstentions": 54,
+        "false_suggestions_on_negative": 0,
+        "precision": 1.0,
+        "recall": 0.027777777777777776,
+        "coverage": 0.015873015873015872,
+        "negative_abstention": 1.0,
+        "confusion": {
+          "controls": {
+            "controls": 0,
+            "down": 0,
+            "back": 0,
+            "pause": 0,
+            "abstain": 18
+          },
+          "down": {
+            "controls": 0,
+            "down": 2,
+            "back": 0,
+            "pause": 0,
+            "abstain": 16
+          },
+          "back": {
+            "controls": 0,
+            "down": 0,
+            "back": 0,
+            "pause": 0,
+            "abstain": 18
+          },
+          "pause": {
+            "controls": 0,
+            "down": 0,
+            "back": 0,
+            "pause": 0,
+            "abstain": 18
+          },
+          "abstain": {
+            "controls": 0,
+            "down": 0,
+            "back": 0,
+            "pause": 0,
+            "abstain": 54
+          }
+        }
+      },
+      "guarded": 27,
+      "wrong_rows": [],
+      "margin_bins_unguarded_non_abstain": [
+        {
+          "score_range": [
+            0,
+            1024
+          ],
+          "suggestions": 22,
+          "correct": 18
+        },
+        {
+          "score_range": [
+            1024,
+            2048
+          ],
+          "suggestions": 20,
+          "correct": 20
+        },
+        {
+          "score_range": [
+            2048,
+            4096
+          ],
+          "suggestions": 25,
+          "correct": 23
+        },
+        {
+          "score_range": [
+            4096,
+            1000000000
+          ],
+          "suggestions": 3,
+          "correct": 2
+        }
+      ]
+    },
+    "test": {
+      "families": 38,
+      "baseline": {
+        "cases": 228,
+        "eligible": 120,
+        "negatives": 108,
+        "correct_suggestions": 0,
+        "wrong_suggestions": 1,
+        "missed_eligible": 120,
+        "correct_abstentions": 107,
+        "false_suggestions_on_negative": 1,
+        "precision": 0.0,
+        "recall": 0.0,
+        "coverage": 0.0043859649122807015,
+        "negative_abstention": 0.9907407407407407,
+        "confusion": {
+          "controls": {
+            "controls": 0,
+            "down": 0,
+            "back": 0,
+            "pause": 0,
+            "abstain": 30
+          },
+          "down": {
+            "controls": 0,
+            "down": 0,
+            "back": 0,
+            "pause": 0,
+            "abstain": 30
+          },
+          "back": {
+            "controls": 0,
+            "down": 0,
+            "back": 0,
+            "pause": 0,
+            "abstain": 30
+          },
+          "pause": {
+            "controls": 0,
+            "down": 0,
+            "back": 0,
+            "pause": 0,
+            "abstain": 30
+          },
+          "abstain": {
+            "controls": 1,
+            "down": 0,
+            "back": 0,
+            "pause": 0,
+            "abstain": 107
+          }
+        }
+      },
+      "raw_argmax": {
+        "cases": 228,
+        "eligible": 120,
+        "negatives": 108,
+        "correct_suggestions": 78,
+        "wrong_suggestions": 19,
+        "missed_eligible": 42,
+        "correct_abstentions": 89,
+        "false_suggestions_on_negative": 19,
+        "precision": 0.8041237113402062,
+        "recall": 0.65,
+        "coverage": 0.42543859649122806,
+        "negative_abstention": 0.8240740740740741,
+        "confusion": {
+          "controls": {
+            "controls": 14,
+            "down": 0,
+            "back": 0,
+            "pause": 0,
+            "abstain": 16
+          },
+          "down": {
+            "controls": 0,
+            "down": 19,
+            "back": 0,
+            "pause": 0,
+            "abstain": 11
+          },
+          "back": {
+            "controls": 0,
+            "down": 0,
+            "back": 21,
+            "pause": 0,
+            "abstain": 9
+          },
+          "pause": {
+            "controls": 0,
+            "down": 0,
+            "back": 0,
+            "pause": 24,
+            "abstain": 6
+          },
+          "abstain": {
+            "controls": 5,
+            "down": 3,
+            "back": 5,
+            "pause": 6,
+            "abstain": 89
+          }
+        }
+      },
+      "guard_only": {
+        "cases": 228,
+        "eligible": 120,
+        "negatives": 108,
+        "correct_suggestions": 77,
+        "wrong_suggestions": 13,
+        "missed_eligible": 43,
+        "correct_abstentions": 95,
+        "false_suggestions_on_negative": 13,
+        "precision": 0.8555555555555555,
+        "recall": 0.6416666666666667,
+        "coverage": 0.39473684210526316,
+        "negative_abstention": 0.8796296296296297,
+        "confusion": {
+          "controls": {
+            "controls": 14,
+            "down": 0,
+            "back": 0,
+            "pause": 0,
+            "abstain": 16
+          },
+          "down": {
+            "controls": 0,
+            "down": 18,
+            "back": 0,
+            "pause": 0,
+            "abstain": 12
+          },
+          "back": {
+            "controls": 0,
+            "down": 0,
+            "back": 21,
+            "pause": 0,
+            "abstain": 9
+          },
+          "pause": {
+            "controls": 0,
+            "down": 0,
+            "back": 0,
+            "pause": 24,
+            "abstain": 6
+          },
+          "abstain": {
+            "controls": 4,
+            "down": 2,
+            "back": 3,
+            "pause": 4,
+            "abstain": 95
+          }
+        }
+      },
+      "shadow": {
+        "cases": 228,
+        "eligible": 120,
+        "negatives": 108,
+        "correct_suggestions": 0,
+        "wrong_suggestions": 1,
+        "missed_eligible": 120,
+        "correct_abstentions": 107,
+        "false_suggestions_on_negative": 1,
+        "precision": 0.0,
+        "recall": 0.0,
+        "coverage": 0.0043859649122807015,
+        "negative_abstention": 0.9907407407407407,
+        "confusion": {
+          "controls": {
+            "controls": 0,
+            "down": 0,
+            "back": 0,
+            "pause": 0,
+            "abstain": 30
+          },
+          "down": {
+            "controls": 0,
+            "down": 0,
+            "back": 0,
+            "pause": 0,
+            "abstain": 30
+          },
+          "back": {
+            "controls": 0,
+            "down": 0,
+            "back": 0,
+            "pause": 0,
+            "abstain": 30
+          },
+          "pause": {
+            "controls": 0,
+            "down": 0,
+            "back": 0,
+            "pause": 0,
+            "abstain": 30
+          },
+          "abstain": {
+            "controls": 1,
+            "down": 0,
+            "back": 0,
+            "pause": 0,
+            "abstain": 107
+          }
+        }
+      },
+      "guarded": 56,
+      "wrong_rows": [
+        {
+          "family": "target-ambiguity",
+          "text": "what can i do",
+          "expected": "abstain",
+          "suggested": "controls"
+        }
+      ],
+      "margin_bins_unguarded_non_abstain": [
+        {
+          "score_range": [
+            0,
+            1024
+          ],
+          "suggestions": 38,
+          "correct": 31
+        },
+        {
+          "score_range": [
+            1024,
+            2048
+          ],
+          "suggestions": 24,
+          "correct": 23
+        },
+        {
+          "score_range": [
+            2048,
+            4096
+          ],
+          "suggestions": 24,
+          "correct": 21
+        },
+        {
+          "score_range": [
+            4096,
+            1000000000
+          ],
+          "suggestions": 4,
+          "correct": 2
+        }
+      ]
+    }
+  }
+}

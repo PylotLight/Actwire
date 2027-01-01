@@ -1,6 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.pylotlight.actwire">
     <uses-sdk android:minSdkVersion="36" android:targetSdkVersion="36" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -44,6 +46,8 @@
         </service>
         <activity android:name=".SoundPickerActivity" android:label="Actwire sound library" android:exported="false" />
         <activity android:name=".SoundSettingsActivity" android:label="Actwire sounds" android:exported="false" />
+        <activity android:name=".UpdatesActivity" android:label="Actwire updates" android:exported="false" />
+        <receiver android:name=".UpdateInstallReceiver" android:exported="false" />
         <activity android:name=".SettingsActivity" android:label="Actwire settings" android:exported="false" />
         <activity android:name=".OnboardingActivity" android:label="Actwire setup" android:exported="false" />
         <activity android:name=".PermissionsActivity" android:label="Actwire permissions" android:exported="false" />

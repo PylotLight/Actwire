@@ -1,0 +1,121 @@
+[
+  {
+    "tag_name": "v0.0.23",
+    "draft": false,
+    "prerelease": false,
+    "published_at": "2027-01-01T09:49:58Z",
+    "body": "Signed Android development APK, ARM64 (Android 16+, Vulkan 1.1). VersionCode: 23. Commit: 7edad469b16c253d36cca1a1c735fe22ef62abf7. This POC still requires physical-device validation of microphone, Vulkan overlay, offline ASR and accessibility. No production-support claim.\n\n## Reliability and contextual controls\n\n- Guarded sound feedback, voice-capture interruption on microphone silencing or route change, optional per-session device noise reduction and experimental echo cancellation. A new opt-in \"Actwire\" command marker helps reject unrelated speech; it is not speaker verification.\n- Target-centric freshness checks and stable numbered choices where the original identities remain valid; reject moved, ambiguous, protected or incomplete targets.\n- Contextual \"What can I say here?\" and scoped Telegram, Discord, music and Maps phrases drawn from eligible controls. Suggestions stay reviewable.\n- More honest multi-step receipts: wait for the expected foreground package, stop at unknown intermediate outcomes and avoid blind retries or wrong-app fallback. Media keys dispatch once.\n- Settings → Diagnostics → Performance summary provides numeric-only p50/p95 stage timings and receipt counts.\n\n## Experiments, not shipped models\n\n- Reproducible target-speaker extraction + BloodASR proof recovered the intended command from equal-level **synthetic** competing speech. The model and enrollment are not bundled.\n- A compact Blood intent classifier was evaluated on 654 synthetic phrases with held-out families. It remains shadow-only because held-out false suggestions and coverage do not meet the promotion gate.\n\n## Qualification\n\nLocal aligned ARM64 API 36 APK build, 59 Blood tests, 26 Kotlin/JVM suites, native JNI and C ASR variant checks passed. Device accessibility, microphone effects, actual noise/latency and UI behavior still need physical validation.\n\n[Full sweep and phone test guide](https://github.com/PylotLight/Actwire/blob/main/docs/RELIABILITY_SWEEP.md)\n"
+  },
+  {
+    "tag_name": "v0.0.22",
+    "draft": false,
+    "prerelease": false,
+    "published_at": "2027-01-01T09:18:13Z",
+    "body": "Android development preview v0.0.22 (ARM64, Android 16+, Vulkan 1.1).\n\n- Skip click, workflow, and visual confirmations by default (protected apps and destructive targets stay guarded) with a Settings toggle.\n- Added Maps navigation flows ('Navigate home', 'Open Maps and navigate home', 'Open Maps and navigate to X', contextual search) and media query flows ('Open app and play media/X').\n- Improved MediaCommands with PLAY_PAUSE fallback, foreground Play/Pause button fallback, AudioManager.isMusicActive verification, and MEDIA_PLAY_FROM_SEARCH.\n- Fixed multi-word phrase matching in the Blood spoken ranker and prioritized matching active Controls lists by name (current page first).\n- Routed live SFX through USAGE_MEDIA by default, removed the active-mic cue gate by default (toggleable), connected SFX across UI/events, and added 7 curated sound pack profiles (10 active + Off).\n- Expanded Blood and Kotlin flow validation tests and updated in-app command examples."
+  },
+  {
+    "tag_name": "v0.0.21",
+    "draft": false,
+    "prerelease": false,
+    "published_at": "2027-01-01T08:35:05Z",
+    "body": "Signed Android development APK, ARM64 (Android 16+, Vulkan 1.1). VersionCode: 21. Commit: ee58bcc1b80941073295ab6985662a95b781a262. Fixes explicit audio previews when ringer is on Vibrate/Silent/DND (dedicated USAGE_MEDIA preview pool with specific block/status messages; live cues still respect silent/DND) and adds display-synced drag/flick inertia with soft edge rebound and lightweight window moves for the floating ruby. Physical-device validation remains open. No production-support claim."
+  },
+  {
+    "tag_name": "v0.0.20",
+    "draft": false,
+    "prerelease": false,
+    "published_at": "2027-01-01T08:21:28Z",
+    "body": "Signed Android development APK, ARM64 (Android 16+, Vulkan 1.1). VersionCode: 20. Commit: cb359ebe0fbc71b1a35d91d298a64762d208395f. Includes dual baseline/dotprod BloodASR, Blood speech/ranking migration, and configurable native sound feedback (190 local effects). Physical-device validation remains open. No production-support claim."
+  },
+  {
+    "tag_name": "v0.0.19",
+    "draft": false,
+    "prerelease": false,
+    "published_at": "2027-01-01T04:15:14Z",
+    "body": "Signed Android development APK, ARM64 (Android 9+, Vulkan 1.1). VersionCode: 19. Commit: 229a79b5f4ee42e9def2281a80fb2b001185b838. This POC still requires physical-device validation of microphone, Vulkan overlay, offline ASR and accessibility. No production-support claim."
+  },
+  {
+    "tag_name": "v0.0.18",
+    "draft": false,
+    "prerelease": false,
+    "published_at": "2027-01-01T04:01:03Z",
+    "body": "Signed Android development APK, ARM64 (Android 9+, Vulkan 1.1). VersionCode: 18. Commit: 191d0eabb11e5171c34e47f3c048d3ee5f1c34fb. This POC still requires physical-device validation of microphone, Vulkan overlay, offline ASR and accessibility. No production-support claim."
+  },
+  {
+    "tag_name": "v0.0.17",
+    "draft": false,
+    "prerelease": false,
+    "published_at": "2027-01-01T03:03:09Z",
+    "body": "Signed Android development APK, ARM64 (Android 9+, Vulkan 1.1). VersionCode: 17. Commit: 26074033c3bdd4384c662cf66b3b43f9bfcb67b7.\n\nIncludes:\n- Red ruby adaptive Android launcher icon and refreshed home, floating ruby and onboarding\n- Blood 0.0.29 toolchain upgrade and BloodASR service-wiring patch\n- Telegram chat discovery fixes (Show chats/topics, scroll invalidation, DialogCell/preview fallback) and dark-mode OCR title filtering\n- Native ARM64 HemVM builder with persistent Blood, ASR and OCR caching (26 s warm / 55 s cold end-to-end build, offline sign and verify)\n\nBuilt, offline-signed and verified on a dedicated native linux/arm64 HemVM guest with the canonical release certificate (`c3cb3afed49e41d0f22e5351dd1b422f4d6a3988d646a648b9afc887e8fd25fa`). This POC still requires physical-device validation of microphone, Vulkan overlay, offline ASR and accessibility."
+  },
+  {
+    "tag_name": "v0.0.16",
+    "draft": false,
+    "prerelease": false,
+    "published_at": "2027-01-01T01:12:40Z",
+    "body": "Signed Android development APK, ARM64 (Android 9+, Vulkan 1.1). VersionCode: 16. Commit: cdd9ac94e74c147382699087fb9b84c44a01bb6b. This POC still requires physical-device validation of microphone, Vulkan overlay, offline ASR and accessibility. No production-support claim."
+  },
+  {
+    "tag_name": "v0.0.15",
+    "draft": false,
+    "prerelease": false,
+    "published_at": "2027-01-01T00:28:44Z",
+    "body": "Signed Android development APK, ARM64 (Android 9+, Vulkan 1.1). VersionCode: 15. Commit: b6be39c428be2d06b0b9fd5c788403883218aa2f. This POC still requires physical-device validation of microphone, Vulkan overlay, offline ASR and accessibility. No production-support claim."
+  },
+  {
+    "tag_name": "v0.0.14",
+    "draft": false,
+    "prerelease": false,
+    "published_at": "2026-12-31T17:08:51Z",
+    "body": "Signed Android development APK, ARM64 (Android 9+, Vulkan 1.1). VersionCode: 14. Commit: 6ddac673392da2fd37cc42bdef7601d8cdd47f0b. This POC still requires physical-device validation of microphone, Vulkan overlay, offline ASR and accessibility. No production-support claim."
+  },
+  {
+    "tag_name": "v0.0.12",
+    "draft": false,
+    "prerelease": false,
+    "published_at": "2026-12-31T16:26:45Z",
+    "body": "Signed Android development APK, ARM64 (Android 9+, Vulkan 1.1). VersionCode: 12. Commit: 09ceac3e1c247bc7bfa66379ca45998fd287085d. This POC still requires physical-device validation of microphone, Vulkan overlay, offline ASR and accessibility. No production-support claim."
+  },
+  {
+    "tag_name": "v0.0.11",
+    "draft": false,
+    "prerelease": false,
+    "published_at": "2026-12-31T16:09:47Z",
+    "body": "Signed Android development APK, ARM64 (Android 9+, Vulkan 1.1). VersionCode: 11. Commit: a7dd668ab66c28d45df6b7442488bdbb40c799bc. This POC still requires physical-device validation of microphone, Vulkan overlay, offline ASR and accessibility. No production-support claim."
+  },
+  {
+    "tag_name": "v0.0.10",
+    "draft": false,
+    "prerelease": false,
+    "published_at": "2026-12-31T15:37:26Z",
+    "body": "Signed Android development APK, ARM64 (Android 9+, Vulkan 1.1). VersionCode: 10. Commit: 029aa0557dcb2b2ad589a8bf603b4cbc7ea84278. This POC still requires physical-device validation of microphone, Vulkan overlay, offline ASR and accessibility. No production-support claim."
+  },
+  {
+    "tag_name": "v0.0.9",
+    "draft": false,
+    "prerelease": false,
+    "published_at": "2026-12-31T15:22:09Z",
+    "body": "Signed Android development APK, ARM64 (Android 9+, Vulkan 1.1). VersionCode: 9. Commit: 940030afe82f50c8ea8b226a3f1702eed89cd5a0. This POC still requires physical-device validation of microphone, Vulkan overlay, offline ASR and accessibility. No production-support claim."
+  },
+  {
+    "tag_name": "v0.0.8",
+    "draft": false,
+    "prerelease": false,
+    "published_at": "2026-12-31T08:39:14Z",
+    "body": "Signed Android development APK, ARM64 (Android 9+, Vulkan 1.1). VersionCode: 8. Commit: d69c8d84443a3a975d5e6137d54392b2d708607f. This POC still requires physical-device validation of microphone, Vulkan overlay, offline ASR and accessibility. No production-support claim."
+  },
+  {
+    "tag_name": "v0.0.7",
+    "draft": false,
+    "prerelease": false,
+    "published_at": "2026-12-31T08:12:29Z",
+    "body": "Signed Android development APK, ARM64 (Android 9+, Vulkan 1.1). VersionCode: 7. Commit: 2394436d3578eb2823519bb28d6d1bd7e07510b6. This POC still requires physical-device validation of microphone, Vulkan overlay, offline ASR and accessibility. No production-support claim."
+  },
+  {
+    "tag_name": "v0.0.6",
+    "draft": false,
+    "prerelease": false,
+    "published_at": "2026-12-31T07:42:51Z",
+    "body": "## Android 0.0.6\r\n\r\n- Corrects display-context creation for the floating microphone HUD and promotes the foreground service before native initialization.\r\n- Distinguishes permissions granted from a running listener, makes Enable idempotent, and reports actionable startup diagnostics on the home and command test pages.\r\n- Preserves the installed 0.0.5 signing certificate and package ID; update in place without uninstalling. This is the first normal Android release for Komi.\r\n\r\n**Install:** `Actwire-android-arm64.apk` (Android 9+, ARM64). Open the command test page, tap Listen, say “click Next”, stop/finalize, and confirm the proposed click.\r\n\r\nVerified native APK build, alignment, signature, bundled model checksum, JVM startup/fixture tests and 21 release-history checks. Physical-device startup verification is still pending.\r\n\r\nSigning certificate SHA-256: `c3cb3afed49e41d0f22e5351dd1b422f4d6a3988d646a648b9afc887e8fd25fa`."
+  }
+]

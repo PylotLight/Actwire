@@ -34,6 +34,9 @@ class SettingsActivity : Activity() {
         val back = RubyUi.quiet(this, "Home", cue = CueEvent.CANCEL)
         header.addView(back)
         RubyUi.add(body, header)
+        RubyUi.add(body, RubyUi.button(this, "Updates & changelog ›", cue = CueEvent.MENU_OPEN).apply {
+            setOnClickListener { startActivity(Intent(context, UpdatesActivity::class.java)) }
+        }, 16)
         back.setOnClickListener {
             if (isTaskRoot) startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
             finish()
@@ -100,19 +103,48 @@ class SettingsActivity : Activity() {
             override fun onStopTrackingTouch(seekBar: SeekBar) { CueAudio.play(this@SettingsActivity, CueEvent.UI_TAP) }
         })
 
+        val speechCard = RubyUi.card(this)
+        RubyUi.add(speechCard, RubyUi.text(this, "Noisy environments", 16, RubyUi.ink, true))
+        var assist = SpeechAssistPreferences.get(this)
+        fun assistSwitch(label: String, explanation: String, checked: Boolean, change: (SpeechAssist, Boolean) -> SpeechAssist) {
+            val row = RubyUi.row(this)
+            row.addView(RubyUi.text(this, label, 15, RubyUi.ink), RubyUi.weighted())
+            val control = Switch(this).apply {
+                contentDescription = label
+                isChecked = checked
+                minHeight = dp(48)
+            }
+            row.addView(control)
+            RubyUi.add(speechCard, row, 8)
+            RubyUi.add(speechCard, RubyUi.text(this, explanation, 12, RubyUi.muted), 4)
+            control.setOnCheckedChangeListener { _, enabled ->
+                assist = change(assist, enabled)
+                SpeechAssistPreferences.save(this, assist)
+                CueAudio.play(this, CueEvent.UI_TAP)
+            }
+        }
+        assistSwitch("Noise reduction", "Use Android's session noise suppressor when supported. Device support and quality vary.",
+            assist.noiseSuppression) { a, enabled -> a.copy(noiseSuppression = enabled) }
+        assistSwitch("Echo reduction (experimental)", "Request Android's acoustic echo canceller. It may help with device playback, but does not isolate your voice.",
+            assist.echoCancellation) { a, enabled -> a.copy(echoCancellation = enabled) }
+        assistSwitch("Require Actwire before commands", "Say “Actwire, Open music” to reduce accidental background speech commands. Stop remains available. This is a spoken marker, not speaker recognition.",
+            assist.prefix) { a, enabled -> a.copy(prefix = enabled) }
+        RubyUi.add(speechCard, RubyUi.text(this, "Changes apply next capture. Use headphones or lower media for competing voices; no voiceprint is stored.", 12, RubyUi.secondary), 8)
+        RubyUi.add(body, speechCard, 12)
+
         RubyUi.section(body, "Click confirmations", 24)
         val confirmCard = RubyUi.card(this)
         val confirmRow = RubyUi.row(this)
-        confirmRow.addView(RubyUi.text(this, "Skip click confirmations", 16, RubyUi.ink, true), RubyUi.weighted())
+        confirmRow.addView(RubyUi.text(this, "Skip routine click confirmations", 16, RubyUi.ink, true), RubyUi.weighted())
         val confirmSwitch = Switch(this).apply {
-            contentDescription = "Skip click confirmations"
+            contentDescription = "Skip routine click confirmations"
             thumbTintList = ColorStateList.valueOf(RubyUi.ruby)
             isChecked = ConfirmPreferences.skipConfirmations(this@SettingsActivity)
             minHeight = dp(48)
         }
         confirmRow.addView(confirmSwitch)
         RubyUi.add(confirmCard, confirmRow)
-        RubyUi.add(confirmCard, RubyUi.text(this, "Run voice clicks, dialog buttons and map searches immediately without a Confirm click popup. System, banking, wallet and destructive targets remain protected.", 13, RubyUi.secondary), 4)
+        RubyUi.add(confirmCard, RubyUi.text(this, "Run uniquely matched ordinary controls immediately. Semantic suggestions, ambiguous and sensitive actions still need review.", 13, RubyUi.secondary), 4)
         confirmSwitch.setOnCheckedChangeListener { _, checked ->
             CueAudio.play(this, CueEvent.UI_TAP)
             ConfirmPreferences.setSkipConfirmations(this, checked)
@@ -174,6 +206,20 @@ class SettingsActivity : Activity() {
             Diagnostics.setTraceEnabled(this, checked)
         }
         RubyUi.add(body, trace, 8)
+        val timings = RubyUi.button(this, "Performance summary", cue = CueEvent.MENU_OPEN)
+        RubyUi.add(body, timings, 12)
+        timings.setOnClickListener {
+            val summary = Diagnostics.timingReport(this)
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Command performance")
+                .setMessage(summary)
+                .setPositiveButton("Done", null)
+                .setNeutralButton("Copy numbers") { _, _ ->
+                    val clipboard = getSystemService(android.content.ClipboardManager::class.java)
+                    clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("Actwire timings", summary))
+                    Toast.makeText(this, "Redacted summary copied.", Toast.LENGTH_SHORT).show()
+                }.show()
+        }
         val diagnostic = RubyUi.button(this, "View diagnostic log", cue = CueEvent.MENU_OPEN)
         RubyUi.add(body, diagnostic, 16)
         diagnostic.setOnClickListener { showDiagnostics() }

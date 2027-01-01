@@ -73,3 +73,27 @@ test "preview never persists a provisional suffix" {
     append_speech(mut committed, " ")
     assert committed == "A voice test."
 }
+
+test "isolated loud background burst does not produce a final command and quiet must be continuous" {
+    let w = SpeechWindow.new()
+    let pcm = Vec.filled(512, 0i16)
+    // Synthetic VAD probabilities, not real voice/music discrimination.
+    for i in 0..15 {
+        assert w.frame(900, pcm.view_of()) == SPEECH_IDLE
+        assert w.frame(100, pcm.view_of()) == SPEECH_IDLE
+    }
+    assert w.frame(900, pcm.view_of()) == SPEECH_IDLE
+    assert w.frame(900, pcm.view_of()) % 16 == SPEECH_START
+    if w.pending != 0 { w.clear_batch() }
+    for i in 0..9 {
+        assert w.frame(100, pcm.view_of()) % 16 == SPEECH_ACTIVE
+        if w.pending != 0 { w.clear_batch() }
+    }
+    assert w.frame(360, pcm.view_of()) % 16 == SPEECH_ACTIVE
+    if w.pending != 0 { w.clear_batch() }
+    for i in 0..11 {
+        assert w.frame(100, pcm.view_of()) % 16 == SPEECH_ACTIVE
+        if w.pending != 0 { w.clear_batch() }
+    }
+    assert w.frame(100, pcm.view_of()) % 16 == SPEECH_END
+}

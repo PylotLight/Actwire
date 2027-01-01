@@ -1,0 +1,11 @@
+namespace actwire.core
+
+test "context catalog is package bounded and ordinary only" {
+    assert context_catalog("org.telegram.messenger").contains("telegram.unread")
+    assert context_catalog("com.discord.phoenix").contains("discord.messages")
+    assert context_catalog("com.spotify.music").contains("music.library")
+    assert context_catalog("com.google.android.apps.maps").contains("maps.saved")
+    assert context_catalog("com.android.settings") == ""
+    assert context_catalog("com.example.telegram.messenger") == ""
+    assert !context_catalog("org.telegram.messenger").contains("send")
+}

@@ -19,7 +19,8 @@ internal data class Control(
     val id: Int, val path: List<Int>, val label: String, val viewId: String, val className: String,
     val navigation: NavigationKind = NavigationKind.NONE,
     val traceableLabel: Boolean = false,
-    val telegramBounds: ControlBounds? = null
+    val telegramBounds: ControlBounds? = null,
+    val identity: TargetIdentity? = null
 )
 internal data class Snapshot(
     val connection: Long, val packageName: String, val windowId: Int, val appLabel: String,
@@ -308,6 +309,39 @@ class ActwireAccessibilityService : AccessibilityService() {
         NavigationPolicy.classify(pkg, text, node.className?.toString().orEmpty(), node.viewIdResourceName.orEmpty(),
             ancestors, node.isCheckable, node.isLongClickable, node.collectionItemInfo != null, launcher)
 
+    private fun targetIdentity(node: AccessibilityNodeInfo, ancestors: List<String>): TargetIdentity {
+        val rect = Rect()
+        node.getBoundsInScreen(rect)
+        val bounds = ControlBounds(rect.left, rect.top, rect.right, rect.bottom).takeIf { it.isValid }
+        return TargetIdentity(node.uniqueId.orEmpty(), ancestors, bounds,
+            node.actionList.map { it.id }.distinct().sorted(), node.isCheckable, node.isSelected)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun refreshedIdentity(node: AccessibilityNodeInfo): TargetIdentity {
+        val ancestors = mutableListOf<String>()
+        var parent = node.parent
+        while (parent != null && ancestors.size < 12) {
+            val current = parent
+            try { ancestors.add(structure(current)); parent = current.parent } finally { current.recycle() }
+        }
+        parent?.recycle()
+        return targetIdentity(node, ancestors)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun screenCurrent(snapshot: Snapshot): Boolean {
+        if (!unlocked() || connection != snapshot.connection) return false
+        val all = windows ?: return false
+        try {
+            val win = applicationWindow(all) ?: return false
+            if (win.id != snapshot.windowId) return false
+            val root = win.root ?: return false
+            try { return root.packageName?.toString() == snapshot.packageName }
+            finally { root.recycle() }
+        } finally { all.forEach { it.recycle() } }
+    }
+
     @Suppress("DEPRECATION")
     private fun refreshedNavigation(node: AccessibilityNodeInfo, pkg: String, text: String): NavigationKind {
         val ancestors = mutableListOf<String>()
@@ -332,6 +366,7 @@ class ActwireAccessibilityService : AccessibilityService() {
         val allWindows = windows ?: return null
         var selected: AccessibilityNodeInfo? = null
         var success = false
+        var matchingNodes = 0
         try {
             val window = applicationWindow(allWindows) ?: return null
             val root = window.root ?: return null
@@ -368,10 +403,11 @@ class ActwireAccessibilityService : AccessibilityService() {
                 var telegramRows = 0
                 var telegramLabeled = 0
                 val fixtureIds = mutableSetOf<String>()
+                val deadline = SystemClock.elapsedRealtime() + 2200L
                 fun walk(node: AccessibilityNodeInfo, path: List<Int>, depth: Int, insideFixture: Boolean = false, ancestors: List<String> = emptyList()) {
                     if (invalid) return
                     nodes++
-                    if (nodes > MAX_NODES || depth > MAX_DEPTH) { invalid = true; return }
+                    if (nodes > MAX_NODES || depth > MAX_DEPTH || SystemClock.elapsedRealtime() >= deadline) { invalid = true; return }
                     if (!node.isVisibleToUser) return
                     if (node.packageName?.toString() != pkg || node.windowId != window.id) { invalid = true; return }
                     // A visible password/credential surface blocks the entire snapshot. No values are read.
@@ -410,7 +446,7 @@ class ActwireAccessibilityService : AccessibilityService() {
                                 ControlBounds(it.left, it.top, it.right, it.bottom).takeIf { b -> b.isValid }
                             }
                             val control = Control(controls.size + 1, path, text, viewId, node.className?.toString().orEmpty(),
-                                kind, traceable, if (row) rect else null)
+                                kind, traceable, if (row) rect else null, targetIdentity(node, ancestors))
                             controls.add(control)
                             if (telegram) telegramKinds[control.id] = when {
                                 topic -> TelegramPanePolicy.Kind.TOPIC
@@ -418,7 +454,11 @@ class ActwireAccessibilityService : AccessibilityService() {
                                 else -> TelegramPanePolicy.Kind.OTHER
                             }
                             if (rect != null) bounds?.put(control.id, rect)
-                            if (target == control) selected = AccessibilityNodeInfo.obtain(node)
+                            if (target != null && TargetFreshness.sameTarget(target, control)) {
+                                matchingNodes++
+                                if (matchingNodes == 1) selected = AccessibilityNodeInfo.obtain(node)
+                                else { selected?.recycle(); selected = null }
+                            }
                         }
                     }
                     val count = node.childCount
@@ -442,7 +482,7 @@ class ActwireAccessibilityService : AccessibilityService() {
                 val unreliable = pane?.unreliable == true || topicRows > topicLabeled || telegramRows > telegramLabeled
                 if (discovery && telegram)
                     Diagnostics.record(this, "Telegram discovery • nodes=$nodes rows=$telegramRows labeled=$telegramLabeled topics=$topicRows/$topicLabeled eligible=${retained.size} suppressed=${pane?.suppressed ?: 0} complete=true")
-                if (target != null && target !in retained) { selected?.recycle(); selected = null }
+                if (target != null && retained.count { TargetFreshness.sameTarget(target, it) } != 1) { selected?.recycle(); selected = null }
                 val snap = Snapshot(connection, pkg, window.id, if (fixture) "Actwire command test" else appLabel.ifBlank { pkg },
                     retained, fixtureToken, pane?.forum == true, unreliable)
                 val keptBounds = bounds?.filterKeys { id -> retained.any { it.id == id } }.orEmpty()
@@ -613,75 +653,64 @@ class ActwireAccessibilityService : AccessibilityService() {
         } catch (_: Exception) { "Android couldn't open $name." }
     }
 
+    /** Explicit preferred packages must resolve the exact typed URI themselves.
+     * Generic search may use Android's standard chooser, never fallback after
+     * an attempted startActivity whose effect is not known. */
+    private fun mapIntent(uri: Uri, preferredPackage: String?): Intent? {
+        val intent = Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (preferredPackage != null) {
+            if (preferredPackage.isBlank() || protectedPackage(preferredPackage)) return null
+            intent.setPackage(preferredPackage)
+            val handler = packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo ?: return null
+            if (handler.packageName != preferredPackage || !handler.exported || !handler.enabled ||
+                !handler.applicationInfo.enabled) return null
+            intent.setComponent(ComponentName(handler.packageName, handler.name))
+        } else if (intent.resolveActivity(packageManager) == null) return null
+        return intent
+    }
+
     internal fun searchMaps(place: String, preferredPackage: String? = null): String {
         if (!unlocked()) return "Device locked or accessibility unavailable."
-        if (EverydayPolicy.blockedTarget(place)) return "Protected destination rejected."
-        val encoded = Uri.encode(place)
-        val scoped = preferredPackage?.takeIf { it.isNotBlank() }?.let { pkg ->
-            Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=$encoded"))
-                .setPackage(pkg)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        val intent = if (scoped != null && scoped.resolveActivity(packageManager) != null) scoped
-            else Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=$encoded"))
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (intent.resolveActivity(packageManager) == null) return "No installed app accepts map search."
+        if (place.isBlank() || EverydayPolicy.blockedTarget(place)) return "Protected destination rejected."
+        val uri = Uri.parse("geo:0,0?q=${Uri.encode(place)}")
+        val intent = mapIntent(uri, preferredPackage)
+            ?: return if (preferredPackage != null) "The selected app cannot handle map search."
+                else "No installed app accepts map search."
+        if (!unlocked()) return "Device locked; nothing opened."
         return try {
             CommandTiming.request { startActivity(intent) }
             "Android accepted map search for “$place”."
-        } catch (_: Exception) { "Android couldn't open map search." }
+        } catch (_: Exception) { "Map search request failed; outcome unverified." }
     }
 
     internal fun navigateMaps(destination: String, preferredPackage: String? = null): String {
         if (!unlocked()) return "Device locked or accessibility unavailable."
         val clean = destination.trim()
         if (clean.isEmpty() || EverydayPolicy.blockedTarget(clean)) return "Destination unavailable."
-        // If navigating Home and a Maps app is already visible with a "Home" shortcut chip, tap it directly when google.navigation is unavailable.
-        val isHome = clean.equals("home", ignoreCase = true)
-        val query = if (isHome) "Home" else clean
-        val encoded = Uri.encode(query)
-        val navPkg = preferredPackage?.takeIf { it.isNotBlank() } ?: "com.google.android.apps.maps"
-        val scopedNav = Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=$encoded"))
-            .setPackage(navPkg)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        val genericNav = Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=$encoded"))
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        val navIntent = when {
-            scopedNav.resolveActivity(packageManager) != null -> scopedNav
-            genericNav.resolveActivity(packageManager) != null -> genericNav
-            else -> null
-        }
-        if (navIntent != null) {
-            return try {
-                CommandTiming.request { startActivity(navIntent) }
-                if (isHome) "Starting navigation home." else "Starting navigation to “$clean”."
-            } catch (_: Exception) {
-                searchMaps(query, preferredPackage)
-            }
-        }
-        // Fallback: tap a visible "Home" chip if in a maps app, otherwise launch geo: search.
-        if (isHome) {
-            val fg = foregroundPackage().orEmpty().lowercase(Locale.ROOT)
-            if (fg.contains("map") || fg.contains("waze")) {
-                if (clickControlByName("Home").startsWith("Android accepted")) return "Tapped Home in Maps."
-            }
-        }
-        return searchMaps(query, preferredPackage)
+        val query = if (clean.equals("home", ignoreCase = true)) "Home" else clean
+        val uri = Uri.parse("google.navigation:q=${Uri.encode(query)}")
+        // Select a handler before attempting the action; no fallback to a
+        // different package or a differently interpreted search after dispatch.
+        val intent = if (preferredPackage != null) mapIntent(uri, preferredPackage)
+            else mapIntent(uri, "com.google.android.apps.maps") ?: mapIntent(uri, null)
+        if (intent == null) return if (preferredPackage != null) "The selected app cannot handle navigation."
+            else "No installed app accepts navigation. Say search maps instead."
+        if (!unlocked()) return "Device locked; nothing opened."
+        return try {
+            CommandTiming.request { startActivity(intent) }
+            "Android accepted navigation request to “$clean”. Route not verified."
+        } catch (_: Exception) { "Navigation request failed; outcome unverified." }
     }
 
     internal fun clickControlByName(name: String): String {
-        val snap = discover() ?: return "No eligible controls visible."
-        val ranked = SpokenMatch.rank(name, snap.controls) { it.label }
-        val target = ranked.direct ?: ranked.matches.firstOrNull {
-            EverydayPolicy.normLabel(it.label) == EverydayPolicy.normLabel(name)
-        } ?: return "No unique “$name” control found."
-        val res = numbered(snap, target.id)
-        val proposal = res.proposal ?: return res.message
+        val result = propose("click $name", allowSuggestion = false)
+        val proposal = result.proposal ?: return result.message
+        if (!NavigationPolicy.canDirect(proposal.snapshot,proposal.control))
+            return "No unique ordinary “$name” control found."
         return confirm(proposal)
     }
 
-    internal fun clickMediaControl(command: MediaCommand): Boolean {
-        val snap = discover() ?: return false
+    private fun mediaTarget(snap: Snapshot, command: MediaCommand): Control? {
         val wanted = when (command) {
             MediaCommand.PLAY -> listOf("play", "resume", "play music", "play/pause", "play pause")
             MediaCommand.PAUSE -> listOf("pause", "stop", "play/pause", "play pause")
@@ -689,26 +718,16 @@ class ActwireAccessibilityService : AccessibilityService() {
             MediaCommand.NEXT -> listOf("next", "next track", "next song", "skip", "skip to next")
             MediaCommand.PREVIOUS -> listOf("previous", "prev", "previous track", "previous song", "skip to previous")
         }
-        for (candidate in wanted) {
-            val exact = snap.controls.firstOrNull { EverydayPolicy.normLabel(it.label) == candidate }
-            if (exact != null) {
-                val res = numbered(snap, exact.id)
-                val proposal = res.proposal ?: continue
-                if (confirm(proposal).startsWith("Android accepted")) return true
-            }
-        }
-        for (candidate in wanted) {
-            val prefix = snap.controls.firstOrNull {
-                val n = EverydayPolicy.normLabel(it.label)
-                n.startsWith("$candidate ") || n.endsWith(" $candidate")
-            }
-            if (prefix != null) {
-                val res = numbered(snap, prefix.id)
-                val proposal = res.proposal ?: continue
-                if (confirm(proposal).startsWith("Android accepted")) return true
-            }
-        }
-        return false
+        return snap.controls.singleOrNull { EverydayPolicy.normLabel(it.label) in wanted }
+            ?.takeIf { NavigationPolicy.canDirect(snap,it) }
+    }
+
+    internal fun clickMediaControl(command: MediaCommand): Boolean {
+        val snap = discover() ?: return false
+        val target = mediaTarget(snap,command) ?: return false
+        val proposal = ClickProposal(snap,target,command.name,SystemClock.elapsedRealtime() + EXPIRE_MS,
+            RankedChoice("media",target.id,100,0))
+        return confirm(proposal).startsWith("Android accepted")
     }
 
     @Suppress("DEPRECATION")
@@ -763,26 +782,45 @@ class ActwireAccessibilityService : AccessibilityService() {
         return ProposalResult(ClickProposal(snapshot, target, transcript, SystemClock.elapsedRealtime() + EXPIRE_MS, choice), "")
     }
 
+    /** A read-only app pack is useful only when its real eligible label/role
+     * is present. The host does not synthesize an action from a phrase. */
+    internal fun contextual(snapshot: Snapshot, transcript: String): ProposalResult {
+        val target = ContextCapabilities.target(snapshot, transcript)
+            ?: return ProposalResult(null, "No unique eligible control for that context. Say show controls.")
+        return ProposalResult(ClickProposal(snapshot, target, transcript, SystemClock.elapsedRealtime() + EXPIRE_MS,
+            RankedChoice("context", target.id, 100, 0)), "")
+    }
+
+    internal fun contextGuidance(): String? =
+        scan()?.snapshot?.let { ContextCapabilities.guidance(it) }
+
     internal fun discover(): Snapshot? = scan(discovery = true)?.snapshot?.takeIf { it.controls.isNotEmpty() }
     internal fun discoverWithBounds(): Discovery? = scan(discovery = true, collectBounds = true)
         ?.takeIf { it.snapshot.controls.isNotEmpty() }
         ?.let { Discovery(it.snapshot, it.bounds) }
     internal fun stillCurrent(snapshot: Snapshot): Boolean = scan()?.snapshot == snapshot
+    internal fun choicesCurrent(snapshot: Snapshot, offered: List<Control>): Boolean =
+        scan()?.snapshot?.let { TargetFreshness.choicesCurrent(snapshot, it, offered) } == true
     /** Re-rank the complete fresh accessibility snapshot before accepting
      * a high-confidence spoken match. No pixel coordinates enter this path. */
     internal fun spoken(snapshot: Snapshot, query: String, target: Control): ProposalResult {
         val fresh = scan()?.snapshot ?: return ProposalResult(null, "Screen unavailable or protected. Nothing clicked.")
-        if (fresh != snapshot || NavigationPolicy.consequential(query) ||
-            SpokenMatch.rank(query, fresh.controls) { it.label }.direct != target)
+        val rebound = TargetFreshness.rebind(snapshot, fresh, target)
+        if (rebound == null || NavigationPolicy.consequential(query) ||
+            SpokenMatch.rank(query, fresh.controls) { it.label }.direct != rebound)
             return ProposalResult(null, "Spoken target changed or is ambiguous. Nothing clicked.")
-        return numbered(fresh, target.id)
+        // The final click repeats spoken-ranking against the complete fresh
+        // tree; a spoken direct match is not an explicit numbered selection.
+        return ProposalResult(ClickProposal(fresh, rebound, query, SystemClock.elapsedRealtime() + EXPIRE_MS,
+            RankedChoice("spoken", rebound.id, 100, 0)), "")
     }
 
     internal fun numbered(snapshot: Snapshot, number: Int): ProposalResult {
         val fresh = scan()?.snapshot ?: return ProposalResult(null, "Screen unavailable or protected. Nothing clicked.")
-        if (fresh != snapshot) return ProposalResult(null, "Screen changed. Say show controls again.")
-        val target = fresh.controls.singleOrNull { it.id == number }
+        val original = snapshot.controls.singleOrNull { it.id == number }
             ?: return ProposalResult(null, "No such control number.")
+        val target = TargetFreshness.rebind(snapshot, fresh, original)
+            ?: return ProposalResult(null, "Screen changed. Say show controls again.")
         return ProposalResult(ClickProposal(fresh, target, "number $number", SystemClock.elapsedRealtime() + EXPIRE_MS,
             RankedChoice("number", target.id, 100, 0)), "")
     }
@@ -804,19 +842,31 @@ class ActwireAccessibilityService : AccessibilityService() {
         val fresh = scan(proposal.control, collectBounds = direct) ?: return "Screen unavailable or protected. Nothing clicked."
         try {
             val node = fresh.selected
-            if (fresh.snapshot != proposal.snapshot || node == null) return "Screen changed. Nothing clicked."
-            if (proposal.choice.status == "number") {
-                if (fresh.snapshot.controls.singleOrNull { it.id == proposal.choice.id } != proposal.control)
-                    return "Numbered target changed. Nothing clicked."
-            } else {
-                val choice = ClickDecision.rank(proposal.transcript, fresh.snapshot)
-                if (!choice.valid || choice != proposal.choice || choice.id != proposal.control.id)
-                    return "Target changed. Nothing clicked."
+            val target = TargetFreshness.rebind(proposal.snapshot, fresh.snapshot, proposal.control)
+            if (target == null || node == null) return "Screen changed. Nothing clicked."
+            when (proposal.choice.status) {
+                "number" -> Unit // rebound by original identity, never by fresh ordinal
+                "spoken" -> if (SpokenMatch.rank(proposal.transcript, fresh.snapshot.controls) { it.label }.direct != target)
+                    return "Spoken target changed or became ambiguous. Nothing clicked."
+                "context" -> if (ContextCapabilities.target(fresh.snapshot, proposal.transcript) != target)
+                    return "Context target changed or became ambiguous. Nothing clicked."
+                "media" -> {
+                    val command = MediaCommand.entries.singleOrNull { it.name == proposal.transcript }
+                    if (command == null || mediaTarget(fresh.snapshot,command) != target)
+                        return "Media control changed or became ambiguous. Nothing clicked."
+                }
+                else -> {
+                    val choice = ClickDecision.rank(proposal.transcript, fresh.snapshot)
+                    if (!choice.valid || choice.copy(id = proposal.choice.id) != proposal.choice || choice.id != target.id)
+                        return "Target changed. Nothing clicked."
+                }
             }
             if (!node.refresh() || node.packageName?.toString() != fresh.snapshot.packageName ||
                 node.windowId != fresh.snapshot.windowId || label(node) != proposal.control.label ||
                 node.className?.toString().orEmpty() != proposal.control.className ||
                 node.viewIdResourceName.orEmpty() != proposal.control.viewId ||
+                refreshedIdentity(node) != target.identity || !screenCurrent(fresh.snapshot) ||
+                SystemClock.elapsedRealtime() >= proposal.expiresAt ||
                 (if (fresh.snapshot.fixtureToken != 0L)
                     CommandTestActivity.current?.token != fresh.snapshot.fixtureToken ||
                         FixtureControls.label(proposal.control.viewId) != proposal.control.label
@@ -829,7 +879,7 @@ class ActwireAccessibilityService : AccessibilityService() {
                 if (ControlBounds(rect.left, rect.top, rect.right, rect.bottom) != expected)
                     return "Chat moved. Ask again."
             }
-            if (direct && (!NavigationPolicy.canDirect(fresh.snapshot, proposal.control, proposal.choice.status == "number") ||
+            if (direct && (!NavigationPolicy.canDirect(fresh.snapshot, target, proposal.choice.status == "number") ||
                 refreshedNavigation(node, fresh.snapshot.packageName, proposal.control.label) != proposal.control.navigation))
                 return "Target eligibility changed. Nothing clicked."
             val accepted = CommandTiming.request { node.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
@@ -840,7 +890,7 @@ class ActwireAccessibilityService : AccessibilityService() {
             Diagnostics.record(this, "Semantic ACTION_CLICK explicitly rejected")
             // A false result is the only condition that can try a tap. Do not
             // retry an accepted action, exception or unknown outcome.
-            if (direct && freePoint != null && onTapResult != null)
+            if (direct && freePoint != null && onTapResult != null && fresh.snapshot == proposal.snapshot)
                 return rejectedTap(proposal, fresh, freePoint, onTapResult)
             return "Android rejected the click request."
         } catch (_: Exception) {

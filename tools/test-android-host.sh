@@ -34,7 +34,7 @@ if [[ ! -f "$json" || "$(json_checksum "$json")" != "$json_sha" ]]; then
 fi
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
-cp pkg/core/spoken.blood pkg/core/decision.blood pkg/core/policy.blood pkg/core/session.blood pkg/core/cue.blood pkg/core/hud.blood pkg/core/ocr_telegram.blood pkg/core/bridge.blood "$app"/tests/host/*.blood "$stage/"
+cp pkg/core/spoken.blood pkg/core/decision.blood pkg/core/policy.blood pkg/core/session.blood pkg/core/cue.blood pkg/core/hud.blood pkg/core/ocr_telegram.blood pkg/core/bridge.blood pkg/core/context.blood "$app"/tests/host/*.blood "$stage/"
 (cd "$stage" && "$BLOOD" build . --emit cdylib --release -o "$out/libspoken.$ext" --emit-header "$out/spoken.h")
 cc -Wall -Wextra -Werror -shared -fPIC -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/$jni" \
     -I"$app/host" -include "$out/spoken.h" "$app/tests/host/spoken.c" \

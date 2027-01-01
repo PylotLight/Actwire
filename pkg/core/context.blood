@@ -1,0 +1,21 @@
+namespace actwire.core
+
+// A finite, read-only capability catalog. Every row is a canonical local
+// capability ID: spoken phrase family, exact visible label aliases, and role.
+// It is data for the native adapter, never an executable intent or approval.
+pub fn context_catalog(pkg: str) -> str {
+    if blocked_package(pkg) { return "" }
+    if telegram_supported(pkg) {
+        return "telegram.unread\tgo to unread chats|go to my unread chats|show unread chats|unread chats|unread\tunread|unread chats\ttab\ntelegram.saved\tshow saved messages|go to saved messages|my saved messages\tsaved messages\tchat\ntelegram.archived\tshow archived chats|go to archived chats|my archived chats\tarchived chats\tchat"
+    }
+    if pkg == "com.discord" || pkg == "com.discord.phoenix" {
+        return "discord.servers\tshow servers|go to servers|my servers\tservers\ttab\ndiscord.messages\tshow direct messages|go to direct messages|my direct messages\tdirect messages|messages\ttab"
+    }
+    if pkg == "com.spotify.music" || pkg == "com.google.android.apps.youtube.music" {
+        return "music.library\tgo to my library|show my music library|my library\tyour library|library\ttab\nmusic.home\tgo to music home|music home\thome\ttab"
+    }
+    if pkg == "com.google.android.apps.maps" {
+        return "maps.saved\tshow saved places|go to saved places|my saved places\tsaved|saved places\ttab"
+    }
+    ""
+}

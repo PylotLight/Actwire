@@ -104,6 +104,12 @@ internal data class WorkflowPlan(
                     "display" -> WorkflowVerify.DISPLAY
                     else -> return null
                 }
+                val requiredVerify = when (kind) {
+                    WorkflowKind.OPEN, WorkflowKind.MAPS, WorkflowKind.NAVIGATE -> WorkflowVerify.FOREGROUND
+                    WorkflowKind.SHOW -> WorkflowVerify.DISPLAY
+                    else -> WorkflowVerify.DISPATCHED
+                }
+                if (verify != requiredVerify) return null
                 steps.add(WorkflowStep(kind, arg, risk, verify))
             }
 
@@ -125,28 +131,24 @@ internal class WorkflowCursor(val plan: WorkflowPlan) {
         private set
     var cancelled = false
         private set
-    private var previousPackage: String? = null
     private var expectedPackage: String? = null
 
     val isDone: Boolean get() = cancelled || completed >= plan.steps.size
 
     fun current(): WorkflowStep? = if (isDone) null else plan.steps[completed]
 
-    fun expectForeground(previous: String?, expected: String? = null) {
-        previousPackage = previous
+    fun expectForeground(expected: String?) {
         expectedPackage = expected
     }
 
     fun matchesForeground(currentPackage: String?): Boolean {
         if (currentPackage.isNullOrEmpty()) return false
         val expected = expectedPackage
-        return if (expected != null) currentPackage == expected
-        else previousPackage != null && currentPackage != previousPackage
+        return expected != null && currentPackage == expected
     }
 
     fun advance(): Boolean {
         if (isDone) return false
-        previousPackage = null
         expectedPackage = null
         completed++
         return true
@@ -154,7 +156,32 @@ internal class WorkflowCursor(val plan: WorkflowPlan) {
 
     fun cancel() {
         cancelled = true
-        previousPackage = null
         expectedPackage = null
+    }
+}
+
+/** Transport boundary for legacy native action strings. Unknown results fail
+ * closed instead of passing a negative-prefix denylist. */
+internal enum class WorkflowReceipt { REJECTED, REQUESTED, OBSERVED }
+internal object WorkflowReceipts {
+    fun fromNative(kind: WorkflowKind, message: String): WorkflowReceipt {
+        val accepted = when (kind) {
+            WorkflowKind.OPEN -> message.startsWith("Android accepted opening ") && message.endsWith(".")
+            WorkflowKind.HOME -> message == "Android accepted Home."
+            WorkflowKind.BACK -> message == "Android accepted Back."
+            WorkflowKind.MAPS -> message.startsWith("Android accepted map search for ")
+            WorkflowKind.NAVIGATE -> message.startsWith("Android accepted navigation request to ") && message.endsWith("Route not verified.")
+            WorkflowKind.PLAY_QUERY -> message == "Android accepted media search request. Playback outcome not verified."
+            WorkflowKind.SCROLL_UP, WorkflowKind.SCROLL_DOWN -> message.startsWith("Android accepted ") &&
+                message.contains("scroll", ignoreCase = true)
+            WorkflowKind.TAP -> message.startsWith("Android accepted ")
+            WorkflowKind.MEDIA, WorkflowKind.SHOW -> false
+        }
+        return if (accepted) WorkflowReceipt.REQUESTED else WorkflowReceipt.REJECTED
+    }
+    fun fromMedia(receipt: MediaReceipt): WorkflowReceipt = when {
+        !receipt.requested -> WorkflowReceipt.REJECTED
+        receipt.audioStateObserved -> WorkflowReceipt.OBSERVED
+        else -> WorkflowReceipt.REQUESTED
     }
 }

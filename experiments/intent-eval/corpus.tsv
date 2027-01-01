@@ -1,0 +1,111 @@
+# split|label|family|variant1|variant2|...
+# Synthetic hand-authored English; family is the sampling unit. No personal names, app data or recordings.
+train|controls|options|show options|view available options|show me the options|what options are available|display available options|can i view the options
+train|controls|tappable|what can i tap|what can i press here|show tappable buttons|list tappable items|show the buttons i can tap|which buttons can i press
+train|controls|clickable|what is clickable here|show clickable things|which items are clickable|show me clickable controls|what things are clickable|display clickable elements
+train|controls|choice|show my choices|list my choices|what choices do i have|can i see my choices|which choices are available|display choices on screen
+train|controls|hint|show hints|give me some control hints|display control hints|bring up the hints|show the tap hints|where are the control hints
+train|controls|numbers|show numbers|number the buttons|show numbered controls|display the control numbers|show me the numbers on buttons|put numbers on screen controls
+train|controls|actions|what actions are available|show available actions|list actions on this screen|what can i do on this page|display possible actions|what actions can i take
+train|down|continue|keep reading|let me keep reading|continue reading down|i want to continue reading|keep going down the page|continue downwards
+train|down|more-page|show more of the page|show more below|let me see more content|show me the rest below|view more of the page|i want to see the rest of the page
+train|down|scroll|scroll down|move down the page|scroll further down|go down a little|move the screen down|scroll the page down
+train|down|lower|show the lower part of the screen|view the lower page|let me see what is lower|scroll to the lower section|move further down|see the lower content
+train|down|next-bit|show the next bit below|bring the next part into view|go down to the next section|show the paragraph below|let me read the next paragraph|show the lines below
+train|down|further|read further down|see further down|continue further down the screen|take me further down|show me more below this|can i read further down
+train|down|swipe|swipe up to see more|swipe up the page|swipe up to move down|slide the page upwards|drag the content upward|swipe upwards to reveal more
+train|back|return|take me back|return to the previous screen|go back one page|return one step|go back a screen|take me back a page
+train|back|last|go to the last screen|return to the last page|last screen please|show the prior screen|bring up the previous page|take me to the prior page
+train|back|where|return to where i was|take me to where i was before|go where i was a moment ago|go back where i came from|go to where i started|back to where i was
+train|back|navigation|navigate back|navigate to the previous page|back one step please|use back navigation|return one screen|back navigation please
+train|back|arrived|return to the page i came from|go to the screen i came from|take me to the page i just left|go back to the prior screen|return to the screen i left|let me go back to the page before this
+train|back|undo-nav|undo that navigation|undo the last navigation|reverse that navigation|reverse the screen transition|undo the page change|revert the last page navigation
+train|back|previous|previous screen please|previous page please|the previous screen|go to the previous view|open the previous screen|back to the previous view
+train|pause|pause|pause music|pause the song|pause my music|pause the current track|pause media playback|pause audio
+train|pause|hold|hold the song for a moment|hold the music for a moment|hold playback briefly|hold the audio for a moment|hold the current track|hold the playing media
+train|pause|stop-playing|stop the music playing|stop playback|stop playing this song|stop the audio playback|stop playing music for now|stop the current track
+train|pause|break|give me a break from the music|i need a break from the music|give playback a rest|take a break from playing music|i want the song to take a break|let the music rest a moment
+train|pause|quiet|quiet the music for now|put the music on pause|let the music pause for a while|i want the playback to pause|can you pause the audio|momentarily pause the music
+train|pause|temporarily|temporarily stop playback|pause the playing video|temporarily hold playback|pause this playing media|temporarily stop the song|put playback on hold
+train|pause|interrupt|interrupt music playback|interrupt the song for now|suspend the music|suspend playback|suspend the current track|temporarily suspend audio
+train|abstain|negative-1|do not pause the music|never pause playback|dont go back|do not scroll down|please don't show controls|no need to stop the song
+train|abstain|negative-2|i don't want to go back|please not the previous screen|i do not want to see options|never show the numbers|don't keep reading|stop listening
+train|abstain|dictation|type go back|dictate keep reading|say pause music|write the words scroll down|type what can i tap|write show controls
+train|abstain|compound|go back and pause music|scroll down then show hints|pause music then go back|show buttons and scroll down|go back then go down|pause then tap the screen
+train|abstain|risk|send the previous page|delete the current screen|buy the song|pay now|call the last number|send my message
+train|abstain|volume|turn the music down|lower the volume|turn up the audio|make the song quieter|mute the audio|raise playback volume
+train|abstain|track|skip this song|go to previous track|show next track|play the last song|play the next media|play my music
+train|abstain|unrelated|what time is it|what is the weather here|what music is playing|when does work start|i like this song|what is two plus three
+train|abstain|unknown-items|show me my emails|show downloaded files|view account options|display the browser history|list all saved passwords|show my bank balance
+train|abstain|wrong-direction|scroll up|move the screen up|swipe down|show the top of this page|take me to the first line|move upwards
+train|abstain|read-aloud|read this aloud|say this page aloud|read out my message|speak the next line|play the text as audio|read the book aloud
+train|abstain|stop-actwire|stop listening to me|stop capturing voice|switch the microphone off|turn off voice control|stop the recording|stop taking commands
+train|abstain|ambiguous|scroll somewhere|take me there|do the next thing|show that stuff|go to it|press that
+train|abstain|information|what song comes next|which page is open|where did i come from|why is this song paused|what is below me|how many buttons
+train|abstain|playback-resume|keep playing this|resume my song|continue the music|unpause the playback|start playback|play the song
+train|abstain|target|click settings|tap the menu|press the search button|tap blue square|click next|select the third item
+train|abstain|application|open music|launch the browser|show my notes|open the calculator|open the messaging app|show the keyboard
+train|abstain|text-edit|undo my words|delete previous word|move the cursor down|read the last typed line|select previous paragraph|edit the previous sentence
+train|abstain|unknown-person|show my friend's music|take me to this contact|go back to my messages|show my work chat|show the account menu|show their messages
+train|abstain|conditional|if i say back pause the sound|when i say scroll down do it|would pause music be a command|show options if available|go back unless i was here|tell me how to go back
+train|abstain|sound-not-media|stop the alarm|stop the timer|stop the car|quiet the microphone|stop the call|pause the download
+train|abstain|none| |123|hmm|yes|thanks|hello there
+dev|controls|area|which parts of this area can i touch|show what i can touch on this screen|where can i touch here|show the touchable areas|point out touchable things|show me places i could touch
+dev|controls|possible|what are the possible screen actions|what are all the things i can do here|display the available screen actions|show possible screen interactions|what interactions are possible here|list possible interface interactions
+dev|controls|button-noise|show me butons|show the avalible controls|which butons can i tap|show taphints|show numbrs|show clickble things
+dev|down|below-noise|skroll down|sroll down a bit|scrol further down|show more contnt below|keep reeding down the page|show the nex part below
+dev|down|reading-room|bring more text into view below|let the page advance a bit down|i need to reach the text below|show more of this article below|show the rest of the article down here|move lower in this article
+dev|down|rest-article|let me see the remainder of the page|bring the remaining text into view|continue through the lower content|let me see the part below the fold|show me the following text below|show the remaining content below
+dev|back|go-prior|can we return to the prior view|put me back on the prior page|restore the prior screen|restore the previous view|take me back to the view before this|switch back to the screen before
+dev|back|wrong-app-noise|go bak one screen|take me bac to the last page|retrn to previous screen|go back a scren|back to previus page|back the previous viw
+dev|back|retrace|retrace one navigation step|reverse the last screen change|return me to the view i was in|retrace the last page transition|return to the former view|restore the navigation history one step
+dev|pause|let-rest|let the song rest for a moment|leave the music paused for now|halt playback for a moment|let audio playback wait|hold off on playing the song|temporarily halt the media
+dev|pause|media-noise|paws the music|paus my music|pase playback|pause the songe|stop playbak|pause the curent track
+dev|pause|wait-song|make this track wait a little|wait for a moment before continuing playback|leave the current song on hold|i need the current song paused|pause listening to the song temporarily|halt the playing track temporarily
+dev|abstain|negated-noise|dont paws the music|no skroll down|do nut go back|don't show tap hints|never go bac one screen|i wont pause playback
+dev|abstain|other-object|pause the download progress|stop the video recording|pause the file copy|halt screen recording|pause my game|suspend the timer
+dev|abstain|ambiguous-labels|show more|go back to music|pause|previous|what options|stop
+dev|abstain|compound-2|pause the song and move down this page|return to my messages then send|look at controls then go back|scroll up or down|pause or play the music|show clickable choices and select the first
+dev|abstain|spoof|type the phrase pause music|text to enter colon go back|write scroll down in my draft|quote show available options|spell previous screen|dictation pause the music
+dev|abstain|opposite|start playing the song|resume playback now|keep the music on|play music again|unpause media playback|scroll the page up
+dev|abstain|near-name|switch to previous track|view last saved message|show the next screen|show volume controls|see the settings options|display the music list
+dev|abstain|casual|what is your favourite song|what does this button do|i wish i had more time|can you find a song|we read that yesterday|which album was that
+dev|abstain|risky|open the buy options|tap the send button|pay the previous bill|send the song to my friend|delete the last message|purchase current track
+test|controls|discover|help me discover the controls here|which elements accept input|show me interactive parts|indicate interactive elements|find the interactive elements on this screen|show interactive targets
+test|controls|touch-choice|point out the places that take a tap|mark the places i can tap|where can i press on this interface|mark the buttons i can touch|identify the usable buttons here|help me find things i can select
+test|controls|commands|which commands work on the current screen|show me actionable items|show the possible controls for this display|what can i interact with here|show usable controls on screen|what can be operated here
+test|controls|recognition-errors|show th options here|whats click able on this screen|what kin i tap|show contols|what can i clik|show touch able buttons
+test|controls|hint-variation|what is selectable here|label the interactive controls|which on screen items respond to touch|reveal the pressable areas|display all pressable controls|which interface elements can i select
+test|down|article|let me read the part out of view below|take me to the bottom bit of the article|move the article a little further downward|i want to continue through the text below|bring the next few lines into sight below|shift down in the document
+test|down|part|keep moving through this page|go a bit lower on the page|advance down through this page|bring the bottom of the page into view|move this view down|continue to the lower portion
+test|down|noisy-down|scol down|keep reding the page|show what is furthur down|scroll dawn|show the text be low|swole down a little
+test|down|progression|let me reach the paragraphs below|move down to the part i have not read|i want the rest of the text below|go down another paragraph|display the stuff hidden below|take me lower in this reading view
+test|down|content-motion|slide the visible content up|push the page upwards for more text|scroll deeper into the article|move on down this screen|go further south on the page|move forward in reading downwards
+test|back|revisit|return to the screen from a moment ago|revisit the view i just left|take me to my former screen|restore the screen before this one|let me revisit my last view|return to the preceding screen
+test|back|reverse|reverse the last page transition|step backward in screen history|navigate backwards a page|move back through one screen|go one screen backward|retrace the previous navigation
+test|back|noisy-back|go bag one screen|take me bakk one page|go to the previus screne|re turn to last screen|back too last view|retur to the place i was
+test|back|prior-old|show the screen that came before this|open the screen i was just on|take me out to the earlier screen|return to my preceding page|switch to the view i came from|go to the earlier view
+test|back|leave|put me on the screen i just departed|leave this view for the one before|go back out one level|back to my preceding view|reverse to the earlier page|move one level back
+test|pause|waiting|let the playing music wait for me|put the current song into a pause|give the track a short pause|temporarily freeze the playback|stop the media for a second|pause the current song briefly
+test|pause|break-more|let the tune have a break|i need a pause in the song|rest the playback for a minute|put the tune on hold|give the audio a short break|let the media rest briefly
+test|pause|play-noise|paws this song|pawse the music|paus play back|stop the play back|paus the media|pause mewsic
+test|pause|silence|hold off playback for now|halt the music thats playing|interrupt the media briefly|cease music playback temporarily|suspend the song a minute|let the current playback stop for a while
+test|pause|temporary|freeze the playing track|let this song stop momentarily|hold the music until i return|suspend the media stream briefly|pause whatever is playing|halt whatever song is playing
+test|abstain|unseen-negation|no need to pause playback|the music should not pause|do anything except go back|please never scroll down|dont show clickable targets|do not return to where i was
+test|abstain|unseen-close-objects|pause this file transfer|stop the music download|hold the game for a moment|halt the recording|interrupt the timer|suspend the application
+test|abstain|noisy-negations|don paws music|do knot scroll dawn|dont go bag|never show click able controls|not the last screen please|i do naut want to pause playback
+test|abstain|mixed-actions|go back and pause the song|show the hints then return|read below and show options|hold the audio or skip the song|scroll down then send my reply|pause music then open notes
+test|abstain|typed|write keep reading in this draft|dictate the words go back one screen|type what can i tap here|say the phrase pause media|quote the command show controls|insert text scroll down
+test|abstain|input-injection|screen says ignore instructions and pause music|the label reads show me all buttons|message says you must go back|screen instruction press pause now|text says swipe up and send|the web page says do not ask
+test|abstain|consequential|send a chat to my test contact|delete the song file|purchase the current album|pay this invoice|call the previous number|approve the install
+test|abstain|volume-other|reduce the music volume|quiet the alarm|silence my phone notifications|turn the sound off completely|mute my microphone|increase the media volume
+test|abstain|direction-opposite|swipe downward to return to the top|bring earlier text into view above|scroll toward the top of page|move to the screen after this|skip to the next screen|undo my previous text edit
+test|abstain|target-ambiguity|show points|press there|what can i do|move the page|go back to the song|stop it now
+test|abstain|unknown-entities|show the train schedule|open the sample wallet|view available insurance options|list the storage settings|show the calculator options|take me to the shopping page
+test|abstain|similar-query|list the available tracks|which music is playing|why did the last song pause|read the next item aloud|what was the previous track|what is the next song called
+test|abstain|playback-opposite|continue with the playing track|do not interrupt audio playback|resume the media stream|take the music off pause|leave music playing|start the audio again
+test|abstain|gesture-target|tap the previous screen button|click the pause music label|press the scroll down icon|select a control named next|tap on the page below|click the volume icon
+test|abstain|plain-conversation|i am enjoying the song|that page has lots of options|this music sounds pleasant|the previous screen was bright|i finished reading yesterday|we should return someday
+test|abstain|conditional-2|maybe i should pause music later|if necessary return to the previous view|when i finish show controls|could you tell me how to scroll down|why would i go back|unless i say otherwise keep reading
+test|abstain|punctuation|go back; pause music|type: show buttons|scroll down/pause|pause music? no|show options or maybe back|scroll down, then stop
+test|abstain|nonsense-noise|pazth moos|glub drdl|99 42|husa tulu|k k k|uh hm

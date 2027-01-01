@@ -103,7 +103,7 @@ class CaptureService : Service() {
     private fun cue(event: CueEvent) {
         if (screenSuspended || !screenAccessible() || shuttingDown) return
         val active=capture
-        if(active!=null && !CuePreferences.playWhileListening(this)) active.decisionCue(event)
+        if(active!=null) active.decisionCue(event)
         else CueAudio.play(this,event)
     }
 
@@ -582,44 +582,51 @@ class CaptureService : Service() {
                 null
             }
         }
-        fun advanceWithOutcome(step: WorkflowStep, stepNum: Int, beforePkg: String?, expectedPkg: String?, outcome: String, nextStep: () -> Unit) {
+        fun advanceWithOutcome(step: WorkflowStep, stepNum: Int, expectedPkg: String?, outcome: String,
+                               receipt: WorkflowReceipt, nextStep: () -> Unit) {
             if (finished) return
-            val rejected = outcome.startsWith("Android rejected") || outcome.startsWith("Android couldn't") ||
-                outcome.startsWith("No installed") || outcome.startsWith("App changed") ||
-                outcome.startsWith("Device locked") || outcome.startsWith("Screen unavailable") ||
-                outcome.startsWith("Protected screen") || outcome.startsWith("Media control unavailable") ||
-                outcome.startsWith("Destination unavailable") || outcome.startsWith("Protected destination") ||
-                outcome.startsWith("No unique") || outcome.startsWith("No eligible")
-            if (rejected) { finish("Plan stopped ($stepNum/${plan.steps.size}): $outcome"); return }
-            Diagnostics.record(this, "Workflow step $stepNum/${plan.steps.size} • ${step.kind.name}")
-            if (cursor.completed + 1 >= plan.steps.size) {
+            if (!live()) { finish("Plan stopped (${cursor.completed}/${plan.steps.size}); listener changed."); return }
+            Diagnostics.record(this, "Workflow step $stepNum/${plan.steps.size} • ${step.kind.name} • ${receipt.name}")
+            if (receipt == WorkflowReceipt.REJECTED) {
+                finish("Plan stopped ($stepNum/${plan.steps.size}): $outcome"); return
+            }
+            val terminal = cursor.completed + 1 >= plan.steps.size
+            fun settled() {
+                if (finished || !live()) { finish("Plan stopped; listener changed."); return }
                 cursor.advance()
-                finish(if (plan.steps.size == 1) outcome else "$outcome (${cursor.completed}/${plan.steps.size} steps)")
+                if (terminal) finish(if (plan.steps.size == 1) outcome else "$outcome (${cursor.completed}/${plan.steps.size} steps)")
+                else main.postDelayed({
+                    if (expectedPkg != null && service.foregroundPackage() != expectedPkg)
+                        finish("Plan stopped; foreground changed. Say the remaining command again.")
+                    else CommandTiming.during(timing) { nextStep() }
+                }, 100L)
+            }
+            // Opening a maps app is not proof that a search or route was applied.
+            if (!terminal && step.kind in setOf(WorkflowKind.MAPS, WorkflowKind.NAVIGATE, WorkflowKind.PLAY_QUERY)) {
+                finish("Step $stepNum requested; outcome unknown. Plan paused. Say the remaining command again.")
                 return
             }
-            if (step.verify == WorkflowVerify.FOREGROUND) {
-                cursor.expectForeground(beforePkg, expectedPkg)
+            // A known destination package can be observed even on the final step.
+            // A different arbitrary foreground app is never a receipt.
+            if (expectedPkg != null) {
+                cursor.expectForeground(expectedPkg)
                 val deadline = SystemClock.elapsedRealtime() + 2_400L
                 fun awaitForeground() {
                     if (finished) return
-                    if (!live()) { finish("Plan stopped (${cursor.completed}/${plan.steps.size}); listener changed."); return }
-                    val nowPkg = service.foregroundPackage()
-                    if (cursor.matchesForeground(nowPkg)) {
+                    if (!live()) { finish("Plan stopped; listener changed."); return }
+                    if (cursor.matchesForeground(service.foregroundPackage())) {
                         timing?.verified()
-                        cursor.advance()
-                        main.postDelayed({ CommandTiming.during(timing) { nextStep() } }, 250L)
+                        settled()
                     } else if (SystemClock.elapsedRealtime() >= deadline) {
-                        finish("Plan stopped ($stepNum/${plan.steps.size}); expected screen did not open.")
-                    } else {
-                        main.postDelayed({ awaitForeground() }, 120L)
-                    }
+                        finish("Plan stopped ($stepNum/${plan.steps.size}); expected app not observed. Request may have succeeded.")
+                    } else main.postDelayed({ awaitForeground() }, 100L)
                 }
                 reportProposal("Step $stepNum/${plan.steps.size}: ${step.label()}…")
-                main.postDelayed({ awaitForeground() }, 250L)
+                main.postDelayed({ awaitForeground() }, 100L)
+            } else if (receipt == WorkflowReceipt.OBSERVED || terminal) {
+                settled()
             } else {
-                cursor.advance()
-                reportProposal("Step $stepNum/${plan.steps.size}: ${step.label()}…")
-                main.postDelayed({ CommandTiming.during(timing) { nextStep() } }, 450L)
+                finish("Step $stepNum requested; outcome unknown. Plan paused. Say the remaining command again.")
             }
         }
         fun isMapsPkg(pkg: String?): Boolean {
@@ -632,38 +639,17 @@ class CaptureService : Service() {
             val step = cursor.current()
             if (step == null) { finish("Plan complete: ${cursor.completed}/${plan.steps.size} steps requested.", CueEvent.ACKNOWLEDGE); return }
             val stepNum = cursor.completed + 1
-            val beforePkg = if (step.verify == WorkflowVerify.FOREGROUND) service.foregroundPackage() else null
             var expectedPkg: String? = null
             val outcome = try {
                 when (step.kind) {
                     WorkflowKind.OPEN -> {
-                        val nextKind = plan.steps.getOrNull(cursor.completed + 1)?.kind
                         val appRank = service.appMatches(step.arg)
                         val app = appRank.direct?.takeIf { NavigationPolicy.strongMatch(step.arg, it.first) }
-                        // If the next step is NAVIGATE or MAPS, we can proceed with Google Maps even if an alias like "maps" matched multiple map apps.
-                        if (app == null && (nextKind == WorkflowKind.NAVIGATE || nextKind == WorkflowKind.MAPS)) {
-                            val fallbackMaps = appRank.matches.firstOrNull { it.second.packageName == "com.google.android.apps.maps" }
-                                ?: appRank.matches.firstOrNull()
-                            if (fallbackMaps != null) {
-                                expectedPkg = fallbackMaps.second.packageName
-                                lastOpenedPackage = expectedPkg
-                                // Directly let the next NAVIGATE/MAPS intent launch the app without an extra cold open!
-                                cursor.advance()
-                                CommandTiming.during(timing) { advance() }
-                                return
-                            }
-                        }
                         if (app == null) {
                             finish("Plan stopped ($stepNum/${plan.steps.size}); app “${step.arg}” not uniquely matched."); return
                         }
                         expectedPkg = app.second.packageName
                         lastOpenedPackage = expectedPkg
-                        // When opening Maps immediately followed by Navigate/Search, skip the redundant launcher open so turn-by-turn starts in one step.
-                        if (nextKind == WorkflowKind.NAVIGATE || nextKind == WorkflowKind.MAPS) {
-                            cursor.advance()
-                            CommandTiming.during(timing) { advance() }
-                            return
-                        }
                         service.openApp(app)
                     }
                     WorkflowKind.MAPS -> {
@@ -676,7 +662,11 @@ class CaptureService : Service() {
                         expectedPkg = preferred
                         service.navigateMaps(step.arg, preferredPackage = preferred)
                     }
-                    WorkflowKind.HOME -> service.goHome()
+                    WorkflowKind.HOME -> {
+                        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                        expectedPkg = home.resolveActivity(packageManager)?.packageName?.takeUnless { it == "android" }
+                        service.goHome()
+                    }
                     WorkflowKind.BACK -> service.goBack()
                     WorkflowKind.SCROLL_DOWN -> service.scroll(true)
                     WorkflowKind.SCROLL_UP -> service.scroll(false)
@@ -689,18 +679,17 @@ class CaptureService : Service() {
                         val cmd = step.mediaCommand()
                         if (cmd == null) { finish("Plan stopped ($stepNum/${plan.steps.size}); invalid media action."); return }
                         if (cmd == MediaCommand.PLAY || cmd == MediaCommand.TOGGLE) media.end()
-                        MediaCommands.dispatchVerified(this, cmd, service) { mediaResult ->
+                        MediaCommands.dispatchVerified(this, cmd) { mediaResult ->
                             CommandTiming.during(timing) {
-                                advanceWithOutcome(step, stepNum, beforePkg, expectedPkg, mediaResult) { advance() }
+                                advanceWithOutcome(step, stepNum, expectedPkg, mediaResult.message, WorkflowReceipts.fromMedia(mediaResult)) { advance() }
                             }
                         }
                         return
                     }
                     WorkflowKind.SHOW -> {
                         val err = stepShowControls()
-                        cursor.advance()
                         if (err != null) finish(err)
-                        else finish("")
+                        else { cursor.advance(); finish("") }
                         return
                     }
                 }
@@ -708,7 +697,7 @@ class CaptureService : Service() {
                 finish("Plan stopped ($stepNum/${plan.steps.size}); step failed.")
                 return
             }
-            advanceWithOutcome(step, stepNum, beforePkg, expectedPkg, outcome) { advance() }
+            advanceWithOutcome(step, stepNum, expectedPkg, outcome, WorkflowReceipts.fromNative(step.kind, outcome)) { advance() }
         }
         Diagnostics.record(this, "Workflow started • ${plan.steps.size} step(s)")
         main.post { CommandTiming.during(timing) { advance() } }
@@ -818,7 +807,10 @@ class CaptureService : Service() {
         if (proposal.snapshot.fixtureToken != 0L && proposal.choice.isExact) {
             reportProposal(service.confirm(proposal)); return true
         }
-        if (explicitNavigation && !proposal.choice.isSuggestion && NavigationPolicy.canDirect(proposal.snapshot, proposal.control, proposal.choice.status == "number")) {
+        if ((explicitNavigation || proposal.choice.isExact || proposal.choice.status == "number") &&
+            proposal.choice.status != "context" && !proposal.choice.isSuggestion &&
+            ConfirmPolicy.shouldSkip(ConfirmPreferences.skipConfirmations(this), proposal.snapshot.packageName, proposal.control.label) &&
+            NavigationPolicy.canDirect(proposal.snapshot, proposal.control, proposal.choice.status == "number")) {
             Diagnostics.record(this, "Direct eligible click • ${proposal.control.navigation.name}")
             var accepted = false
             return runRoute(done, afterSettle = {
@@ -841,10 +833,6 @@ class CaptureService : Service() {
                 accepted = answer == "Android accepted the click request."
                 answer
             }
-        }
-        if (ConfirmPolicy.shouldSkip(ConfirmPreferences.skipConfirmations(this), proposal.snapshot.packageName, proposal.control.label)) {
-            Diagnostics.record(this, "Auto-confirmed click • confirmation skip enabled")
-            return runRoute(done) { service.confirm(proposal) }
         }
         offer(proposal)
         return false
@@ -872,7 +860,7 @@ class CaptureService : Service() {
                          explicitNavigation: Boolean = false,
                          bounds: Map<Int, ControlBounds> = emptyMap()) =
         Options(if (snapshot.telegramUnreliable) "Telegram · partial list"
-            else if (snapshot.telegramForum) "Forum topics" else "Controls", items.map { it.label }, { service.stillCurrent(snapshot) }, { index, done ->
+            else if (snapshot.telegramForum) "Forum topics" else "Controls", items.map { it.label }, { service.choicesCurrent(snapshot, items) }, { index, done ->
             val result = service.numbered(snapshot, items[index].id)
             if (result.proposal == null) { reportProposal(result.message); true }
             else chooseProposal(service, result.proposal, done, explicitNavigation)
@@ -967,9 +955,9 @@ class CaptureService : Service() {
                     sequenceDone()
                 }
                 sequenceCancel = { finishMedia() }
-                MediaCommands.dispatchVerified(this, mediaCommand, ActwireAccessibilityService.current) { result ->
+                MediaCommands.dispatchVerified(this, mediaCommand) { result ->
                     if (!finished && capture === session && session.isRunning() && !shuttingDown) {
-                        reportProposal(result)
+                        reportProposal(result.message)
                     }
                     finishMedia()
                 }
@@ -1035,7 +1023,7 @@ class CaptureService : Service() {
                 showVoiceSetup(setupState)
                 return false
             }
-            if (workflow.requiresReview && !ConfirmPolicy.shouldSkipWorkflow(ConfirmPreferences.skipConfirmations(this))) {
+            if (workflow.requiresReview) {
                 offerWorkflow(workflow)
                 return false
             }
@@ -1049,6 +1037,25 @@ class CaptureService : Service() {
         }
         Diagnostics.record(this, "Command • " + if (plan == LocalPlan.None) command.javaClass.simpleName else plan.javaClass.simpleName)
         if (!visualCommand && !showChats && options == null && command == VoiceCommand.Unknown && plan == LocalPlan.None) {
+            val contextService = ActwireAccessibilityService.current
+            val contextHelp = phrase in setOf("what can i do here", "what can i say here", "what can i say", "help here")
+            val foreground = contextService?.foregroundPackage()
+            val recognized = foreground != null && ContextCapabilities.recognized(foreground, finalText)
+            if (contextService != null && (contextHelp || recognized)) {
+                val snapshot = contextService.discover()
+                if (snapshot == null || snapshot.packageName != foreground) {
+                    reportProposal("No eligible screen controls. Return to your app and try again.")
+                    return true
+                }
+                if (contextHelp) {
+                    reportProposal(ContextCapabilities.guidance(snapshot))
+                    return true
+                }
+                val proposal = contextService.contextual(snapshot, finalText).proposal
+                if (proposal != null) return chooseProposal(contextService, proposal, sequenceDone, false)
+                reportProposal(ContextCapabilities.guidance(snapshot) + " No unique context target.")
+                return true
+            }
             val hint = when (Native.goalHint(finalText.toByteArray(Charsets.UTF_8))) {
                 1 -> "Show controls"
                 2 -> "Scroll down"
@@ -1479,6 +1486,10 @@ class CaptureService : Service() {
             Diagnostics.record(this@CaptureService, "Capture $epoch +${SystemClock.elapsedRealtime() - began}ms • $detail")
         }
         private val lock = Any()
+        private val assist = SpeechAssistPreferences.get(this@CaptureService)
+        private val continuity = InputContinuity()
+        private val counters = CaptureCounters()
+        @Volatile private var interrupted: InputInterruption? = null
         @Volatile private var cancelled = false
         @Volatile private var stopRequested = false
         @Volatile private var discard = false
@@ -1515,10 +1526,21 @@ class CaptureService : Service() {
         private fun stopBuffer() = synchronized(bufferLock) { bufferGate.stop(); drainAudio() }
         private var record: AudioRecord? = null
 
+        private fun observeInput(mic: AudioRecord) {
+            if (cancelled) return
+            val route = try { mic.routedDevice?.id } catch (_: RuntimeException) { return }
+            val silenced = try { mic.activeRecordingConfiguration?.isClientSilenced } catch (_: RuntimeException) { null }
+            val reason = continuity.observe(route, silenced) ?: return
+            if (interrupted != null) return
+            interrupted = reason
+            event("Input interrupted • ${reason.name}")
+            requestStop(discardSpeech = true)
+        }
+
         fun requestStop(discardSpeech: Boolean = true) {
             main.post {
                 if (capture === this) {
-                    if (!CuePreferences.playWhileListening(this@CaptureService)) CueAudio.stopPlayback()
+                    CueAudio.stopPlayback()
                     media.end()
                     clearUndo()
                 }
@@ -1578,6 +1600,8 @@ class CaptureService : Service() {
                             check(Native.streamReset(vad, true)) { "Cannot reset neural VAD" }
                             val count = synchronized(bufferLock) { bufferGate.resume() }
                             if (count != null) {
+                                counters.dropped.addAndGet(count.toLong())
+                                counters.overflows.incrementAndGet()
                                 event("Audio backpressure recovered • dropped=$count")
                                 publish("Speech busy · wait for quiet")
                             }
@@ -1626,6 +1650,7 @@ class CaptureService : Service() {
                             }
                             if (!decisionStarted) continue
                             val id = ++speechId
+                            counters.finals.incrementAndGet()
                             val timing = CommandTiming(lastVoice)
                             val endpointUs = (endpointAt - lastVoice) / 1000
                             val finalUs = (finalAt - endpointAt) / 1000
@@ -1634,15 +1659,29 @@ class CaptureService : Service() {
                             val decisionAt = SystemClock.elapsedRealtime()
                             main.post {
                                 try {
+                                    // Final preflight catches a microphone change before dispatch,
+                                    // even if the OEM's routing callback arrived late.
+                                    if (capture === this && !cancelled) {
+                                        synchronized(lock) { record }?.let(::observeInput)
+                                    }
                                     if (capture === this && handle != 0L && !discard && !cancelled && ticket.claim() && gate.accept(id)) {
                                         transcript = "Working · pause"
                                         update(lastLevel)
-                                        val keep = result.isBlank() || CommandTiming.during(timing) {
-                                            dispatchFinal(result) { consumed.countDown() }
+                                        // A deliberate request marker is optional. It is not
+                                        // speaker identification; unprefixed Stop always wins.
+                                        val command = AudioInputPolicy.command(result, assist.prefix,
+                                            assist.prefix && VoiceCommand.parse(result) == VoiceCommand.Stop)
+                                        val ignored = command == null && result.isNotBlank()
+                                        if (ignored) {
+                                            counters.prefixBlocked.incrementAndGet()
+                                            event("Final ignored • explicit Actwire marker missing")
+                                        }
+                                        val keep = command == null || CommandTiming.during(timing) {
+                                            dispatchFinal(command) { consumed.countDown() }
                                         }
                                         if (!keep) requestStop()
                                         else if (sequenceCancel == null && !cancelled) {
-                                            transcript = result
+                                            transcript = if (ignored) "Ignored · say Actwire then a command" else result
                                             update(lastLevel)
                                         }
                                     }
@@ -1682,6 +1721,7 @@ class CaptureService : Service() {
                             check(Native.asrBegin(desk)) { "Cannot reset ASR" }
                             executingSequence = false
                             val dropped = synchronized(bufferLock) { bufferGate.resume() } ?: break
+                            counters.dropped.addAndGet(dropped.toLong())
                             check(Native.streamReset(vad, dropped > 0 || playedCue)) { "Cannot reset neural VAD" }
                             if (dropped > 0 || playedCue) {
                                 rearmStarted = decisionEnd
@@ -1689,6 +1729,7 @@ class CaptureService : Service() {
                                 publish("Working done · wait for quiet")
                             } else {
                                 event("id=$id us rearm=${(System.nanoTime() - decisionEnd) / 1000}")
+                                publish("Ready · speak now")
                             }
                         } finally { recycle(frame) }
                     }
@@ -1720,6 +1761,9 @@ class CaptureService : Service() {
             var input = available.remove()
             var used = 0
             var bufferGeneration = 0L
+            val effects = CaptureAudioEffects()
+            var routing: android.media.AudioRouting.OnRoutingChangedListener? = null
+            var recordingCallback: android.media.AudioManager.AudioRecordingCallback? = null
             val asrThread = Thread(::runAsr, "actwire-asr")
             asrThread.start()
             try {
@@ -1734,13 +1778,23 @@ class CaptureService : Service() {
                         AudioFormat.ENCODING_PCM_16BIT, maxOf(min * 2, 4096))
                     record = mic
                     check(mic.state == AudioRecord.STATE_INITIALIZED) { "Mic unavailable" }
+                    event(effects.configure(mic.audioSessionId, assist))
+                    val listener = android.media.AudioRouting.OnRoutingChangedListener { observeInput(mic) }
+                    routing = listener
+                    try { mic.addOnRoutingChangedListener(listener, main) } catch (_: RuntimeException) {}
+                    val callback = object : android.media.AudioManager.AudioRecordingCallback() {
+                        override fun onRecordingConfigChanged(configs: MutableList<android.media.AudioRecordingConfiguration>) {
+                            observeInput(mic)
+                        }
+                    }
+                    recordingCallback = callback
+                    try { mic.registerAudioRecordingCallback(mainExecutor, callback) } catch (_: RuntimeException) {}
                     mic.startRecording()
                     check(mic.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "Mic did not start" }
                     mic
                 }
                 var lastRead = SystemClock.elapsedRealtime()
                 var nextStatus = lastRead
-                var silenced = false
                 var last = 0L
                 while (!cancelled && SystemClock.elapsedRealtime() < deadline) {
                     val read = active.read(pcm, 0, pcm.size, AudioRecord.READ_NON_BLOCKING)
@@ -1756,15 +1810,13 @@ class CaptureService : Service() {
                         continue
                     }
                     lastRead = SystemClock.elapsedRealtime()
+                    counters.samples.addAndGet(read.toLong())
                     if (lastRead >= nextStatus) {
-                        nextStatus = lastRead + 2_000L
-                        // A silenced recorder can still return successful reads.
-                        val muted = try { active.activeRecordingConfiguration?.isClientSilenced }
-                            catch (_: RuntimeException) { null }
-                        if (muted != null && muted != silenced) {
-                            silenced = muted
-                            event(if (muted) "Android silenced microphone input" else "Android restored microphone input")
-                        }
+                        nextStatus = lastRead + 250L
+                        // A silenced recorder can still return successful reads;
+                        // poll as a fallback if an OEM omits a callback.
+                        observeInput(active)
+                        if (cancelled) break
                     }
                     if (!success) {
                         success = true
@@ -1828,6 +1880,9 @@ class CaptureService : Service() {
             } finally {
                 synchronized(lock) {
                     record?.let {
+                        routing?.let { listener -> try { it.removeOnRoutingChangedListener(listener) } catch (_: RuntimeException) {} }
+                        recordingCallback?.let { callback -> try { it.unregisterAudioRecordingCallback(callback) } catch (_: RuntimeException) {} }
+                        effects.close()
                         try { if (it.recordingState == AudioRecord.RECORDSTATE_RECORDING) it.stop() }
                         catch (_: IllegalStateException) {}
                         it.release()
@@ -1855,6 +1910,7 @@ class CaptureService : Service() {
                 asrThread.join()
                 drainAudio()
                 val failed = asrFailed || failure
+                event(counters.summary())
                 if (!failed) event(if (SystemClock.elapsedRealtime() >= deadline) "Time limit reached" else "Stopped")
                 main.post {
                     if (capture !== this || handle == 0L) {
@@ -1871,7 +1927,11 @@ class CaptureService : Service() {
                     }
                     media.end()
                     CueAudio.release(this@CaptureService)
-                    if (failed && !stopRequested) {
+                    if (interrupted != null) {
+                        transcript = ""
+                        Native.cancel(handle)
+                        reportProposal(interrupted!!.message, event = CueEvent.ERROR)
+                    } else if (failed && !stopRequested) {
                         transcript = ""
                         reportProposal(if (asrFailed) "Speech recognition stopped. Tap to retry."
                             else "Audio capture stopped. Tap to retry.")
