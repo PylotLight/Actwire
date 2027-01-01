@@ -136,8 +136,8 @@ If Android explicitly rejects a semantic navigation click, Actwire may attempt o
 
 ### Native stack
 
-- **[Blood](https://github.com/anomalyco/blood) 0.0.28** — shared state, typed commands, semantic ranker, native rendering.
-- **[BloodASR](https://github.com/SaddexRnx/BloodASR)** — local streaming TinyASR, neural VAD, checksum-verified English model (~30 MB).
+- **[Blood](https://github.com/anomalyco/blood) 0.0.29 (Android)** — shared state, typed commands, semantic ranker and official ui.android Vulkan rendering. The separate Mac PoC has its own toolchain guide.
+- **[BloodASR](https://github.com/SaddexRnx/BloodASR)** — local streaming TinyASR, neural VAD, checksum-verified English model (~30 MB). Android uses baseline ARM64 inference today; dot-product dispatch is the next performance target.
 - **Android** — narrow Kotlin/JNI platform host, Vulkan UI, microphone foreground service, native accessibility and optional local Tesseract OCR.
 - **macOS** — native AppKit/Metal host, AVFoundation microphone capture, Carbon shortcut and AX accessibility.
 - **Android goal hints** — “I want to keep reading” can suggest “Scroll down”. A [small local Blood classifier](docs/MODELS.md) suggests phrases for four goals. It cannot trigger actions. No LLM download is required.
@@ -200,7 +200,7 @@ blood test apps/macos --engine vm
 blood test apps/android --engine vm
 ```
 
-- [Architecture](docs/ARCHITECTURE.md) · [Streaming ASR](docs/ASR.md) · [Voice commands](docs/COMMANDS.md)
+- [Architecture](docs/ARCHITECTURE.md) · [Android architecture/performance roadmap](docs/ANDROID_NATIVE_PERFORMANCE.md) · [Streaming ASR](docs/ASR.md) · [Voice commands](docs/COMMANDS.md)
 - [Control discovery](docs/CONTROL_HINTS.md) · [Screen OCR](docs/VISUAL_FALLBACK.md) · [Permissions](docs/PERMISSIONS.md)
 - [Models and training](docs/MODELS.md) · [Donor projects](docs/DONORS.md) · [Validation ledger](docs/VALIDATION.md)
 - [Android build and device tests](apps/android/README.md) · [Mac build and device tests](apps/macos/README.md)

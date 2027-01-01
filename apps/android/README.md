@@ -1,6 +1,6 @@
 # Actwire Android proof of concept
 
-Android 9+ (API 28), ARM64, Vulkan 1.1. Built against SDK 35 with the official Blood 0.0.29 `ui.android` BloodView/Vulkan host. The animated status chip, live transcript preview, listener state machine, PCM peak meter, local speech inference, and deterministic click decision are written in Blood. The speech engine uses pinned BloodASR (English, ~30.4 MB model). Android requires a small Kotlin/JNI host for Activity, permission requests, foreground service, AudioRecord, notifications and WindowManager. This is not a claim of an all-Blood Android OS integration.
+Android 9+ (API 28), ARM64, Vulkan 1.1. Built against SDK 35 with the official Blood 0.0.29 `ui.android` BloodView/Vulkan host. The animated status chip, live transcript preview, listener state machine, PCM peak meter, local speech inference, and deterministic click decision are written in Blood. The speech engine uses pinned BloodASR (English, ~30.4 MB model). Android requires Kotlin/JNI adapters for Activity, permissions, foreground service, AudioRecord, notifications, WindowManager and AccessibilityService; the existing host also contains capture orchestration and portable policies. This is not a claim of an all-Blood Android OS integration. See the [Android native architecture and performance roadmap](../../docs/ANDROID_NATIVE_PERFORMANCE.md) for the comparison with Blood Native/Plasma/Bone Native, ASR and JNI optimization priorities, and physical-device benchmark requirements.
 
 ## Build on macOS or Linux
 
