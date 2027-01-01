@@ -3,9 +3,22 @@ package com.pylotlight.actwire
 import kotlin.math.roundToInt
 
 internal data class DockPosition(val x: Float = .5f, val y: Float = 1f) {
-    fun moved(dx: Float, dy: Float, width: Int, height: Int) = DockPosition(
-        (x + dx / width.coerceAtLeast(1)).coerceIn(0f,1f),
-        (y + dy / height.coerceAtLeast(1)).coerceIn(0f,1f))
+    // A dock pinned to an edge has a logical anchor beyond its visible center.
+    // Start each drag from the actual chip so it follows the very first movement.
+    fun drag(dx: Float, dy: Float, area: ControlBounds, width: Int, chipHeight: Int): DockPosition {
+        fun shift(anchor: Float, delta: Float, extent: Int, size: Int): Float {
+            if (delta == 0f || extent <= size) return anchor
+            val radius = size / 2f
+            val center = (anchor * extent).coerceIn(radius, extent - radius) + delta
+            return when {
+                center <= radius -> 0f
+                center >= extent - radius -> 1f
+                else -> center / extent
+            }
+        }
+        return DockPosition(shift(x, dx, area.width, width), shift(y, dy, area.height, chipHeight))
+    }
+
     fun placed(area: ControlBounds, width: Int, height: Int, chipHeight: Int): Pair<Int,Int> {
         val maxLeft = (area.right-width).coerceAtLeast(area.left)
         val maxTop = (area.bottom-height).coerceAtLeast(area.top)

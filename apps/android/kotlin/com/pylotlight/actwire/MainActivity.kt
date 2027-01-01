@@ -3,174 +3,171 @@ package com.pylotlight.actwire
 import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
-import android.view.Gravity
 import android.view.View
 import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import android.widget.Switch
-import android.widget.SeekBar
-import android.content.res.ColorStateList
 
-/** Minimal permission shell. Indicator rendering is Blood-native. */
+internal data class HomeStatus(val title: String, val detail: String, val action: String, val actionable: Boolean = true)
+
+internal fun homeStatus(status: ListenerStatus, ready: Boolean, suspended: Boolean, phase: Int): HomeStatus =
+    when (status.run) {
+        ListenerRun.OFF -> if (ready)
+            HomeStatus("Ruby hidden", "Show the ruby over your apps. The microphone stays off until you tap to listen.", "Show floating ruby")
+        else HomeStatus("Set up voice control", "Allow microphone access and let Actwire show the ruby over other apps.", "Review permissions")
+        ListenerRun.STARTING -> HomeStatus("Starting up", "Preparing ${status.stage.title}…", "Starting…", false)
+        ListenerRun.FAILED -> HomeStatus("Couldn’t start", status.line().removePrefix("Floating listener: "),
+            if (ready) "Try again" else "Review permissions")
+        ListenerRun.ENABLED -> when {
+            suspended -> HomeStatus("Ruby paused", "Microphone off. Unlock to bring back the ruby.", "Paused", false)
+            phase == Native.REQUESTING -> HomeStatus("Getting ready", "Preparing speech recognition on this device.", "Cancel")
+            phase == Native.LISTENING -> HomeStatus("Listening", "Speak, then pause. Say “stop listening” or tap below to end the session.", "Stop listening")
+            phase == Native.PROCESSING -> HomeStatus("Finishing up", "Microphone off. Processing speech on this device.", "Finishing…", false)
+            phase == Native.FAILED -> HomeStatus("Can’t listen", "Microphone off. Check microphone access or try again.", "Retry listening")
+            else -> HomeStatus("Ready to listen", "Microphone off. Tap the ruby in any app or start here.", "Start listening")
+        }
+    }
+
 class MainActivity : Activity() {
-    private var preview = false
-    private lateinit var indicator: StatusChip
-    private lateinit var status: TextView
-    private lateinit var start: Button
-    private lateinit var disable: Button
     private lateinit var heroTitle: TextView
-    private lateinit var previewButton: Button
+    private lateinit var detail: TextView
+    private lateinit var action: Button
+    private lateinit var hide: Button
+    private lateinit var gestureHint: TextView
+    private lateinit var practice: Button
     private val listenerObserver: () -> Unit = { refresh() }
+    private val setupObserver by lazy { AccessibilitySetup.Observer(this, ::refresh) }
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         Native.ensureLoaded()
         val (scroll, body) = RubyUi.page(this)
-        val heading = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val title = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        title.addView(RubyUi.text(this, "Actwire", 32, RubyUi.ink, true))
-        RubyUi.add(title, RubyUi.text(this, "Voice control · on device", 14, RubyUi.secondary), 4)
-        heading.addView(title, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        val offline = RubyUi.text(this, "LOCAL", 12, RubyUi.positive, true).apply {
-            background = RubyUi.shape(this@MainActivity, RubyUi.surface, 8)
-            setPadding(dp(12), dp(8), dp(12), dp(8))
-        }
-        heading.addView(offline)
-        RubyUi.add(body, heading, 8)
+        val header = RubyUi.row(this)
+        header.addView(RubyUi.heading(this, "Actwire").apply {
+            setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_ruby, 0, 0, 0)
+            compoundDrawablePadding = RubyUi.dp(context, 8)
+        }, RubyUi.weighted())
+        header.addView(RubyUi.quiet(this, "Settings").apply {
+            setOnClickListener { startActivity(Intent(context, SettingsActivity::class.java)) }
+        })
+        RubyUi.add(body, header)
 
         val hero = RubyUi.card(this, accent = true)
-        val heroRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        indicator = StatusChip(this, null)
-        heroRow.addView(indicator, LinearLayout.LayoutParams(dp(56), dp(56)).apply { marginEnd = dp(12) })
-        val heroCopy = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        heroTitle = RubyUi.text(this, "Floating listener", 20, RubyUi.ink, true)
-        heroCopy.addView(heroTitle)
-        status = RubyUi.text(this, "", 14, RubyUi.secondary)
-        RubyUi.add(heroCopy, status, 4)
-        heroRow.addView(heroCopy, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        RubyUi.add(hero, heroRow)
-        start = RubyUi.button(this, "Enable floating control", true)
-        RubyUi.add(hero, start, 16)
-        start.setOnClickListener {
-            if (CaptureService.current?.isEnabled() == true) {
-                ListenerStartup.enabled()
-                return@setOnClickListener
-            }
-            if (!ready()) {
-                Diagnostics.record(this, "Enable blocked • mic=${RequiredPermissions.audio(this)} notifications=${RequiredPermissions.notification(this)} overlay=${RequiredPermissions.overlay(this)}")
-                openPermissions()
-                return@setOnClickListener
-            }
-            if (!ListenerStartup.begin()) return@setOnClickListener
-            try {
-                startForegroundService(Intent(this, CaptureService::class.java).setAction(CaptureService.ENABLE))
-            } catch (e: RuntimeException) {
-                Diagnostics.record(this, "Service start failed • ${Diagnostics.failure(e)}")
-                ListenerStartup.failed(ListenerStage.REQUEST, e)
-                Toast.makeText(this, ListenerStartup.status.line(), Toast.LENGTH_LONG).show()
-            }
+        val signal = RubyUi.row(this)
+        signal.addView(RubyUi.text(this, "ON DEVICE", 12, RubyUi.ruby, true).apply { letterSpacing = .1f }, RubyUi.weighted())
+        signal.addView(android.widget.ImageView(this).apply {
+            setImageResource(R.drawable.ic_signal)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        })
+        RubyUi.add(hero, signal)
+        heroTitle = RubyUi.heading(this, "", 26).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
+        RubyUi.add(hero, heroTitle, 4)
+        detail = RubyUi.text(this, "", 15, RubyUi.secondary)
+        RubyUi.add(hero, detail, 4)
+        action = RubyUi.button(this, "", true)
+        RubyUi.add(hero, action, 20)
+        action.setOnClickListener {
+            if (ListenerStartup.status.run == ListenerRun.ENABLED) CaptureService.current?.toggleFromHome()
+            else enable()
         }
-        disable = RubyUi.button(this, "Disable floating control / stop mic")
-        RubyUi.add(hero, disable, 8)
-        disable.setOnClickListener {
+        hide = RubyUi.quiet(this, "Hide ruby and stop listening")
+        hide.setOnClickListener {
             if (!stopService(Intent(this, CaptureService::class.java))) ListenerStartup.reset()
         }
-        previewButton = RubyUi.button(this, "Preview ruby animation")
-        RubyUi.add(hero, previewButton, 8)
-        previewButton.setOnClickListener {
-            preview = !preview
-            val width = if (preview) 160 else 56
-            indicator.layoutParams = (indicator.layoutParams as LinearLayout.LayoutParams).apply { this.width = dp(width) }
-            indicator.update(if (preview) Native.PREVIEW else Native.IDLE, 0)
-            previewButton.text = if (preview) "Stop visual preview" else "Preview ruby animation"
-        }
-        RubyUi.add(hero, RubyUi.text(this, "Preview never records. Tap the floating ruby to listen or stop. Drag to move; hold for settings.", 12, RubyUi.muted), 8)
-        RubyUi.add(body, hero, 24)
-        val settings = RubyUi.button(this, "Settings ›")
-        RubyUi.add(body, settings, 12)
-        settings.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
+        RubyUi.add(hero, hide, 4)
+        RubyUi.add(body, hero, 16)
+        gestureHint = RubyUi.text(this, "Drag to move the ruby. Hold it for settings.", 13, RubyUi.secondary)
+        RubyUi.add(body, gestureHint, 12)
 
-        RubyUi.section(body, "Media")
-        val mediaCard = RubyUi.card(this)
-        val mediaRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        for ((index, cmd) in listOf(MediaCommand.PREVIOUS, MediaCommand.TOGGLE, MediaCommand.NEXT).withIndex()) {
-            val button = RubyUi.button(this, when (cmd) {
-                MediaCommand.PREVIOUS -> "Previous"
-                MediaCommand.NEXT -> "Skip"
-                else -> "Play / pause"
-            })
-            mediaRow.addView(button,LinearLayout.LayoutParams(0,dp(48),1f).apply { if (index > 0) marginStart = dp(4) })
-            button.setOnClickListener { Toast.makeText(this,MediaCommands.dispatch(this,cmd),Toast.LENGTH_SHORT).show() }
+        addMedia(body)
+        RubyUi.section(body, "Voice commands")
+        val commands = RubyUi.card(this)
+        for ((phrase, hint) in listOf("Show controls" to "See numbered buttons", "Go back" to "Return to the previous screen",
+            "Type hello" to "Insert text in a focused field")) {
+            RubyUi.add(commands, RubyUi.text(this, "“$phrase”", 16, RubyUi.ink, true), if (commands.childCount == 0) 0 else 12)
+            RubyUi.add(commands, RubyUi.text(this, hint, 13, RubyUi.secondary), 2)
         }
-        RubyUi.add(mediaCard,mediaRow)
-        RubyUi.add(mediaCard,RubyUi.text(this,"Say “pause music”, “play music”, or “next track” while listening.",12,RubyUi.muted),8)
-        RubyUi.add(body,mediaCard,8)
+        practice = RubyUi.button(this, "")
+        RubyUi.add(commands, practice, 16)
+        practice.setOnClickListener {
+            val destination = if (RequiredPermissions.canPractice(this)) CommandTestActivity::class.java else PermissionsActivity::class.java
+            startActivity(Intent(this, destination))
+        }
+        RubyUi.add(body, commands, 8)
 
-        RubyUi.section(body, "Try it")
-        val practice = RubyUi.card(this)
-        RubyUi.add(practice, RubyUi.text(this, "“Open Telegram”   ·   “Go home”\n“Show controls”   ·   “Type hello”   ·   “Undo”", 14, RubyUi.secondary))
-        val test = RubyUi.button(this, "Open command test page")
-        RubyUi.add(practice, test, 12)
-        test.setOnClickListener { startActivity(Intent(this, CommandTestActivity::class.java)) }
-        RubyUi.add(body, practice, 8)
-        RubyUi.add(body, RubyUi.text(this, "Offline English recognition · 10-minute listening limit. No audio or transcript is saved or sent off-device. Screen lock stops the microphone but keeps the listener armed. Disable stops the service. No automatic start on boot.", 12, RubyUi.muted), 16)
+        RubyUi.add(body, RubyUi.text(this, "English speech recognition runs on this device. Listening stops after 10 minutes or when you lock the screen.", 13, RubyUi.muted), 24)
         setContentView(scroll)
         WalkthroughPreferences.maybeOpen(this, state != null)
     }
+
+    private fun addMedia(body: android.widget.LinearLayout) {
+        RubyUi.section(body, "Media playback")
+        val media = RubyUi.row(this)
+        val controls = listOf(MediaCommand.PREVIOUS to android.R.drawable.ic_media_previous,
+            MediaCommand.TOGGLE to R.drawable.ic_play_pause, MediaCommand.NEXT to android.R.drawable.ic_media_next)
+        for ((command, icon) in controls) {
+            val button = android.widget.ImageButton(this).apply {
+                contentDescription = command.label
+                setImageResource(icon)
+                imageTintList = android.content.res.ColorStateList.valueOf(if (command == MediaCommand.TOGGLE) RubyUi.ruby else RubyUi.ink)
+                background = android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x33FFFFFF),
+                    RubyUi.shape(context, RubyUi.surface, 16), null)
+                minimumHeight = RubyUi.dp(context, 52)
+                setOnClickListener { Toast.makeText(context, MediaCommands.dispatch(context, command), Toast.LENGTH_SHORT).show() }
+            }
+            media.addView(button, RubyUi.weighted().apply { if (media.childCount > 0) marginStart = RubyUi.dp(this@MainActivity, 8) })
+        }
+        RubyUi.add(body, media, 8)
+        RubyUi.add(body, RubyUi.text(this, "Try “pause music” or “next track” while listening.", 13, RubyUi.secondary), 8)
+    }
+
+    private fun enable() {
+        if (CaptureService.current?.isEnabled() == true) {
+            ListenerStartup.enabled()
+            return
+        }
+        if (!RequiredPermissions.ready(this)) {
+            startActivity(Intent(this, PermissionsActivity::class.java))
+            return
+        }
+        if (!ListenerStartup.begin()) return
+        try {
+            startForegroundService(Intent(this, CaptureService::class.java).setAction(CaptureService.ENABLE))
+        } catch (e: RuntimeException) {
+            Diagnostics.record(this, "Service start failed • ${Diagnostics.failure(e)}")
+            ListenerStartup.failed(ListenerStage.REQUEST, e)
+        }
+    }
+
     override fun onStart() {
         super.onStart()
         ListenerStartup.observe(listenerObserver)
+        setupObserver.start()
     }
     override fun onResume() { super.onResume(); refresh() }
     override fun onStop() {
+        setupObserver.stop()
         ListenerStartup.forget(listenerObserver)
         super.onStop()
     }
-    override fun onPause() {
-        preview = false
-        if (::indicator.isInitialized) {
-            indicator.layoutParams = (indicator.layoutParams as LinearLayout.LayoutParams).apply { width = dp(56) }
-            indicator.update(Native.IDLE, 0)
-        }
-        if (::previewButton.isInitialized) previewButton.text = "Preview ruby animation"
-        super.onPause()
-    }
-    private fun openPermissions() { startActivity(Intent(this, PermissionsActivity::class.java)) }
-    private fun ready() = RequiredPermissions.ready(this)
+
     private fun refresh() {
-        if (!::status.isInitialized) return
-        status.text = when (ListenerStartup.status.run) {
-            ListenerRun.OFF -> "Microphone off. Enable the floating ruby."
-            ListenerRun.STARTING -> ListenerStartup.status.line().removePrefix("Floating listener: ")
-            ListenerRun.ENABLED -> if (CaptureService.current?.isSuspended() == true)
-                "Armed · microphone off. Ruby returns after unlock."
-                else "Tap the floating ruby to listen or stop. Drag to move; hold for settings."
-            ListenerRun.FAILED -> ListenerStartup.status.line().removePrefix("Floating listener: ")
-        }
-        val listener = ListenerStartup.status.run
-        heroTitle.text = when (listener) {
-            ListenerRun.OFF -> "Listener off"
-            ListenerRun.STARTING -> "Starting listener"
-            ListenerRun.ENABLED -> "Listener enabled"
-            ListenerRun.FAILED -> "Listener needs attention"
-        }
-        status.setTextColor(when (listener) {
-            ListenerRun.ENABLED -> RubyUi.positive
-            ListenerRun.FAILED -> RubyUi.warning
+        val listener = ListenerStartup.status
+        val service = CaptureService.current
+        val phase = service?.displayPhase ?: Native.IDLE
+        val state = homeStatus(listener, RequiredPermissions.ready(this), service?.isSuspended() == true, phase)
+        heroTitle.text = state.title
+        detail.text = state.detail
+        detail.setTextColor(when {
+            listener.run == ListenerRun.FAILED || phase == Native.FAILED -> RubyUi.warning
+            phase == Native.LISTENING -> RubyUi.positive
             else -> RubyUi.secondary
         })
-        disable.visibility = if (listener == ListenerRun.ENABLED || listener == ListenerRun.STARTING) View.VISIBLE else View.GONE
-        start.visibility = if (listener == ListenerRun.ENABLED) View.GONE else View.VISIBLE
-        start.text = when (listener) {
-            ListenerRun.STARTING -> "Starting floating control…"
-            ListenerRun.ENABLED -> "Floating control enabled"
-            ListenerRun.FAILED -> "Retry floating control"
-            ListenerRun.OFF -> if (ready()) "Enable floating control" else "Complete required permissions"
-        }
-        start.isEnabled = listener != ListenerRun.STARTING && listener != ListenerRun.ENABLED
+        action.text = state.action
+        action.isEnabled = state.actionable
+        hide.text = if (phase == Native.LISTENING || phase == Native.REQUESTING) "Stop and hide ruby" else "Hide ruby"
+        hide.visibility = if (listener.run == ListenerRun.ENABLED || listener.run == ListenerRun.STARTING) View.VISIBLE else View.GONE
+        gestureHint.visibility = if (listener.run == ListenerRun.ENABLED) View.VISIBLE else View.GONE
+        practice.text = if (RequiredPermissions.canPractice(this)) "Practice a command" else "Set up voice actions"
     }
-    private fun dp(value: Int) = RubyUi.dp(this, value)
 }

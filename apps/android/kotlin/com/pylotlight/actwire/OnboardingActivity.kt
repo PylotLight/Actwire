@@ -4,7 +4,11 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.view.Gravity
+import android.view.View
+import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.TextView
 
 internal enum class WalkthroughState { NEW, OPENED, SKIPPED, COMPLETE }
 internal object WalkthroughGate {
@@ -48,7 +52,10 @@ class OnboardingActivity : Activity() {
     private var practiceCount = 0
     private var practiceReceipt = ""
     private var observer: AccessibilitySetup.Observer? = null
-    private var rendering = false
+    private var checklist: PermissionChecklist? = null
+    private lateinit var next: Button
+    private lateinit var practiceButton: Button
+    private lateinit var practiceDetail: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -57,13 +64,22 @@ class OnboardingActivity : Activity() {
         practiceReceipt = savedInstanceState?.getString("practiceReceipt").orEmpty()
         if (WalkthroughPreferences.state(this) == WalkthroughState.NEW)
             WalkthroughPreferences.mark(this, WalkthroughState.OPENED)
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(
+                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, ::previous
+            )
+        }
         render()
     }
     override fun onStart() {
         super.onStart()
-        observer = AccessibilitySetup.Observer(this) { if (step == 1 && !rendering) render() }.also { it.start() }
+        observer = AccessibilitySetup.Observer(this) { refresh() }.also { it.start() }
     }
-    override fun onResume() { super.onResume(); if (step == 1 || step == 2) render() }
+    override fun onResume() { super.onResume(); refresh() }
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grants: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grants)
+        refresh()
+    }
     override fun onStop() { observer?.stop(); observer = null; super.onStop() }
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putInt("step", step)
@@ -76,7 +92,8 @@ class OnboardingActivity : Activity() {
         finish()
     }
     @Suppress("DEPRECATION")
-    override fun onBackPressed() {
+    override fun onBackPressed() = previous()
+    private fun previous() {
         if (step > 0) { step--; render() } else skip()
     }
     @Suppress("DEPRECATION")
@@ -89,100 +106,126 @@ class OnboardingActivity : Activity() {
         }
     }
     private fun render() {
-        rendering = true
+        checklist = null
         val (scroll, body) = RubyUi.page(this)
-        RubyUi.add(body, RubyUi.text(this, "ACTWIRE · FIRST SETUP", 12, RubyUi.ruby, true), 8)
-        RubyUi.add(body, RubyUi.text(this, "Step ${step + 1} of 3", 14, RubyUi.secondary), 4)
-        val progress = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO }
+        val header = RubyUi.row(this)
+        header.addView(RubyUi.text(this, "Step ${step + 1} of 3", 14, RubyUi.secondary, true), RubyUi.weighted())
+        header.minimumHeight = RubyUi.dp(this, 48)
+        if (step < 2) header.addView(RubyUi.quiet(this, "Skip for now").apply { setOnClickListener { skip() } })
+        RubyUi.add(body, header)
+        val progress = RubyUi.row(this)
         repeat(3) { index ->
-            val line = android.view.View(this).apply { background = RubyUi.shape(this@OnboardingActivity,
-                if (index <= step) RubyUi.ruby else RubyUi.border, 4, if (index <= step) RubyUi.ruby else RubyUi.border) }
-            progress.addView(line, LinearLayout.LayoutParams(0, RubyUi.dp(this, 4), 1f).apply {
-                if (index > 0) marginStart = RubyUi.dp(this@OnboardingActivity, 4)
+            val color = if (index <= step) RubyUi.ruby else RubyUi.border
+            val line = View(this).apply { background = RubyUi.shape(context, color, 4, color) }
+            progress.addView(line, RubyUi.weighted().apply {
+                height = RubyUi.dp(this@OnboardingActivity, 4)
+                if (index > 0) marginStart = RubyUi.dp(this@OnboardingActivity, 6)
             })
         }
-        RubyUi.add(body, progress, 12)
-        val heading = when (step) { 0 -> "Speak. Act. Stay in control."; 1 -> "Give Actwire access"; else -> "Try a real command" }
-        RubyUi.add(body, RubyUi.text(this, heading, 28, RubyUi.ink, true), 24)
-        when (step) {
-            0 -> {
-                val card = RubyUi.card(this, accent = true)
-                val ruby = StatusChip(this, null)
-                card.addView(ruby, LinearLayout.LayoutParams(RubyUi.dp(this, 56), RubyUi.dp(this, 56)))
-                RubyUi.add(card, RubyUi.text(this, "The floating ruby is your control", 20, RubyUi.ink, true), 12)
-                RubyUi.add(card, RubyUi.text(this, "Tap to listen, tap again to stop. Hold to open settings. The microphone stays off until you choose to listen.", 14, RubyUi.secondary), 8)
-                RubyUi.add(card, RubyUi.text(this, "Speech recognition runs locally. No audio or transcript is saved or sent off-device.", 14, RubyUi.positive), 12)
-                RubyUi.add(body, card, 16)
-                RubyUi.add(body, RubyUi.text(this, "Voice actions use visible accessibility controls. Ordinary exact clicks are direct; sensitive actions require review.", 14, RubyUi.muted), 16)
-            }
-            1 -> {
-                val card = RubyUi.card(this)
-                fun status(label: String, granted: Boolean) {
-                    RubyUi.add(card, RubyUi.text(this, "$label · ${if (granted) "Ready" else "Needed"}", 16,
-                        if (granted) RubyUi.positive else RubyUi.warning, true), if (card.childCount == 0) 0 else 12)
-                }
-                status("Microphone", RequiredPermissions.audio(this))
-                status("Notifications", RequiredPermissions.notification(this))
-                status("Floating ruby", RequiredPermissions.overlay(this))
-                val voice = AccessibilitySetup.state(this)
-                RubyUi.add(card, RubyUi.text(this, "Voice actions · ${voice.title}", 16,
-                    if (voice == AccessibilitySetup.State.CONNECTED) RubyUi.positive else RubyUi.warning, true), 16)
-                RubyUi.add(card, RubyUi.text(this, "Accessibility is optional for voice actions. Android will ask you to approve each permission yourself.", 13, RubyUi.secondary), 8)
-                val permissions = RubyUi.button(this, "Open permission setup", true)
-                RubyUi.add(card, permissions, 16)
-                permissions.setOnClickListener { startActivity(Intent(this, PermissionsActivity::class.java)) }
-                RubyUi.add(body, card, 16)
-                RubyUi.add(body, RubyUi.text(this, "Return here when ready. ${RequiredPermissions.count(this)} / 3 required permissions granted.", 14, RubyUi.muted), 12)
-            }
-            else -> {
-                val card = RubyUi.card(this, accent = true)
-                RubyUi.add(card, RubyUi.text(this, "1. Tap Listen  ·  2. Say “Click Next”", 16, RubyUi.ink, true))
-                RubyUi.add(card, RubyUi.text(this, "3. Watch the local test receipt. No chat or external app is changed.", 14, RubyUi.secondary), 8)
-                RubyUi.add(card, RubyUi.text(this, PracticeReceipt.verifiedLabel(practiceCount, practiceReceipt), 14,
-                    if (practiceCount > 0) RubyUi.positive else RubyUi.muted, practiceCount > 0), 12)
-                if (!RequiredPermissions.ready(this) || AccessibilitySetup.state(this) != AccessibilitySetup.State.CONNECTED)
-                    RubyUi.add(card, RubyUi.text(this, "Required permissions and Accessibility must be enabled for the voice-click test.", 12, RubyUi.warning), 8)
-                val test = RubyUi.button(this, "Open live command test", true)
-                RubyUi.add(card, test, 12)
-                test.setOnClickListener {
-                    @Suppress("DEPRECATION")
-                    startActivityForResult(Intent(this, CommandTestActivity::class.java).putExtra(PracticeReceipt.FROM_SETUP, true), 42)
-                }
-                RubyUi.add(body, card, 16)
-                RubyUi.section(body, "Try these after setup", 24)
-                val examples = RubyUi.card(this)
-                for ((command, detail) in listOf(
-                    "Open Telegram" to "Launch an installed app",
-                    "Show controls" to "See accessible targets and say a number",
-                    "Type hello" to "Insert words into an eligible focused field",
-                    "Go back" to "Ask Android to go back",
-                    "Undo" to "Reverse a verified Actwire insertion or supported navigation",
-                    "Scan screen" to "Optional offline Screen OCR on Android 14 or newer, with visual click review"
-                )) {
-                    RubyUi.add(examples, RubyUi.text(this, "“$command”", 14, RubyUi.ink, true), if (examples.childCount == 0) 0 else 12)
-                    RubyUi.add(examples, RubyUi.text(this, detail, 12, RubyUi.muted), 4)
-                }
-                RubyUi.add(body, examples, 8)
-                RubyUi.add(body, RubyUi.text(this, "Hold the ruby for settings, including your listening media target and optional visual assistance.", 13, RubyUi.secondary), 12)
-            }
+        RubyUi.add(body, progress, 8)
+        val heading = when (step) {
+            0 -> "Meet the floating ruby"
+            1 -> "Choose your access"
+            else -> "Try a command"
         }
-        val next = RubyUi.button(this, when (step) { 0 -> "Continue"; 1 -> "Continue to practice"; else -> "Finish setup" }, true)
+        scroll.accessibilityPaneTitle = heading
+        RubyUi.add(body, RubyUi.heading(this, heading), 24)
+        when (step) {
+            0 -> welcome(body)
+            1 -> checklist = PermissionChecklist(this, body)
+            else -> practice(body)
+        }
+
+        next = RubyUi.button(this, when (step) {
+            0 -> "Set up Actwire"
+            1 -> "Continue"
+            else -> "Finish setup"
+        }, true)
         RubyUi.add(body, next, 24)
         next.setOnClickListener {
+            if (step == 1 && !RequiredPermissions.ready(this)) { refresh(); return@setOnClickListener }
             if (step < 2) { step++; render() } else {
                 WalkthroughPreferences.mark(this, WalkthroughState.COMPLETE)
                 finish()
             }
         }
         if (step > 0) {
-            val back = RubyUi.button(this, "Previous step")
-            RubyUi.add(body, back, 8)
-            back.setOnClickListener { step--; render() }
+            val back = RubyUi.quiet(this, "Back")
+            RubyUi.add(body, back, 4)
+            back.setOnClickListener { previous() }
         }
-        val skip = RubyUi.button(this, "Skip for now")
-        RubyUi.add(body, skip, 8)
-        skip.setOnClickListener { skip() }
+        refresh()
         setContentView(scroll)
-        rendering = false
+    }
+
+    private fun welcome(body: LinearLayout) {
+        RubyUi.add(body, RubyUi.text(this, "Open apps, tap controls and type with your voice.", 16, RubyUi.secondary), 8)
+        val card = RubyUi.card(this, accent = true)
+        val demo = android.widget.FrameLayout(this).apply {
+            background = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(0x51FF6595, 0x00FF6595)
+            ).apply {
+                gradientType = android.graphics.drawable.GradientDrawable.RADIAL_GRADIENT
+                gradientRadius = RubyUi.dp(this@OnboardingActivity, 96).toFloat()
+            }
+        }
+        var previewing = false
+        val hint = RubyUi.text(this, "Tap to preview · mic off", 14, RubyUi.ruby, true).apply { gravity = Gravity.CENTER }
+        lateinit var chip: StatusChip
+        chip = StatusChip(this, {
+            previewing = !previewing
+            chip.update(if (previewing) Native.PREVIEW else Native.IDLE, 0)
+            hint.text = if (previewing) "Tap to end preview" else "Tap to preview · mic off"
+        }, previewOnly = true)
+        demo.addView(chip, android.widget.FrameLayout.LayoutParams(RubyUi.dp(this, 184), RubyUi.dp(this, 56), Gravity.CENTER))
+        card.addView(demo, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, RubyUi.dp(this, 104)))
+        RubyUi.add(card, hint)
+        RubyUi.add(body, card, 20)
+        RubyUi.add(body, RubyUi.heading(this, "Tap to talk", 18), 24)
+        RubyUi.add(body, RubyUi.text(this, "Once enabled, tap the ruby to listen. Pause after a command. Tap again to stop.", 15, RubyUi.secondary), 4)
+        RubyUi.add(body, RubyUi.heading(this, "Keep it within reach", 18), 16)
+        RubyUi.add(body, RubyUi.text(this, "Drag to move it. Press and hold to open settings.", 15, RubyUi.secondary), 4)
+        RubyUi.add(body, RubyUi.text(this, "Speech recognition runs on your device. The preview never uses the microphone.", 14, RubyUi.positive), 20)
+    }
+
+    private fun practice(body: LinearLayout) {
+        val card = RubyUi.card(this, accent = true)
+        RubyUi.add(card, RubyUi.text(this, "“Click Next”", 24, RubyUi.ink, true))
+        practiceDetail = RubyUi.text(this, "", 15, RubyUi.secondary)
+        RubyUi.add(card, practiceDetail, 8)
+        if (practiceCount > 0 && practiceReceipt.isNotBlank())
+            RubyUi.add(card, RubyUi.text(this, PracticeReceipt.verifiedLabel(practiceCount, practiceReceipt), 15, RubyUi.positive, true), 12)
+        practiceButton = RubyUi.button(this, "")
+        RubyUi.add(card, practiceButton, 16)
+        practiceButton.setOnClickListener {
+            if (!RequiredPermissions.canPractice(this)) { step = 1; render(); return@setOnClickListener }
+            @Suppress("DEPRECATION")
+            startActivityForResult(Intent(this, CommandTestActivity::class.java).putExtra(PracticeReceipt.FROM_SETUP, true), 42)
+        }
+        RubyUi.add(body, card, 16)
+        RubyUi.add(body, RubyUi.heading(this, "Using the ruby", 18), 24)
+        RubyUi.add(body, RubyUi.text(this, "On Home, show the floating ruby if it’s hidden. Tap it to listen, then try “pause music”. Say “stop listening” to finish.", 15, RubyUi.secondary), 8)
+    }
+
+    private fun refresh() {
+        if (step == 1) {
+            checklist?.refresh()
+            next.isEnabled = RequiredPermissions.ready(this)
+        } else if (step == 2) {
+            val available = RequiredPermissions.canPractice(this)
+            practiceDetail.text = when {
+                !RequiredPermissions.ready(this) -> "Check your permissions before practicing. You can also finish and set up later."
+                !available -> "The voice test needs optional Accessibility access. You can finish now and listen without voice clicks."
+                else -> "Open the test, tap Listen and say “Click Next”. You’ll see the step number change."
+            }
+            practiceButton.text = when {
+                !available -> "Review access"
+                practiceCount > 0 -> "Practice again"
+                else -> "Open command test"
+            }
+            RubyUi.styleButton(practiceButton, available && practiceCount == 0)
+            RubyUi.styleButton(next, !available || practiceCount > 0)
+        }
     }
 }

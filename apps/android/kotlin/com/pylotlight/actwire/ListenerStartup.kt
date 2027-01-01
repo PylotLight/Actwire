@@ -57,6 +57,7 @@ internal object ListenerStartup {
     fun observe(observer: () -> Unit) { observers.add(observer) }
     fun forget(observer: () -> Unit) { observers.remove(observer) }
     private fun changed() { observers.toList().forEach { it() } }
+    fun phaseChanged() = changed()
     fun begin(): Boolean = model.begin().also { if (it) changed() }
     fun stage(stage: ListenerStage) { model.stage(stage); changed() }
     fun enabled() { model.enabled(); changed() }

@@ -34,26 +34,29 @@ fn active(p: actwire.core.Phase) -> bool {
     p == .Listening || p == .Preview || p == .Requesting || p == .Processing
 }
 
-// Idle leaves the area around the lens transparent, retaining a 48 dp tap target.
+// Idle leaves the area around the lens transparent, retaining a 52 dp tap target.
 fn draw(s: Status, mut v: ui.View<Msg>) {
     let brief = std.text.from_utf8_slice(s.transcript[0u64..s.transcript_len]) ?? ""
     let compact = s.phase == .Idle && brief.len() == 0u64
     let ink = ui.Color.srgb(250u8, 248u8, 255u8, 1.0)
     let amber = s.phase == .Failed || s.phase == .Processing || s.phase == .Requesting
     let warm = ui.Color.srgb(255u8, 200u8, 123u8, 1.0)
+    let recording = s.phase == .Listening
+    let rose = ui.Color.srgb(255u8, 139u8, 172u8, 1.0)
+    let rim = if recording { rose } else { ui.Color.srgb(232u8, 224u8, 255u8, if compact { 0.0 } else { 0.32 }) }
     let panel = v.style(ui.Style {
-        bg: .Some(ui.Color.srgb(15u8, 14u8, 24u8, if compact { 0.0 } else { 0.80 })),
-        border: .Some(ui.Color.srgb(232u8, 224u8, 255u8, if compact { 0.0 } else { 0.30 })),
+        bg: .Some(ui.Color.srgb(15u8, 14u8, 24u8, if compact { 0.0 } else { 0.94 })),
+        border: .Some(rim),
         border_w: 1.0,
-        radius: 24.0,
+        radius: 28.0,
         pad: ui.Insets.all(3.0),
     })
-    let label_style = v.style(ui.Style { color: .Some(if amber { warm } else { ink }), font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD) })
-    let brief_style = v.style(ui.Style { color: .Some(ui.Color.srgb(222u8, 216u8, 238u8, 1.0)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
+    let label_style = v.style(ui.Style { color: .Some(if amber { warm } else if recording { rose } else { ink }), font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD) })
+    let brief_style = v.style(ui.Style { color: .Some(ui.Color.srgb(222u8, 216u8, 238u8, 1.0)), font: ui.Font.sized(13.0, ui.FACE_REGULAR) })
     let label = match s.phase {
         .Idle => "Ready · mic off", .Preview => "Preview · mic off",
-        .Listening => "Listening · Stop", .Requesting => "Preparing",
-        .Processing => "Finishing", .Failed => "Retry · mic off"
+        .Listening => "Listening · Stop", .Requesting => "Starting · Cancel",
+        .Processing => "Finishing…", .Failed => "Mic off · Retry"
     }
     v.row("voice_dock", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 8.0, style: panel }) { mut v =>
         v.canvas("glass_ruby", ui.Size { w: 40.0, h: 40.0 }) { mut c, _ =>
@@ -61,25 +64,36 @@ fn draw(s: Status, mut v: ui.View<Msg>) {
             let live = s.phase == .Listening || s.phase == .Preview
             let level = if s.phase == .Listening { s.level } else { 0.0 }
             let lift = if live { 0.14 + s.pulse * 0.12 + level * 0.26 } else { 0.0 }
-            // A smoked translucent lens with cool edge refraction and a warm, fine rim.
-            c.arc(center, 10.0, 0.0, 6.28318, ui.canvas.StrokeStyle { width: 19.0, ink: ui.Color.srgb(18u8, 16u8, 30u8, if compact { 0.56 } else { 0.44 }) })
+            // Dark backing keeps the silhouette visible over both light and dark apps.
+            c.arc(center, 10.0, 0.0, 6.28318, ui.canvas.StrokeStyle { width: 19.0, ink: ui.Color.srgb(18u8, 16u8, 30u8, if compact { 0.94 } else { 0.64 }) })
             for i in 0u32..6u32 {
                 let t = i.to_f32()
-                c.arc(center, 18.5 - t * 1.2, 0.0, 6.28318, ui.canvas.StrokeStyle { width: 2.0, ink: ui.Color.srgb(255u8, 128u8, 178u8, (0.11 + lift * 0.36) / (1.0 + t)) })
+                c.arc(center, 18.5 - t * 1.2, 0.0, 6.28318, ui.canvas.StrokeStyle { width: 2.0, ink: ui.Color.srgb(255u8, 128u8, 178u8, (0.16 + lift * 0.46) / (1.0 + t)) })
             }
             c.arc(center, 18.8, 0.0, 6.28318, ui.canvas.StrokeStyle { width: 0.9, ink: ui.Color.srgb(235u8, 224u8, 255u8, if compact { 0.42 } else { 0.52 }) })
-            c.arc(center, 17.5, 0.48, 2.24, ui.canvas.StrokeStyle { width: 1.5, ink: ui.Color.srgb(112u8, 204u8, 255u8, 0.32 + lift * 0.95), caps: ui.CAP_ROUND })
+            c.arc(center, 17.5, 0.48, 2.24, ui.canvas.StrokeStyle { width: 1.5, ink: ui.Color.srgb(255u8, 96u8, 154u8, 0.48 + lift * 0.80), caps: ui.CAP_ROUND })
             c.arc(center, 17.8, 3.68, 4.98, ui.canvas.StrokeStyle { width: 1.2, ink: ui.Color.srgb(255u8, 245u8, 250u8, 0.80), caps: ui.CAP_ROUND })
-            let north = ui.canvas.Pt.new(20.0, 9.0)
-            let west = ui.canvas.Pt.new(11.5, 20.5)
-            let east = ui.canvas.Pt.new(28.5, 20.5)
-            let south = ui.canvas.Pt.new(20.0, 31.0)
-            let joint = ui.canvas.Pt.new(19.0, 19.0)
-            c.tri_solid(north, west, joint, ui.Color.srgb(255u8, 139u8, 173u8, 0.94), 0u32)
-            c.tri_solid(north, joint, east, ui.Color.srgb(250u8, 62u8, 121u8, 0.85), 0u32)
-            c.tri_solid(west, joint, south, ui.Color.srgb(212u8, 26u8, 90u8, 0.92), 0u32)
-            c.tri_solid(joint, east, south, ui.Color.srgb(158u8, 32u8, 105u8, 0.85), 0u32)
-            c.line(ui.canvas.Pt.new(18.0, 12.5), ui.canvas.Pt.new(14.0, 18.0), ui.canvas.StrokeStyle { width: 1.2, ink: ui.Color.srgb(255u8, 229u8, 235u8, 0.93), caps: ui.CAP_ROUND })
+            let north = ui.canvas.Pt.new(20.0, 6.0)
+            let west = ui.canvas.Pt.new(8.8, 20.0)
+            let east = ui.canvas.Pt.new(31.2, 20.0)
+            let south = ui.canvas.Pt.new(20.0, 34.0)
+            let joint = ui.canvas.Pt.new(19.0, 17.8)
+            c.tri_solid(north, west, joint, ui.Color.srgb(255u8, 181u8, 205u8, 1.0), 0u32)
+            c.tri_solid(north, joint, east, ui.Color.srgb(255u8, 86u8, 137u8, 1.0), 0u32)
+            c.tri_solid(west, joint, south, ui.Color.srgb(233u8, 37u8, 100u8, 1.0), 0u32)
+            c.tri_solid(joint, east, south, ui.Color.srgb(171u8, 22u8, 81u8, 1.0), 0u32)
+            c.line(ui.canvas.Pt.new(18.0, 10.6), ui.canvas.Pt.new(13.6, 16.2), ui.canvas.StrokeStyle { width: 1.2, ink: ui.Color.srgb(255u8, 229u8, 235u8, 0.93), caps: ui.CAP_ROUND })
+            if recording {
+                let a = ui.canvas.Pt.new(16.0, 16.0)
+                let b = ui.canvas.Pt.new(24.0, 16.0)
+                let d = ui.canvas.Pt.new(16.0, 24.0)
+                let e = ui.canvas.Pt.new(24.0, 24.0)
+                c.tri_solid(a, b, d, ink, 0u32)
+                c.tri_solid(b, e, d, ink, 0u32)
+            }
+            if s.phase == .Requesting || s.phase == .Processing {
+                c.ring(center, 18.5, -1.5708, 4.71238, 0.25 + s.pulse * 0.5, ui.canvas.StrokeStyle { width: 1.8, ink: warm, caps: ui.CAP_ROUND })
+            }
             if live {
                 c.ring(center, 18.5, -1.5708, 4.71238, 0.12 + 0.88 * level, ui.canvas.StrokeStyle { width: 1.8, ink: ui.Color.srgb(255u8, 126u8, 166u8, 0.95), caps: ui.CAP_ROUND })
             }

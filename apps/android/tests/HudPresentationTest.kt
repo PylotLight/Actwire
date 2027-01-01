@@ -28,7 +28,9 @@ fun main() {
     // Ephemeral listening status phrases clear when no longer listening.
     check(hud.update(Native.LISTENING, "Working · pause", 7000).brief == "Working · pause")
     check(hud.update(Native.IDLE, "Working · pause", 7100) == HudLayout(HudLayout.IDLE_WIDTH, Native.IDLE, ""))
-    check(HudLayout.HEIGHT >= 48)
+    check(hud.update(Native.LISTENING, "Working done · wait for quiet", 7200).brief == "Wait for quiet")
+    check(hud.update(Native.LISTENING, "Ready · speak now", 7300).brief == "Speak now")
+    check(HudLayout.HEIGHT >= 48 && HudLayout.IDLE_WIDTH == HudLayout.HEIGHT)
 
     // Edge lighting and badge clamping checks.
     check(EdgeGlowMath.targetAlpha(Native.IDLE) == 0f)

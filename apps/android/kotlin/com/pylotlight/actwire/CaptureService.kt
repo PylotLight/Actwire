@@ -91,6 +91,13 @@ class CaptureService : Service() {
     internal fun isEnabled(): Boolean = foreground && handle != 0L && armed && !shuttingDown
     internal fun isSuspended(): Boolean = isEnabled() && screenSuspended
 
+    internal var displayPhase = Native.IDLE
+        private set
+
+    internal fun toggleFromHome() {
+        if (isEnabled() && activeFixture == null && displayPhase != Native.PROCESSING) toggle()
+    }
+
     private fun screenAccessible(): Boolean =
         getSystemService(android.os.PowerManager::class.java)?.isInteractive == true &&
             getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == false
@@ -400,6 +407,10 @@ class CaptureService : Service() {
         if (handle == 0L) return
         lastLevel = level
         val phase = Native.phase(handle)
+        if (displayPhase != phase) {
+            displayPhase = phase
+            ListenerStartup.phaseChanged()
+        }
         if (!screenSuspended) {
             hudPresentation?.update(phase, level, transcript)
             if (activeFixture == null) edgeGlow?.update(phase, level)

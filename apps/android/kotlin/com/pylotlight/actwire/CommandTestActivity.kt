@@ -1,21 +1,15 @@
 package com.pylotlight.actwire
 
-import android.Manifest
 import android.app.Activity
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
-import android.provider.Settings
 import android.view.View
 import android.widget.Button
 import android.widget.EditText
 import android.text.InputType
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
-import android.widget.Toast
 
 /** Small, deterministic local fixture; receipts are produced by the actual button handlers. */
 internal data class FixtureState(val step: Int = 1, val receipts: Int = 0, val last: String = "Ready") {
@@ -68,14 +62,20 @@ class CommandTestActivity : Activity() {
         title = "Actwire command test"
         if (saved != null) state = FixtureState(saved.getInt("step", 1), saved.getInt("receipts", 0), saved.getString("last", "Ready"))
         val (scroll, body) = RubyUi.page(this)
-        RubyUi.add(body, RubyUi.text(this, "Command test", 28, RubyUi.ink, true), 8)
-        RubyUi.add(body, RubyUi.text(this, "Local practice · no external action", 14, RubyUi.secondary), 4)
+        val fromSetup = intent.getBooleanExtra(PracticeReceipt.FROM_SETUP, false)
+        val header = RubyUi.row(this)
+        header.addView(RubyUi.heading(this, "Command test", 24), RubyUi.weighted())
+        header.addView(RubyUi.quiet(this, if (fromSetup) "Back to setup" else "Done").apply {
+            setOnClickListener { updatePracticeResult(); finish() }
+        })
+        RubyUi.add(body, header)
+        if (fromSetup) updatePracticeResult()
         val session = RubyUi.card(this, accent = true)
         grant = RubyUi.text(this, "", 13, RubyUi.secondary)
         RubyUi.add(session, grant)
         setup = button("Set up accessibility") { AccessibilitySetup.openSettings(this) }
         RubyUi.add(session, setup, 8)
-        RubyUi.add(session, RubyUi.text(this, "Say “click Next”, pause, then try a sequence or “show controls”.", 14, RubyUi.secondary), 8)
+        RubyUi.add(session, RubyUi.text(this, "Tap Listen, say “Click Next” and pause. Watch the step number change below.", 14, RubyUi.secondary), 8)
         listen = button("Listen") { trigger() }.also { RubyUi.styleButton(it, true) }
         RubyUi.add(session, listen, 12)
         listenerStatus = RubyUi.text(this, "", 12, RubyUi.muted)
@@ -96,10 +96,10 @@ class CommandTestActivity : Activity() {
             receipt.text = state.receipt()
             updatePracticeResult()
         }.apply { id = idValue; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES }
-        row.addView(target("Previous", R.id.command_test_previous), LinearLayout.LayoutParams(0, dp(48), 1f))
-        row.addView(target("Next", R.id.command_test_next), LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(8) })
+        row.addView(target("Previous", R.id.command_test_previous), RubyUi.weighted())
+        row.addView(target("Next", R.id.command_test_next), RubyUi.weighted().apply { marginStart = dp(8) })
         controls.addView(row)
-        controls.addView(target("Show status", R.id.command_test_status), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)).apply { topMargin = dp(8) })
+        controls.addView(target("Show status", R.id.command_test_status), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
         controls.addView(EditText(this).apply {
             id = R.id.command_test_text
             hint = "Dictation test"
@@ -127,13 +127,7 @@ class CommandTestActivity : Activity() {
             { CaptureService.current?.cancelFixture(this) },
             { AccessibilitySetup.openSettings(this) })
         RubyUi.add(body, panel, 8)
-        RubyUi.add(body, RubyUi.text(this, "Focus the dictation field and say “type hello world”. Local test buttons run directly; other app clicks require confirmation. Tap Stop or say “stop listening”.", 12, RubyUi.muted), 12)
-        if (intent.getBooleanExtra(PracticeReceipt.FROM_SETUP, false)) {
-            val back = RubyUi.button(this, "Return to setup")
-            RubyUi.add(body, back, 16)
-            back.setOnClickListener { updatePracticeResult(); finish() }
-            updatePracticeResult()
-        }
+        RubyUi.add(body, RubyUi.text(this, "Focus the dictation field and say “type hello world”. Practice buttons respond directly. Tap Stop or say “stop listening”.", 12, RubyUi.muted), 12)
         setContentView(scroll)
     }
 
@@ -185,7 +179,9 @@ class CommandTestActivity : Activity() {
     }
     private fun refreshListener() {
         if (!::listenerStatus.isInitialized) return
-        listenerStatus.text = ListenerStartup.status.line()
+        val status = ListenerStartup.status
+        listenerStatus.visibility = if (status.run == ListenerRun.FAILED || status.run == ListenerRun.STARTING) View.VISIBLE else View.GONE
+        listenerStatus.text = status.line()
         listen.isEnabled = ListenerStartup.status.run != ListenerRun.STARTING && capturePhase != Native.PROCESSING
         if (ListenerStartup.status.run == ListenerRun.STARTING) listen.text = "Starting listener…"
         else if (capturePhase == Native.IDLE && listen.text == "Starting listener…") listen.text = "Listen"
@@ -196,10 +192,8 @@ class CommandTestActivity : Activity() {
         // A running listener receives the explicit test tap directly. Do not
         // request a second foreground-service start from Android.
         if (CaptureService.current?.toggleFixtureFromUi(this) == true) return
-        val audio = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        val notification = Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-        if (!audio || !notification || !Settings.canDrawOverlays(this)) {
-            speech.text = "Return to Actwire setup and grant microphone, notification and floating-control permissions."
+        if (!RequiredPermissions.ready(this)) {
+            startActivity(Intent(this, PermissionsActivity::class.java))
             return
         }
         if (!ListenerStartup.begin()) return

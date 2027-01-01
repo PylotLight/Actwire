@@ -28,13 +28,15 @@ class SettingsActivity : Activity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         val (scroll, body) = RubyUi.page(this)
-        val back = RubyUi.button(this, "‹ Home")
-        RubyUi.add(body, back)
+        val header = RubyUi.row(this)
+        header.addView(RubyUi.heading(this, "Settings"), RubyUi.weighted())
+        val back = RubyUi.quiet(this, "Home")
+        header.addView(back)
+        RubyUi.add(body, header)
         back.setOnClickListener {
             if (isTaskRoot) startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
             finish()
         }
-        RubyUi.add(body, RubyUi.text(this, "Settings", 32, RubyUi.ink, true), 16)
         RubyUi.section(body, "Listening settings", 24)
         val sound = RubyUi.card(this)
         val mediaHeader = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -193,9 +195,9 @@ class SettingsActivity : Activity() {
         if (!::permissionsStatus.isInitialized) return
         val required = RequiredPermissions.count(this)
         val voice = AccessibilitySetup.state(this)
-        permissionsStatus.text = "$required / 3 required permissions ready · Voice actions: ${voice.title}"
-        permissionsStatus.setTextColor(if (required == 3) RubyUi.positive else RubyUi.warning)
-        permissionsButton.text = if (required == 3) "Manage permissions ›" else "Complete permissions ›"
+        permissionsStatus.text = "Permissions $required / ${RequiredPermissions.total}  ·  Voice actions ${voice.title}"
+        permissionsStatus.setTextColor(if (required == RequiredPermissions.total) RubyUi.positive else RubyUi.warning)
+        permissionsButton.text = if (required == RequiredPermissions.total) "Manage permissions ›" else "Complete permissions ›"
         mediaStatus.text = MediaAttenuationStatus.text
     }
     private fun dp(value: Int) = RubyUi.dp(this, value)

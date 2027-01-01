@@ -11,14 +11,15 @@ import android.widget.FrameLayout
 import org.bloodlang.ui.BloodView
 
 /** Android wrapper for the Blood-drawn, Vulkan-rendered status chip. */
-internal class StatusChip(context: Context, private val tap: (() -> Unit)?, private val hold: (() -> Unit)? = null) : FrameLayout(context) {
+internal class StatusChip(
+    context: Context, private val tap: () -> Unit, private val hold: (() -> Unit)? = null,
+    private val previewOnly: Boolean = false
+) : FrameLayout(context) {
     private val blood: BloodView
     private var phase = Native.IDLE
     private var level = 0
     private val gesture = RubyGesture()
     private var pointer = -1
-    private var downX = 0f
-    private var downY = 0f
     private var downRawX = 0f
     private var downRawY = 0f
     private var lastRawX = 0f
@@ -37,8 +38,8 @@ internal class StatusChip(context: Context, private val tap: (() -> Unit)?, priv
         blood.setBoostAnimations(false)
         blood.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         addView(blood, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-        isClickable = tap != null
-        isFocusable = tap != null
+        isClickable = true
+        isFocusable = true
         isLongClickable = hold != null
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
         update(Native.IDLE, 0)
@@ -51,17 +52,21 @@ internal class StatusChip(context: Context, private val tap: (() -> Unit)?, priv
         this.phase = phase
         this.level = level.coerceIn(0, 100)
         this.transcript = transcript
-        contentDescription = when (phase) {
-            Native.PREVIEW -> "Listening preview; microphone off"
+        val label = when (phase) {
+            Native.PREVIEW -> "Ruby preview. Tap to end preview"
             Native.REQUESTING -> "Preparing local speech model; tap to cancel"
             Native.LISTENING -> "Listening; tap to stop"
             Native.PROCESSING -> "Finishing local transcription; microphone off"
             Native.FAILED -> "Local speech or microphone unavailable; tap to retry"
-            else -> "Actwire idle; tap to listen"
+            else -> if (previewOnly) "Preview the floating ruby. Microphone off." else "Actwire idle. Tap to listen"
         }
-        if (hold != null) contentDescription = "$contentDescription. Hold to open Actwire settings."
-        if (onDrag != null) contentDescription = "$contentDescription. Drag to reposition."
-        if (transcript.isNotBlank()) contentDescription = "$contentDescription. $transcript"
+        val description = buildString {
+            append(label.trimEnd('.'))
+            if (hold != null) append(". Hold to open Actwire settings")
+            if (onDrag != null) append(". Drag to reposition")
+            if (transcript.isNotBlank()) append(" $transcript")
+        }
+        if (contentDescription != description) contentDescription = description
         publish()
     }
     private fun publish() {
@@ -72,14 +77,14 @@ internal class StatusChip(context: Context, private val tap: (() -> Unit)?, priv
         val display = (if (start > 0) "…" else "") + transcript.substring(start)
         blood.postEvent(Native.STATUS_EVENT, byteArrayOf(phase.toByte(), level.toByte()) + display.toByteArray(Charsets.UTF_8))
     }
-    override fun onInterceptTouchEvent(event: MotionEvent): Boolean = tap != null
+    override fun onInterceptTouchEvent(event: MotionEvent): Boolean = true
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (tap == null) return false
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 gesture.down()
                 pointer = event.getPointerId(0)
-                downX = event.x; downY = event.y
+                isPressed = true
+                alpha = .8f
                 downRawX = event.rawX; downRawY = event.rawY
                 lastRawX = downRawX; lastRawY = downRawY
                 dragging = false
@@ -94,7 +99,7 @@ internal class StatusChip(context: Context, private val tap: (() -> Unit)?, priv
                     val movedX = kotlin.math.abs(event.rawX - downRawX)
                     val movedY = kotlin.math.abs(event.rawY - downRawY)
                     if (movedX > slop || movedY > slop || dragging) {
-                        removeCallbacks(longPress)
+                        releasePress()
                         gesture.cancel()
                         if (onDrag != null) {
                             dragging = true
@@ -106,7 +111,7 @@ internal class StatusChip(context: Context, private val tap: (() -> Unit)?, priv
             }
             MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> cancelGesture()
             MotionEvent.ACTION_UP -> {
-                removeCallbacks(longPress)
+                releasePress()
                 val valid = event.x >= 0 && event.y >= 0 && event.x < width && event.y < height
                 if (dragging) {
                     onDrag?.invoke(0f,0f,true)
@@ -120,17 +125,23 @@ internal class StatusChip(context: Context, private val tap: (() -> Unit)?, priv
         }
         return true
     }
+    private fun releasePress() {
+        removeCallbacks(longPress)
+        isPressed = false
+        alpha = 1f
+    }
     private fun cancelGesture() {
-        removeCallbacks(longPress); gesture.cancel()
+        releasePress()
+        gesture.cancel()
         if (dragging) onDrag?.invoke(0f,0f,true)
         dragging = false; pointer = -1
     }
     override fun onDetachedFromWindow() { cancelGesture(); super.onDetachedFromWindow() }
     override fun performClick(): Boolean {
-        if (tap == null) return false
         cancelGesture()
         super.performClick()
-        tap.invoke()
+        performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        tap()
         return true
     }
     override fun performLongClick(): Boolean {
@@ -144,7 +155,7 @@ internal class StatusChip(context: Context, private val tap: (() -> Unit)?, priv
     }
     override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
         super.onInitializeAccessibilityNodeInfo(info)
-        if (tap != null) info.className = "android.widget.Button"
+        info.className = "android.widget.Button"
     }
 }
 

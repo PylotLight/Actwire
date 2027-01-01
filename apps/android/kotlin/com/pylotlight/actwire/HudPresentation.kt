@@ -11,8 +11,8 @@ import android.widget.LinearLayout
  * here. The complete transcript remains with the existing capture service. */
 internal data class HudLayout(val width: Int, val phase: Int, val brief: String) {
     companion object {
-        const val HEIGHT = 48
-        const val IDLE_WIDTH = 72
+        const val HEIGHT = 52
+        const val IDLE_WIDTH = 52
         const val PANEL_WIDTH = 344
     }
 
@@ -48,7 +48,12 @@ internal class HudPresentation {
     fun expiry(now: Long) = (until - now).coerceAtLeast(0L)
     private fun summarize(s: String): String {
         // A single line below the status. Reserve room for wide glyphs.
-        val text = s.trim().replace(Regex("\\s+"), " ")
+        val text = when (s) {
+            "Working done · wait for quiet" -> "Wait for quiet"
+            "Speech busy · wait for quiet" -> "Wait for quiet"
+            "Ready · speak now" -> "Speak now"
+            else -> s
+        }.trim().replace(Regex("\\s+"), " ")
         val count = text.codePointCount(0, text.length)
         val start = text.offsetByCodePoints(0, (count - 16).coerceAtLeast(0))
         return (if (start > 0) "…" else "") + text.substring(start)
@@ -86,7 +91,7 @@ internal class FloatingHudPresentation(
     }
     fun drag(dx: Float, dy: Float, finished: Boolean) {
         val area = safeArea()
-        position = position.moved(dx,dy,area.width,area.height)
+        position = position.drag(dx, dy, area, chip.width, chip.height)
         relayout()
         if (finished) prefs.edit().putFloat("x",position.x).putFloat("y",position.y).apply()
     }
@@ -117,6 +122,14 @@ internal class FloatingHudPresentation(
         if (position.y > .5f) { if (root.getChildAt(root.childCount-1) !== chip) root.bringChildToFront(chip) }
         else if (root.getChildAt(root.childCount-1) !== panel) root.bringChildToFront(panel)
         // A choice prompt takes the place of the echoed command.
+        val panelParams = panel.layoutParams as LinearLayout.LayoutParams
+        val gap = RubyUi.dp(c, 8)
+        val topGap = if (position.y > .5f) 0 else gap
+        if (panelParams.topMargin != topGap) {
+            panelParams.topMargin = topGap
+            panelParams.bottomMargin = gap - topGap
+            panel.layoutParams = panelParams
+        }
         val brief = if (hasPanel) panel.hint else layout.brief
         chip.update(layout.phase, level, brief)
         val child = chip.layoutParams as? LinearLayout.LayoutParams ?: return

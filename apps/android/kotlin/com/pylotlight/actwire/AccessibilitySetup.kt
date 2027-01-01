@@ -85,6 +85,7 @@ internal object AccessibilitySetup {
         }
     }
 
+    @android.annotation.TargetApi(33)
     private object Api33 {
         fun observe(manager: AccessibilityManager, context: Context, changed: () -> Unit): Any {
             val listener = AccessibilityManager.AccessibilityServicesStateChangeListener { changed() }
