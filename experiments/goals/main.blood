@@ -1,0 +1,14 @@
+namespace actwire.goals
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let batch = std.sys.Env.var("ACTWIRE_GOALS") ?? ""
+        for prompt in batch.split("\n") {
+            let start = std.sys.Clock.now()
+            let label = actwire.core.goal_hint(prompt)
+            let elapsed = std.sys.Clock.now() - start
+            if (try std.sys.Stdio.write_out("${label}\t${elapsed}\n")).ok() is .None { return 1u8 }
+        }
+        0u8
+    }
+}

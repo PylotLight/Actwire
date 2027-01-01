@@ -1,0 +1,6 @@
+Package {
+    name: "actwire.goals"
+    entry: "actwire.goals.main"
+    caps: [.Clock, .Env, .Stdio]
+    deps: [Dep { name: "actwire.core" }]
+}

@@ -746,7 +746,15 @@ class CaptureService : Service() {
         if (plan != LocalPlan.Undo) clearUndo()
         Diagnostics.record(this, "Command • " + if (plan == LocalPlan.None) command.javaClass.simpleName else plan.javaClass.simpleName)
         if (!visualCommand && !showChats && options == null && command == VoiceCommand.Unknown && plan == LocalPlan.None) {
-            reportProposal("Try open <app>, show controls, type <words>, go home, scroll down, or stop listening.")
+            val hint = when (Native.goalHint(finalText.toByteArray(Charsets.UTF_8))) {
+                1 -> "Show controls"
+                2 -> "Scroll down"
+                3 -> "Go back"
+                4 -> "Pause music"
+                else -> null
+            }
+            reportProposal(if (hint != null) "Try saying “$hint”."
+                else "Try open <app>, show controls, type <words>, go home, scroll down, or stop listening.")
             return true
         }
         val service = ActwireAccessibilityService.current

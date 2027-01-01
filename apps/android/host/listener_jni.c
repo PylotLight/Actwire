@@ -18,6 +18,7 @@ extern uint32_t actwire_listener_phase(uint64_t);
 extern uint32_t actwire_pcm_peak(const int16_t *, size_t);
 extern uint32_t actwire_rank(const uint8_t *, size_t, const uint8_t *, size_t, uint8_t *, size_t);
 extern uint32_t actwire_plan(const uint8_t *, size_t, uint8_t *, size_t);
+extern uint32_t actwire_goal_hint(const uint8_t *, size_t);
 extern uint32_t actwire_decide(const uint8_t *, size_t, const uint8_t *, size_t, uint8_t *, size_t);
 
 #define JAVA(type, name) static type JNICALL aw_##name
@@ -82,6 +83,17 @@ JAVA(jint, rank)(JNIEnv *env, jclass klass, jbyteArray transcript, jbyteArray ca
     if (c) (*env)->ReleaseByteArrayElements(env, candidates, c, JNI_ABORT);
     if (o) (*env)->ReleaseByteArrayElements(env, out, o, n && n <= (uint32_t)cap ? 0 : JNI_ABORT);
     return n <= (uint32_t)cap ? (jint)n : 0;
+}
+
+JAVA(jint, goalHint)(JNIEnv *env, jclass klass, jbyteArray transcript) {
+    (void)klass;
+    if (!transcript) return 0;
+    jsize len = (*env)->GetArrayLength(env, transcript);
+    jbyte bytes[256];
+    if (len <= 0 || len > 256) return 0;
+    (*env)->GetByteArrayRegion(env, transcript, 0, len, bytes);
+    if ((*env)->ExceptionCheck(env)) return 0;
+    return (jint)actwire_goal_hint((const uint8_t *)bytes, (size_t)len);
 }
 
 JAVA(jint, plan)(JNIEnv *env, jclass klass, jbyteArray transcript, jbyteArray out) {
@@ -247,6 +259,7 @@ int32_t actwire_android_register(uint64_t raw_vm) {
         {"decide", "([B[B[B)I", aw_decide},
         {"rank", "([B[B[B)I", aw_rank},
         {"plan", "([B[B)I", aw_plan},
+        {"goalHint", "([B)I", aw_goalHint},
         {"asrThreadEnter", "()Z", aw_asrThreadEnter},
         {"asrThreadLeave", "()V", aw_asrThreadLeave},
         {"asrPrepare", "([BI)I", aw_asrPrepare},

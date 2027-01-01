@@ -1,0 +1,69 @@
+namespace actwire.core
+
+// One nearest-neighbour classifier. Each row is a labelled synthetic example.
+// Keep the vocabulary closed so an unknown object cannot silently disappear.
+struct GoalExample { label: str, terms: Vec<str> }
+
+fn goal_has(words: [str], term: str) -> bool {
+    for word in words { if word == term { return true } }
+    false
+}
+
+fn goal_features(text: str) -> Vec<str> {
+    let terms: Vec<str> = []
+    for word in normalize_label(text).split(" ") {
+        if goal_has(["i", "me", "my", "the", "a", "to", "can", "could", "please", "you", "want", "would", "like", "on", "this", "of", "is"], word) { continue }
+        // Share features across phrasing variants of the same operation.
+        let term = if word == "see" { "show" }
+            else if word == "buttons" { "options" }
+            else if word == "go" { "return" }
+            else if word == "audio" { "music" }
+            else { word.clone() }
+        if !goal_has(terms.view_of(), term) { terms.push(term) }
+    }
+    terms
+}
+
+fn goal_examples() -> Vec<GoalExample> {
+    let rows: Vec<GoalExample> = []
+    for group in [
+        "controls|what can i do here|what can i tap|show available options|which buttons are available|what is clickable on this screen",
+        "down|keep reading|read more|see the rest of the page|what comes next below|more content below|show more content below",
+        "back|take me back|return to the previous screen|go to the last page|where i was before|go back one screen",
+        "pause|pause the music|quiet the music|stop playback|silence the audio|give me a break from the music",
+        "abstain|read this aloud|what music is playing|go to the next page|turn the music down|show previous track|what time is it"
+    ] {
+        let parts = group.split("|")
+        for i in 1..parts.len() {
+            rows.push(GoalExample { label: parts[0].clone(), terms: goal_features(parts[i]) })
+        }
+    }
+    rows
+}
+
+pub fn goal_hint(text: str) -> str {
+    if text.len() == 0 || text.len() > 256 { return "abstain" }
+    let words = goal_features(text)
+    if words.len() < 2 || words.len() > 12 { return "abstain" }
+    let rows = goal_examples()
+    for word in words {
+        let known = false
+        for row in rows { if goal_has(row.terms.view_of(), word) { known = true; break } }
+        if !known { return "abstain" }
+    }
+    let best = 0u64
+    let second = 0u64
+    let winner = "abstain"
+    for row in rows {
+        let overlap = 0u64
+        for word in words { if goal_has(row.terms.view_of(), word) { overlap += 1 } }
+        // Sørensen–Dice similarity, with the margin taken across distinct classes.
+        let score = 200 * overlap / (words.len() + row.terms.len())
+        if score > best {
+            if winner != row.label { second = best }
+            best = score
+            winner = row.label.clone()
+        } else if winner != row.label && score > second { second = score }
+    }
+    if best >= 75 && best >= second + 15 { winner } else { "abstain" }
+}

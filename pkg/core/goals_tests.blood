@@ -1,0 +1,17 @@
+namespace actwire.core
+
+test "goals suggest a phrase without producing a plan" {
+    assert goal_hint("What can I tap here?") == "controls"
+    assert goal_hint("I want to keep reading.") == "down"
+    assert goal_hint("Go to the previous screen") == "back"
+    assert goal_hint("Please stop the playback") == "pause"
+    let out = Vec.filled(1024, 0u8)
+    assert plan_packet(rank_bytes("I want to keep reading"), mut out) == 0u32
+}
+
+test "goals decline unsupported, negated and compound speech" {
+    for prompt in ["", "back", "don't pause my music", "turn the music down", "stop listening",
+                   "go back then read more", "type keep reading", "delete the last page", "read this aloud"] {
+        assert goal_hint(prompt) == "abstain"
+    }
+}

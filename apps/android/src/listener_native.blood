@@ -156,3 +156,26 @@ pub fn rank(transcript: [u8], candidates: [u8], mut out: [u8]) -> u32 {
 pub fn plan(transcript: [u8], mut out: [u8]) -> u32 {
     actwire.core.plan_packet(transcript, mut out)
 }
+
+// Display-only IDs, separate from the executable plan packet.
+@export("actwire_goal_hint")
+pub fn goal_hint(transcript: [u8]) -> u32 {
+    if transcript.len() > 256 { return 0u32 }
+    let text = (try std.text.from_utf8_slice(transcript)).ok() ?? ""
+    let label = actwire.core.goal_hint(text)
+    if label == "controls" { 1u32 }
+    else if label == "down" { 2u32 }
+    else if label == "back" { 3u32 }
+    else if label == "pause" { 4u32 }
+    else { 0u32 }
+}
+
+test "goal hint IDs are bounded and invalid input abstains" {
+    let prompts = ["what can i tap", "keep reading", "take me back", "quiet the music"]
+    for i in 0..prompts.len() {
+        let bytes = [prompts[i].byte(j) for j in 0..prompts[i].len()]
+        assert goal_hint(bytes.view_of()) == i.to_u32() + 1u32
+    }
+    assert goal_hint([255u8]) == 0u32
+    assert goal_hint(Vec.filled(257, 97u8).view_of()) == 0u32
+}
