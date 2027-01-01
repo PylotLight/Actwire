@@ -17,6 +17,8 @@ internal object SpokenMatch {
         .replace(marks, "").split(separators).filter { it.isNotEmpty() }
     private fun key(text: String) = words(text).joinToString("").takeIf { it.length in 1..MAX_KEY }.orEmpty()
 
+    internal fun normalizedIdentity(text: String): String = key(text)
+
     // Retain vowels and consonant order instead of using a coarse Soundex code.
     // Equivalences are intentionally narrow; collisions still need a margin.
     private fun phonetic(key: String): String {

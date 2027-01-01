@@ -63,7 +63,12 @@ internal class FloatingHudPresentation(
     private val main: Handler, private val onWindowError: (RuntimeException) -> Unit
 ) {
     private val model = HudPresentation()
-    private var top = false
+    private val prefs = root.context.getSharedPreferences("ruby_dock", android.content.Context.MODE_PRIVATE)
+    private var position = DockPosition(prefs.getFloat("x",.5f).coerceIn(0f,1f),prefs.getFloat("y",1f).coerceIn(0f,1f))
+    private val layoutListener = View.OnLayoutChangeListener { _,l,t,r,b,ol,ot,orr,ob ->
+        if (r-l != orr-ol || b-t != ob-ot) relayout()
+    }
+    init { root.addOnLayoutChangeListener(layoutListener) }
     private var level = 0
     private var layout = model.layout(SystemClock.elapsedRealtime())
     private val expire = Runnable { applyLayout(model.layout(SystemClock.elapsedRealtime())) }
@@ -79,15 +84,38 @@ internal class FloatingHudPresentation(
         layout = next
         relayout()
     }
-    fun moveToEdge(upper: Boolean) {
-        top = upper
+    fun drag(dx: Float, dy: Float, finished: Boolean) {
+        val area = safeArea()
+        position = position.moved(dx,dy,area.width,area.height)
         relayout()
+        if (finished) prefs.edit().putFloat("x",position.x).putFloat("y",position.y).apply()
+    }
+    @Suppress("DEPRECATION")
+    private fun safeArea(): ControlBounds {
+        val margin = RubyUi.dp(root.context,8)
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            val metrics = windows.currentWindowMetrics
+            val b = metrics.bounds
+            val i = metrics.windowInsets.getInsetsIgnoringVisibility(android.view.WindowInsets.Type.systemBars() or
+                android.view.WindowInsets.Type.displayCutout() or android.view.WindowInsets.Type.systemGestures())
+            return ControlBounds(i.left+margin,i.top+margin,b.width()-i.right-margin,b.height()-i.bottom-margin)
+        }
+        val d = android.util.DisplayMetrics()
+        windows.defaultDisplay.getRealMetrics(d)
+        val insets = root.rootWindowInsets
+        return ControlBounds((insets?.stableInsetLeft ?: 0)+margin,(insets?.stableInsetTop ?: 0)+margin,
+            d.widthPixels-(insets?.stableInsetRight ?: 0)-margin,d.heightPixels-(insets?.stableInsetBottom ?: 0)-margin)
     }
     fun relayout() {
         val c = root.context
-        val available = (c.resources.configuration.screenWidthDp - 24).coerceAtLeast(HudLayout.IDLE_WIDTH)
+        val area = safeArea()
+        val available = (area.width / c.resources.displayMetrics.density).toInt().coerceAtLeast(HudLayout.IDLE_WIDTH)
         val hasPanel = panel.visibility == View.VISIBLE
-        val width = RubyUi.dp(c, layout.dockWidth(available, hasPanel))
+        val width = RubyUi.dp(c, layout.dockWidth(available, hasPanel)).coerceAtMost(area.width)
+        // Keep the real chip near its anchor and put the options on the side
+        // with room. Reordering uses bringChildToFront, not detach/reattach.
+        if (position.y > .5f) { if (root.getChildAt(root.childCount-1) !== chip) root.bringChildToFront(chip) }
+        else if (root.getChildAt(root.childCount-1) !== panel) root.bringChildToFront(panel)
         // A choice prompt takes the place of the echoed command.
         val brief = if (hasPanel) panel.hint else layout.brief
         chip.update(layout.phase, level, brief)
@@ -98,14 +126,16 @@ internal class FloatingHudPresentation(
             chip.layoutParams = child
         }
         val params = root.layoutParams as? WindowManager.LayoutParams ?: return
-        val edge = Gravity.CENTER_HORIZONTAL or (if (top) Gravity.TOP else Gravity.BOTTOM)
-        val marginY = RubyUi.dp(c, if (top) 12 else 16)
-        if (root.isAttachedToWindow && (params.width != width || params.gravity != edge || params.y != marginY)) {
+        val edge = Gravity.TOP or Gravity.LEFT
+        val rootHeight = if (hasPanel) root.height.coerceAtLeast(height) else height
+        val (x,y) = position.placed(area,width,rootHeight,height)
+        if (root.isAttachedToWindow && (params.width != width || params.gravity != edge || params.y != y || params.x != x)) {
             params.width = width
             params.gravity = edge
-            params.y = marginY
+            params.y = y
+            params.x = x
             try { windows.updateViewLayout(root, params) } catch (e: RuntimeException) { onWindowError(e) }
         }
     }
-    fun dispose() { main.removeCallbacks(expire) }
+    fun dispose() { main.removeCallbacks(expire); root.removeOnLayoutChangeListener(layoutListener) }
 }

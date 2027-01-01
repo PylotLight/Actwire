@@ -19,10 +19,13 @@ internal class StatusChip(context: Context, private val tap: (() -> Unit)?, priv
     private var pointer = -1
     private var downX = 0f
     private var downY = 0f
+    private var downRawX = 0f
     private var downRawY = 0f
-    private var swiping = false
+    private var lastRawX = 0f
+    private var lastRawY = 0f
+    private var dragging = false
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
-    var onSwipe: ((Boolean) -> Unit)? = null
+    var onDrag: ((Float, Float, Boolean) -> Unit)? = null
     private val longPress = Runnable {
         if (gesture.hold()) performLongClick()
     }
@@ -57,6 +60,7 @@ internal class StatusChip(context: Context, private val tap: (() -> Unit)?, priv
             else -> "Actwire idle; tap to listen"
         }
         if (hold != null) contentDescription = "$contentDescription. Hold to open Actwire settings."
+        if (onDrag != null) contentDescription = "$contentDescription. Drag to reposition."
         if (transcript.isNotBlank()) contentDescription = "$contentDescription. $transcript"
         publish()
     }
@@ -75,8 +79,10 @@ internal class StatusChip(context: Context, private val tap: (() -> Unit)?, priv
             MotionEvent.ACTION_DOWN -> {
                 gesture.down()
                 pointer = event.getPointerId(0)
-                downX = event.x; downY = event.y; downRawY = event.rawY
-                swiping = onSwipe != null
+                downX = event.x; downY = event.y
+                downRawX = event.rawX; downRawY = event.rawY
+                lastRawX = downRawX; lastRawY = downRawY
+                dragging = false
                 removeCallbacks(longPress)
                 if (hold != null) postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
             }
@@ -85,11 +91,16 @@ internal class StatusChip(context: Context, private val tap: (() -> Unit)?, priv
                 if (index < 0) {
                     cancelGesture()
                 } else {
-                    val movedX = kotlin.math.abs(event.getX(index) - downX)
-                    val movedY = kotlin.math.abs(event.getY(index) - downY)
-                    if (movedX > slop || movedY > slop) {
+                    val movedX = kotlin.math.abs(event.rawX - downRawX)
+                    val movedY = kotlin.math.abs(event.rawY - downRawY)
+                    if (movedX > slop || movedY > slop || dragging) {
                         removeCallbacks(longPress)
                         gesture.cancel()
+                        if (onDrag != null) {
+                            dragging = true
+                            onDrag?.invoke(event.rawX-lastRawX,event.rawY-lastRawY,false)
+                            lastRawX = event.rawX; lastRawY = event.rawY
+                        }
                     }
                 }
             }
@@ -97,13 +108,10 @@ internal class StatusChip(context: Context, private val tap: (() -> Unit)?, priv
             MotionEvent.ACTION_UP -> {
                 removeCallbacks(longPress)
                 val valid = event.x >= 0 && event.y >= 0 && event.x < width && event.y < height
-                val distance = event.rawY - downRawY
-                val threshold = maxOf(slop * 3, RubyUi.dp(context, 32))
-                val wasSwiping = swiping
-                swiping = false
-                if (wasSwiping && onSwipe != null && kotlin.math.abs(distance) >= threshold) {
-                    cancelGesture()
-                    onSwipe?.invoke(distance < 0)
+                if (dragging) {
+                    onDrag?.invoke(0f,0f,true)
+                    dragging = false
+                    gesture.cancel()
                 } else if (gesture.up(valid)) {
                     performClick()
                 }
@@ -112,7 +120,11 @@ internal class StatusChip(context: Context, private val tap: (() -> Unit)?, priv
         }
         return true
     }
-    private fun cancelGesture() { removeCallbacks(longPress); gesture.cancel(); swiping = false; pointer = -1 }
+    private fun cancelGesture() {
+        removeCallbacks(longPress); gesture.cancel()
+        if (dragging) onDrag?.invoke(0f,0f,true)
+        dragging = false; pointer = -1
+    }
     override fun onDetachedFromWindow() { cancelGesture(); super.onDetachedFromWindow() }
     override fun performClick(): Boolean {
         if (tap == null) return false

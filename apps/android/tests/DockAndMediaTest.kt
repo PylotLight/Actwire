@@ -1,0 +1,23 @@
+package com.pylotlight.actwire
+fun main() {
+    val d = DockPosition()
+    val a = ControlBounds(20,40,1060,1920)
+    check(d.placed(a,72,48,48) == (504 to 1872))
+    val move = d.moved(-10000f,-10000f,a.width,a.height)
+    check(move == DockPosition(0f,0f))
+    check(move.placed(a,344,280,48) == (20 to 40))
+    check(DockPosition(1f,1f).placed(a,344,280,48) == (716 to 1640))
+    check(DockPosition(.5f,1f).placed(ControlBounds(30,20,1880,1060),344,280,48).second == 780)
+    check(MediaCommand.parse("Play music.") == MediaCommand.PLAY)
+    check(MediaCommand.parse("pause") == MediaCommand.PAUSE)
+    check(MediaCommand.parse("next track") == MediaCommand.NEXT)
+    check(MediaCommand.parse("previous song") == MediaCommand.PREVIOUS)
+    check(MediaCommand.parse("next") == null)
+    check(MediaCommand.parse("type next track") == null)
+    check(MediaCommand.parse("click play") == null)
+    check(EverydayPolicy.choiceNumber("two.") == 2)
+    check(EverydayPolicy.choiceNumber("2!") == 2)
+    check(EverydayPolicy.choiceNumber("number two?") == 2)
+    check(EverydayPolicy.choiceNumber("say two") == null)
+    println("Dock safe clamp, landscape, media grammar and bare numeric choices passed")
+}

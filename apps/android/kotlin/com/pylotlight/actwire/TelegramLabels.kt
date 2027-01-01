@@ -9,11 +9,19 @@ package com.pylotlight.actwire
 internal object TelegramLabels {
     fun supported(pkg: String) = pkg in setOf("org.telegram.messenger", "org.telegram.messenger.web")
     fun row(pkg: String, klass: String, click: Boolean, longClick: Boolean, previewAction: Boolean,
-            collectionItem: Boolean, viewId: String): Boolean {
+            collectionItem: Boolean, viewId: String, topicDescription: Boolean = false): Boolean {
         if (!supported(pkg) || !click || !longClick) return false
         return previewAction || klass.endsWith("DialogCell") ||
+            (topicDescription && klass in setOf("android.view.View", "android.view.ViewGroup", "android.widget.FrameLayout")) ||
             (collectionItem && (klass.endsWith("ViewGroup") || klass.endsWith("View")) &&
                 (viewId.isBlank() || Regex("dialog|chat|archive", RegexOption.IGNORE_CASE).containsMatchIn(viewId)))
+    }
+    // The official DialogCell topic branch emits precisely "Topic. <title>. "
+    // and may lack Chat Preview when parentFragment == null.
+    fun topic(description: CharSequence?): Boolean {
+        if (description == null || description.length < 7) return false
+        return description.subSequence(0, 7).toString() == "Topic. " ||
+            description.subSequence(0, 6).toString() == "Topic\n"
     }
     private val prefixes = setOf("Group", "Channel", "Topic", "bot")
     private val nav = setOf("Chats", "Contacts", "Calls", "Settings", "Search", "More options", "All chats",

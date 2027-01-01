@@ -71,6 +71,8 @@ internal object EverydayPolicy {
         val index = maxOf(names.indexOf(value), ordinals.indexOf(value.removeSuffix(" one")))
         return value.toIntOrNull() ?: if (index >= 0) index + 1 else null
     }
+    /** Applies only while a live numbered choice list is visible. */
+    fun choiceNumber(spoken: String): Int? = number(option(spoken).trim().trimEnd('.', '!', '?', ',', ';', ':'))
     fun pageCount(total: Int) = (total + 9) / 10
     fun pageRange(total: Int, page: Int): IntRange? =
         if (total > 0 && page in 0 until pageCount(total)) (page * 10) until minOf(total, (page + 1) * 10) else null

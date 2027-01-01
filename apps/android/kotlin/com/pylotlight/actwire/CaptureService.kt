@@ -280,9 +280,14 @@ class CaptureService : Service() {
             gravity = Gravity.TOP or Gravity.START
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             title = "Actwire edge lighting"
+            alpha = .75f
+            if (Build.VERSION.SDK_INT >= 30) {
+                setFitInsetsTypes(0)
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            }
         }
         val view = StatusChip(context, ::toggle, ::openSettingsFromHud)
-        view.onSwipe = { upper -> hudPresentation?.moveToEdge(upper) }
+        view.onDrag = { dx,dy,finished -> hudPresentation?.drag(dx,dy,finished) }
         chip = view
         val root = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
         overlayRoot = root
@@ -302,13 +307,15 @@ class CaptureService : Service() {
         })
         val params = WindowManager.LayoutParams(
             dp(context, HudLayout.IDLE_WIDTH), WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
             y = dp(context, 16)
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
             title = "Actwire microphone control"
+            if (Build.VERSION.SDK_INT >= 30) setFitInsetsTypes(0)
         }
         at(ListenerStage.ATTACH)
         manager.addView(glow, glowParams)
@@ -636,7 +643,8 @@ class CaptureService : Service() {
     private fun controls(service: ActwireAccessibilityService, snapshot: Snapshot, items: List<Control>,
                          explicitNavigation: Boolean = false,
                          bounds: Map<Int, ControlBounds> = emptyMap()) =
-        Options("Controls", items.map { it.label }, { service.stillCurrent(snapshot) }, { index, done ->
+        Options(if (snapshot.telegramUnreliable) "Telegram · scan screen for missing items"
+            else if (snapshot.telegramForum) "Forum topics" else "Controls", items.map { it.label }, { service.stillCurrent(snapshot) }, { index, done ->
             val result = service.numbered(snapshot, items[index].id)
             if (result.proposal == null) { reportProposal(result.message); true }
             else chooseProposal(service, result.proposal, done, explicitNavigation)
@@ -704,6 +712,14 @@ class CaptureService : Service() {
             reportProposal("Listening stopped.")
             return false
         }
+        // Explicit final media commands use the platform media key route, not
+        // accessibility or an ambiguous "next" command. A visible choice
+        // list keeps precedence over a bare play/pause word.
+        if (command !is VoiceCommand.Type && options == null) {
+            MediaCommand.parse(finalText)?.let { mediaCommand ->
+                return runRoute(sequenceDone) { MediaCommands.dispatch(this, mediaCommand) }
+            }
+        }
         // A type/say payload remains literal; never parse it as a sequence or hint.
         val plan = if (command is VoiceCommand.Type) LocalPlan.None else ClickDecision.plan(finalText)
         if (plan != LocalPlan.Undo) clearUndo()
@@ -733,7 +749,7 @@ class CaptureService : Service() {
                     showHintPage(list, hintPage + if (plan == LocalPlan.PageNext) 1 else -1)
                     return true
                 }
-                val number = (plan as? LocalPlan.Number)?.number ?: EverydayPolicy.number(reply)
+                val number = (plan as? LocalPlan.Number)?.number ?: EverydayPolicy.choiceNumber(finalText)
                 if (number != null) {
                     val index = EverydayPolicy.pageRange(list.labels.size, hintPage)?.elementAtOrNull(number - 1)
                     if (index == null) { showHintPage(list, hintPage); return true }
@@ -785,7 +801,7 @@ class CaptureService : Service() {
                         }))
                         return true
                     }
-                    if (screen == null || ranked == null || ranked.matches.isEmpty()) { reportProposal("No matching app or control."); return true }
+                    if (screen == null || ranked == null || ranked.matches.isEmpty()) { reportProposal("No matching app or control. Say scan screen for optional OCR."); return true }
                     val choices = controls(service, screen.snapshot, ranked.matches, explicitNavigation = true, bounds = screen.bounds)
                     showHintPage(choices)
                     return true

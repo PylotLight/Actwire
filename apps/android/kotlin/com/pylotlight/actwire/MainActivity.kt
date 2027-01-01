@@ -87,11 +87,27 @@ class MainActivity : Activity() {
             indicator.update(if (preview) Native.PREVIEW else Native.IDLE, 0)
             previewButton.text = if (preview) "Stop visual preview" else "Preview ruby animation"
         }
-        RubyUi.add(hero, RubyUi.text(this, "Preview never records. Tap the floating ruby to listen or stop. Hold it to open settings.", 12, RubyUi.muted), 8)
+        RubyUi.add(hero, RubyUi.text(this, "Preview never records. Tap the floating ruby to listen or stop. Drag to move; hold for settings.", 12, RubyUi.muted), 8)
         RubyUi.add(body, hero, 24)
         val settings = RubyUi.button(this, "Settings ›")
         RubyUi.add(body, settings, 12)
         settings.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
+
+        RubyUi.section(body, "Media")
+        val mediaCard = RubyUi.card(this)
+        val mediaRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        for ((index, cmd) in listOf(MediaCommand.PREVIOUS, MediaCommand.TOGGLE, MediaCommand.NEXT).withIndex()) {
+            val button = RubyUi.button(this, when (cmd) {
+                MediaCommand.PREVIOUS -> "Previous"
+                MediaCommand.NEXT -> "Skip"
+                else -> "Play / pause"
+            })
+            mediaRow.addView(button,LinearLayout.LayoutParams(0,dp(48),1f).apply { if (index > 0) marginStart = dp(4) })
+            button.setOnClickListener { Toast.makeText(this,MediaCommands.dispatch(this,cmd),Toast.LENGTH_SHORT).show() }
+        }
+        RubyUi.add(mediaCard,mediaRow)
+        RubyUi.add(mediaCard,RubyUi.text(this,"Say “pause music”, “play music”, or “next track” while listening.",12,RubyUi.muted),8)
+        RubyUi.add(body,mediaCard,8)
 
         RubyUi.section(body, "Try it")
         val practice = RubyUi.card(this)
@@ -131,7 +147,7 @@ class MainActivity : Activity() {
             ListenerRun.STARTING -> ListenerStartup.status.line().removePrefix("Floating listener: ")
             ListenerRun.ENABLED -> if (CaptureService.current?.isSuspended() == true)
                 "Armed · microphone off. Ruby returns after unlock."
-                else "Tap the floating ruby to listen or stop. Hold it to open settings."
+                else "Tap the floating ruby to listen or stop. Drag to move; hold for settings."
             ListenerRun.FAILED -> ListenerStartup.status.line().removePrefix("Floating listener: ")
         }
         val listener = ListenerStartup.status.run
