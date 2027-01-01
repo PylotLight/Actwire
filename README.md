@@ -167,6 +167,8 @@ If Android explicitly rejects a semantic navigation click, Actwire may attempt o
 
 ### What is next
 
+**Working roadmap:** [Next-phase reliability, contextual guidance and intelligence design](docs/NEXT_PHASE_ROADMAP.md).
+
 - **Reliability:** refine actual Android app semantics, forum/split-panel discovery, stale target handling, media routing, device-specific overlay behavior and low-latency speech.
 - **Small local intelligence:** benchmark trained candidate scoring and abstention against representative non-sensitive fixtures; preserve fast deterministic matching.
 - **Personal workflows:** verified, typed sequences, local tools and integrations, optional local planning.
